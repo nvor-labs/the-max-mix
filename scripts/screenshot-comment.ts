@@ -132,7 +132,7 @@ const body = [
     ? [
         "#### Screens that don't match their baseline",
         '',
-        'To commit the new images as the baselines, comment `/accept-screenshots`.',
+        'To commit the new images as the baselines, add the `accept-screenshots` label.',
         '',
         ...failed
       ]

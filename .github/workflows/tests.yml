@@ -100,8 +100,9 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
-      # The baselines /accept-screenshots commits (accept-screenshots.yml). Updating them still runs every other check, so
-      # a pass shows that only screenshots failed. It comes after the upload above, whose images it would replace.
+      # The baselines the accept-screenshots label commits (accept-screenshots.yml). Updating them still runs every other
+      # check, so a pass shows that only screenshots failed. It comes after the upload above, whose images it would
+      # replace.
       - name: Redraw the baselines
         id: redraw
         if: ${{ failure() && github.event_name == 'pull_request' && steps.visual.outcome == 'failure' }}
