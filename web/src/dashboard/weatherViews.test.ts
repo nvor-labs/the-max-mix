@@ -108,6 +108,23 @@ describe('toWeather', () => {
     ]);
   });
 
+  it('writes an offset behind UTC, half hours included', () => {
+    const time = (offsetSeconds: number) => toWeather(answer({ offsetSeconds }), NOW)?.views[0]?.hours?.[0]?.time;
+
+    // 04:20 in New York and 05:50 in St John's.
+    expect(time(-5 * 3600)).toBe('2026-11-17T06:00:00-05:00');
+    expect(time(-3.5 * 3600)).toBe('2026-11-17T06:00:00-03:30');
+  });
+
+  it('takes 7am to 7pm as day when the forecast has no sunrise or sunset', () => {
+    const sunless = answer();
+    Object.assign((sunless.forecast?.forecast as unknown as { daily: object }).daily, { sunrise: null, sunset: null });
+    const isDayAt = (utc: string) => toWeather(sunless, new Date(utc))?.views[0]?.hours?.map(hour => hour.isDay);
+
+    expect(isDayAt('2026-11-17T04:30:00Z')).toEqual([false, true, true]); // 6am, 8am, 10am
+    expect(isDayAt('2026-11-17T15:30:00Z')).toEqual([true, true, false]); // 4pm, 6pm, 8pm
+  });
+
   it('gives Tomorrow its own trend: its morning, midday and evening', () => {
     const tomorrow = toWeather(answer({ codes: { '2026-11-18T13': 61 } }), NOW)?.views[1];
 
@@ -163,13 +180,16 @@ describe('skyFor and conditionFor', () => {
       'snow',
       'thunder'
     ]);
-    expect([0, 1, 48, 55, 63, 65, 75, 85, 99].map(code => conditionFor(code))).toEqual([
+    expect([0, 1, 3, 48, 55, 61, 63, 65, 66, 75, 85, 99].map(code => conditionFor(code))).toEqual([
       'Clear',
       'Mostly clear',
+      'Cloudy',
       'Fog',
       'Drizzle',
+      'Light rain',
       'Rain',
       'Heavy rain',
+      'Light rain',
       'Snow',
       'Snow showers',
       'Thunderstorms'
