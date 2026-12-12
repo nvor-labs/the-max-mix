@@ -3,7 +3,7 @@ import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { bikesZoom, projector } from '../bikes/camera';
 import type { MapTiles } from '../bikes/mapTiles';
-import { homeStem, stationClearOf, topDown, vehicleClearOf } from '../bikes/pins';
+import { homeStem, stationClearOf, TAB_VEHICLE_PIN, topDown, vehicleClearOf } from '../bikes/pins';
 import type { BikesTabProps, BikeTabStation } from '../dashboard/props';
 import { useChangeCount } from '../hooks/useChangeCount';
 import { useT } from '../i18n/translate';
@@ -121,6 +121,7 @@ export default function BikesView({ tab, tiles }: Readonly<{ tab: BikesTabProps;
               fill={vehicle.fill}
               ring={vehicle.ring}
               at={{ x, y }}
+              size={TAB_VEHICLE_PIN}
             />
           ))}
           {/*

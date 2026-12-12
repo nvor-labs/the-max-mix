@@ -25,9 +25,11 @@ const BADGE_RISE = 14;
 const BADGE_RIGHT = 46;
 /**
  * A parked vehicle's pin (components/bikes/VehiclePin.tsx), in pixels: a round head 26 across over a point 34 below its
- * top, the point on the vehicle.
+ * top, the point on the vehicle. Its size on the scooters card's small map.
  */
 export const VEHICLE_PIN = { width: 26, height: 34 };
+/** The same pin a little bigger on the Bikes tab's map, the whole screen, where a smaller one gets lost on the parks. */
+export const TAB_VEHICLE_PIN = { width: 32, height: 42 };
 /** The space kept between home's bubble and a station's under it, and the most home stretches. */
 const GAP = 6;
 const MAX_STEM = 160;
@@ -79,9 +81,9 @@ export function stationClearOf(top: number, station: StationPinPoint): boolean {
   return stationBox(station).top >= top;
 }
 
-/** Whether all of a parked vehicle's pin is drawn below `top`. */
+/** Whether all of a parked vehicle's pin, at its size on the Bikes tab, is drawn below `top`. */
 export function vehicleClearOf(top: number, vehicle: PinPoint): boolean {
-  return vehicle.y - VEHICLE_PIN.height >= top;
+  return vehicle.y - TAB_VEHICLE_PIN.height >= top;
 }
 
 /**

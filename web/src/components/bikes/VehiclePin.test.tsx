@@ -14,6 +14,23 @@ describe("a parked vehicle's pin", () => {
     expect(pin?.getAttribute('style')).toBe('translate: 87px 166px;');
   });
 
+  it('scales its shape to a bigger size, as on the Bikes tab, its point still on where it is', () => {
+    const { container } = render(
+      <VehiclePin
+        className="bikes-vehicle"
+        fill="#f46b63"
+        ring="#fff"
+        at={{ x: 100, y: 200 }}
+        size={{ width: 32, height: 42 }}
+      />
+    );
+    const pin = container.querySelector('svg.bikes-vehicle');
+    expect(pin).toHaveAttribute('width', '32');
+    expect(pin).toHaveAttribute('height', '42');
+    expect(pin).toHaveAttribute('viewBox', '0 0 26 34');
+    expect(pin?.getAttribute('style')).toBe('translate: 84px 158px;');
+  });
+
   it("is a pin in its company's colour, ringed in its second, with a white dot in its head", () => {
     const { container } = render(<VehiclePin className="bikes-vehicle" fill="#6bc64a" ring="#111" />);
     const [line, shape] = container.querySelectorAll('path');

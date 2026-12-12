@@ -116,7 +116,7 @@ describe('BikesView', () => {
     const station = defined(pinOf(screen.container, 'plenty')[0]);
     for (const pin of screen.container.querySelectorAll(':scope .bikes-pins .bikes-vehicle')) {
       const box = pin.getBoundingClientRect();
-      expect([Math.round(box.width), Math.round(box.height)]).toEqual([26, 34]);
+      expect([Math.round(box.width), Math.round(box.height)]).toEqual([32, 42]);
       expect(box.width).toBeLessThan(station.width);
       expect(box.height).toBeLessThan(station.height);
     }

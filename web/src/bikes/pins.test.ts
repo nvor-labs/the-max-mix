@@ -41,9 +41,9 @@ describe('homeStem', () => {
 });
 
 describe('vehicleClearOf', () => {
-  it("counts a vehicle's pin clear of the tab bar only once all 34 pixels of it, up from its point, are below", () => {
-    expect(vehicleClearOf(88, { x: 300, y: 122 })).toBe(true);
-    expect(vehicleClearOf(88, { x: 300, y: 121 })).toBe(false);
+  it("counts a vehicle's pin clear of the tab bar only once all 42 pixels of it, up from its point, are below", () => {
+    expect(vehicleClearOf(88, { x: 300, y: 130 })).toBe(true);
+    expect(vehicleClearOf(88, { x: 300, y: 129 })).toBe(false);
   });
 });
 
