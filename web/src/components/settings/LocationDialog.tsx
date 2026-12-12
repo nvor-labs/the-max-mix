@@ -1,6 +1,6 @@
 import { useId } from 'react';
+import { locationPageUrl } from '../../../../vendor/countdown-api/src/countdown_api/client';
 import { deviceCredentials } from '../../countdown/registration';
-import { locationPage } from '../../countdown/locationPage';
 import { countdownServer } from '../../countdown/server';
 import { useT } from '../../i18n/translate';
 import Modal from '../Modal';
@@ -10,7 +10,7 @@ import QrCode from '../QrCode';
 function page(): string | null {
   const site = countdownServer();
   const deviceId = deviceCredentials()?.deviceId;
-  return site && deviceId ? locationPage(site, deviceId) : null;
+  return site && deviceId ? locationPageUrl(site, { device_id: deviceId }).href : null;
 }
 
 /**
