@@ -8,7 +8,7 @@ import { parkedBrands, rentableCount, stationLevel, vehicleDot } from './nearby'
 
 /** The Bikes tab at `now`. */
 export function bikesTab(bikes: StoredBikes, now: Date): BikesTabProps {
-  // The companies with vehicles parked here, each in its brand's colours, for the dots and the legend, and with its logo.
+  // The companies with vehicles parked here, each in its brand's colours, for the pins and the legend, and with its logo.
   const { parking, coloursOf } = parkedBrands(bikes);
   return {
     home: bikes.position,

@@ -284,7 +284,7 @@ export interface MetresFromHome {
 }
 
 /**
- * @public The scooters card, after the stops' boards: a map round home and the scooters nearest it, as dots in their
+ * @public The scooters card, after the stops' boards: a map round home and the scooters nearest it, as pins in their
  * companies' colours, whatever the company. There is no card without a scooter within a kilometre.
  */
 export interface BikesBoardProps {
@@ -296,7 +296,7 @@ export interface BikesBoardProps {
   now: Date;
   /** True once what it shows is older than the provider keeps it, the server having nothing newer. */
   stale: boolean;
-  /** The map extract its map reads (bikes/mapTiles.ts); null (or left out), the dots stand on the plain ground. */
+  /** The map extract its map reads (bikes/mapTiles.ts); null (or left out), the pins stand on the plain ground. */
   tiles?: MapTiles | null;
   /** Opens the Bikes tab, which a tap anywhere on the card does; null (or left out), the card is only to look at. */
   onOpen?: (() => void) | null;
@@ -329,11 +329,11 @@ export interface BikeTabStation extends LatLon {
   level: BikeLevel;
 }
 
-/** @public A vehicle parked away from any station: a dot on the Bikes tab's map, coloured by its kind. */
+/** @public A vehicle parked away from any station: a pin on the Bikes tab's map, in its company's colours. */
 export interface BikeTabVehicle extends LatLon {
   /** Where it is, which tells it apart (GBFS gives a vehicle a new id each trip). */
   key: string;
-  /** Its company's brand colours (bikes/brands.ts): the dot's fill and the ring round it. */
+  /** Its company's brand colours (bikes/brands.ts): the pin's fill and the ring round it. */
   fill: string;
   ring: string;
 }

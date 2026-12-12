@@ -1,4 +1,4 @@
-// The scooters card's map: the Bikes tab's toy-town map, still, under the card's dots. Loaded only once the card has a
+// The scooters card's map: the Bikes tab's toy-town map, still, under the card's pins. Loaded only once the card has a
 // map extract to read (BikesBoard imports it lazily), so MapLibre costs a Dashboard without one nothing.
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { useEffect, useRef } from 'react';

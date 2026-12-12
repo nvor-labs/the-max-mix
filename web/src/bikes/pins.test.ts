@@ -1,6 +1,6 @@
 // cspell:ignore Olaf Ryes
 import { describe, expect, it } from 'vitest';
-import { homeStem } from './pins';
+import { homeStem, topDown, vehicleClearOf } from './pins';
 
 const HOME = { x: 640, y: 432 };
 
@@ -37,5 +37,25 @@ describe('homeStem', () => {
   it('stretches no further than its most', () => {
     const tower = Array.from({ length: 10 }, (_, index) => ({ x: 640, y: 440 - index * 50, ebikes: 0 }));
     expect(homeStem(HOME, tower)).toBe(160);
+  });
+});
+
+describe('vehicleClearOf', () => {
+  it("counts a vehicle's pin clear of the tab bar only once all 34 pixels of it, up from its point, are below", () => {
+    expect(vehicleClearOf(88, { x: 300, y: 122 })).toBe(true);
+    expect(vehicleClearOf(88, { x: 300, y: 121 })).toBe(false);
+  });
+});
+
+describe('topDown', () => {
+  it('draws the pins further south last, over those further north, keeping the order of those level', () => {
+    const pins = [
+      { key: 'middle', x: 0, y: 200 },
+      { key: 'south', x: 10, y: 300 },
+      { key: 'north', x: 20, y: 100 },
+      { key: 'level', x: 30, y: 200 }
+    ];
+    expect(topDown(pins).map(pin => pin.key)).toEqual(['north', 'middle', 'level', 'south']);
+    expect(pins[0]?.key).toBe('middle');
   });
 });

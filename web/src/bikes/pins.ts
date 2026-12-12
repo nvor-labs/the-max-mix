@@ -23,8 +23,11 @@ const HOME_HEIGHT = 56;
 /** The e-bike badge on a bubble's top right corner: 14 above it and out to some 46 right of the point. */
 const BADGE_RISE = 14;
 const BADGE_RIGHT = 46;
-/** A parked vehicle's dot: 22 across, centred on its point. */
-const VEHICLE_RADIUS = 11;
+/**
+ * A parked vehicle's pin (components/bikes/VehiclePin.tsx), in pixels: a round head 26 across over a point 34 below its
+ * top, the point on the vehicle.
+ */
+export const VEHICLE_PIN = { width: 26, height: 34 };
 /** The space kept between home's bubble and a station's under it, and the most home stretches. */
 const GAP = 6;
 const MAX_STEM = 160;
@@ -76,7 +79,15 @@ export function stationClearOf(top: number, station: StationPinPoint): boolean {
   return stationBox(station).top >= top;
 }
 
-/** Whether all of a parked vehicle's dot is drawn below `top`. */
+/** Whether all of a parked vehicle's pin is drawn below `top`. */
 export function vehicleClearOf(top: number, vehicle: PinPoint): boolean {
-  return vehicle.y - VEHICLE_RADIUS >= top;
+  return vehicle.y - VEHICLE_PIN.height >= top;
+}
+
+/**
+ * `pins` from the top of the screen down, to be drawn in that order: where two overlap, the one further south, nearer
+ * the eye on a map seen from above and in front, stands over the other. Those level keep their order.
+ */
+export function topDown<T extends PinPoint>(pins: readonly T[]): T[] {
+  return pins.toSorted((a, b) => a.y - b.y);
 }

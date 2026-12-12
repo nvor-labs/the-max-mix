@@ -30,17 +30,26 @@ describe('BikesBoard', () => {
     expect(Math.abs(place.getBoundingClientRect().bottom - boxOf(card).bottom)).toBeLessThan(1);
     expect(getComputedStyle(place).borderRadius).toBe('16px');
 
-    // Three dots, Voi's two and Ryde's ringed in its black, the rest ringed in white; none at the map's edge.
-    const dots = [...section.querySelectorAll<HTMLElement>('.dashboard-bikes-scooter')];
-    expect(dots.map(dot => [getComputedStyle(dot).backgroundColor, getComputedStyle(dot).borderTopColor])).toEqual([
+    // Three pins, Voi's two and Ryde's ringed in its black, the rest ringed in white, each smaller than home's; none at
+    // the map's edge.
+    const pins = [...section.querySelectorAll<SVGSVGElement>('.dashboard-bikes-scooter')];
+    const colours = pins.map(pin => {
+      const shape = getComputedStyle(defined(pin.querySelector('path:last-of-type')));
+      return [shape.fill, shape.stroke];
+    });
+    expect(colours.toSorted((a, b) => a.join(' ').localeCompare(b.join(' ')))).toEqual([
+      ['rgb(107, 198, 74)', 'rgb(17, 17, 17)'],
       ['rgb(244, 107, 99)', 'rgb(255, 255, 255)'],
-      ['rgb(244, 107, 99)', 'rgb(255, 255, 255)'],
-      ['rgb(107, 198, 74)', 'rgb(17, 17, 17)']
+      ['rgb(244, 107, 99)', 'rgb(255, 255, 255)']
     ]);
     const map = place.getBoundingClientRect();
     const home = defined(section.querySelector<HTMLElement>('.dashboard-bikes-home')).getBoundingClientRect();
-    expect(dots.map(dot => Math.round(dot.getBoundingClientRect().width))).toEqual([26, 26, 26]);
-    for (const box of [...dots.map(dot => dot.getBoundingClientRect()), home]) {
+    for (const pin of pins) {
+      const box = pin.getBoundingClientRect();
+      expect([Math.round(box.width), Math.round(box.height)]).toEqual([26, 34]);
+      expect(box.height).toBeLessThan(home.height);
+    }
+    for (const box of [...pins.map(pin => pin.getBoundingClientRect()), home]) {
       expect(box.left).toBeGreaterThan(map.left + 8);
       expect(box.right).toBeLessThan(map.right - 8);
       expect(box.top).toBeGreaterThan(map.top + 8);

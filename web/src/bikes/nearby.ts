@@ -1,6 +1,6 @@
 // What the scooters card and the Bikes tab make of the bikes and scooters countdown-server has near the kiosk's position
 // (StoredBikes, from getBikes): how well stocked a station is, where a place is from home, and the colours a parked
-// vehicle's dot is drawn in.
+// vehicle's pin is drawn in.
 
 import type { BikePosition, BikeStation, BikeSystem, BikeVehicle, StoredBikes } from 'countdown-api';
 import type { BikeLevel, BikeTabVehicle, MetresFromHome } from '../dashboard/props';
@@ -49,7 +49,7 @@ export function parkedBrands(bikes: StoredBikes): {
   return { parking, coloursOf: id => colours.get(id) ?? { fill: '#fff', ring: '#fff' } };
 }
 
-/** A parked vehicle's dot (BikeTabVehicle): where it is, which tells it apart, in its company's colours. */
+/** A parked vehicle's pin (BikeTabVehicle): where it is, which tells it apart, in its company's colours. */
 export function vehicleDot(vehicle: BikeVehicle, coloursOf: (systemId: string) => BrandColours): BikeTabVehicle {
   return {
     key: `${vehicle.system_id}@${String(vehicle.latitude)},${String(vehicle.longitude)}`,

@@ -46,17 +46,6 @@
   opacity: 0.55;
 }
 
-/* A vehicle parked away from any station: a dot in its company's brand colours (BikesView sets them). */
-.bikes-vehicle {
-  box-sizing: border-box;
-  width: 22px;
-  height: 22px;
-  margin: -11px 0 0 -11px;
-  border: 3px solid #fff;
-  border-radius: 50%;
-  background: var(--bikes-muted);
-}
-
 /*
   Home: a pin like a station's but a size bigger, in navy so it stands out from them, waddling with them. Where a
   station's bubble would cover it (they are drawn over home), its tail stretches into a longer arrow (--stem, from
@@ -193,7 +182,7 @@
 
 /* Under the map: the systems' and the map's credits on the left, a closed station on the right. */
 /*
-  The legend: each company with vehicles parked here, by its dot and its logo (its name where it has none), in the
+  The legend: each company with vehicles parked here, by its pin and its logo (its name where it has none), in the
   corner over the credits. A card in the cream, shadow and outline of the tab bar's capsule.
 */
 .bikes-legend {
@@ -219,13 +208,11 @@
   align-items: center;
   gap: 10px;
 }
-/* A thin outline, so a white ring shows on the cream. */
+/* The map's pin (VehiclePin.tsx), scaled down to the logos' height. */
 .bikes-legend .bikes-vehicle {
+  flex-shrink: 0;
   width: 16px;
-  height: 16px;
-  margin: 0;
-  border-width: 2.5px;
-  box-shadow: 0 0 0 1px rgb(110 98 80 / 40%);
+  height: 21px;
 }
 .bikes-legend-logo {
   display: block;

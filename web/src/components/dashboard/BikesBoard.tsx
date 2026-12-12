@@ -1,22 +1,24 @@
 import { House, Scooter } from 'lucide-react';
 import { lazy, Suspense, useId, useLayoutEffect, useRef, useState } from 'react';
 import { fitCamera, projector } from '../../bikes/camera';
+import { topDown } from '../../bikes/pins';
 import type { BikesBoardProps } from '../../dashboard/props';
 import { useT } from '../../i18n/translate';
+import { VehiclePin } from '../bikes/VehiclePin';
 
 const ScooterMap = lazy(() => import('../bikes/ScooterMap'));
 
 /**
- * The room the map keeps inside its edges round what it fits: a dot's half (13) and a little more at the sides and the
- * bottom, and home's pin (46 above its point) at the top.
+ * The room the map keeps inside its edges round what it fits: a scooter's pin's half (13) and a little more at the
+ * sides, a little at the bottom, which the pins stand on, and home's pin (46 above its point, a scooter's 34) at the top.
  */
 const PADDING = { top: 60, right: 24, bottom: 24, left: 24 };
 
 /**
  * The scooters card, a board along the bottom after the stops': a map round home, in the Bikes tab's toy-town style,
- * zoomed to fit home and the three scooters nearest it, each a dot in its company's colours. No counts, minutes or
+ * zoomed to fit home and the three scooters nearest it, each a pin in its company's colours. No counts, minutes or
  * routes: the neighbourhood is home's, and the map only shows where the nearest ones are. Its heading turns in and out
- * of its place like a stop's board's, and the map, one block, fades. Without a map extract (`tiles`) or WebGL, the dots
+ * of its place like a stop's board's, and the map, one block, fades. Without a map extract (`tiles`) or WebGL, the pins
  * and home stand on the plain ground, where they would be on the map. With `onOpen`, a tap anywhere on it opens the
  * Bikes tab.
  */
@@ -64,20 +66,15 @@ export default function BikesBoard({ home, scooters, stale, tiles = null, onOpen
             <span className="dashboard-bikes-home" style={{ translate: `${String(homeAt.x)}px ${String(homeAt.y)}px` }}>
               <House />
             </span>
-            {scooters.map(scooter => {
-              const { x, y } = project(scooter);
-              return (
-                <span
-                  key={scooter.key}
-                  className="dashboard-bikes-scooter"
-                  style={{
-                    translate: `${String(x)}px ${String(y)}px`,
-                    backgroundColor: scooter.fill,
-                    borderColor: scooter.ring
-                  }}
-                />
-              );
-            })}
+            {topDown(scooters.map(scooter => ({ scooter, ...project(scooter) }))).map(({ scooter, x, y }) => (
+              <VehiclePin
+                key={scooter.key}
+                className="dashboard-bikes-scooter"
+                fill={scooter.fill}
+                ring={scooter.ring}
+                at={{ x, y }}
+              />
+            ))}
           </div>
         )}
       </div>
