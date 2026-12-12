@@ -192,18 +192,24 @@
 }
 
 /* Under the map: the systems' and the map's credits on the left, a closed station on the right. */
-/* The legend: each company with vehicles parked here, by its dot, in the corner over the credits. */
+/*
+  The legend: each company with vehicles parked here, by its dot and its logo (its name where it has none), in the
+  corner over the credits. A card in the cream, shadow and outline of the tab bar's capsule.
+*/
 .bikes-legend {
   position: absolute;
   bottom: 48px;
   left: 24px;
   margin: 0;
-  padding: 8px 12px;
+  padding: 12px 18px;
   list-style: none;
   display: grid;
-  gap: 6px;
-  border-radius: 12px;
-  background: rgb(255 250 240 / 85%);
+  gap: 8px;
+  border-radius: 22px;
+  background: var(--bikes-paper);
+  box-shadow:
+    0 6px 20px rgb(43 36 24 / 20%),
+    0 0 0 1.5px rgb(110 98 80 / 25%);
   font-size: 13px;
   font-weight: 600;
   color: var(--bikes-ink);
@@ -211,13 +217,21 @@
 .bikes-legend li {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
 }
+/* A thin outline, so a white ring shows on the cream. */
 .bikes-legend .bikes-vehicle {
   width: 16px;
   height: 16px;
   margin: 0;
   border-width: 2.5px;
+  box-shadow: 0 0 0 1px rgb(110 98 80 / 40%);
+}
+.bikes-legend-logo {
+  display: block;
+  height: 20px;
+  max-width: 64px;
+  object-fit: contain;
 }
 .bikes-credits {
   position: absolute;

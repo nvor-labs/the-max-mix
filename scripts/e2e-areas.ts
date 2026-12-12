@@ -180,6 +180,7 @@ export const AREAS: Area[] = [
     title: 'Bike share',
     sources: [
       /^web\/src\/bikes\//,
+      /^web\/src\/assets\/bikes\//,
       /^web\/src\/components\/dashboard\/BikesBoard/,
       /^web\/src\/components\/BikesView/,
       /^web\/src\/components\/bikes\//,

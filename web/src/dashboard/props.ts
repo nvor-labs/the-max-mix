@@ -352,6 +352,8 @@ export interface BikeTabBrand {
   name: string;
   fill: string;
   ring: string;
+  /** The URL of its brand's logo (bikes/brands.ts), shown in place of its name; null where there is none. */
+  logo: string | null;
 }
 
 /** @public The Bikes tab: a map of the bikes and scooters round home. */

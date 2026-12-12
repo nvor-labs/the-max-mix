@@ -155,7 +155,7 @@ export default function BikesView({ tab, tiles }: Readonly<{ tab: BikesTabProps;
                 aria-hidden="true"
                 style={{ backgroundColor: brand.fill, borderColor: brand.ring }}
               />
-              {brand.name}
+              {brand.logo ? <img className="bikes-legend-logo" src={brand.logo} alt={brand.name} /> : brand.name}
             </li>
           ))}
         </ul>
