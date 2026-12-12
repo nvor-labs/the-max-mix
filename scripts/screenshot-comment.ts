@@ -129,7 +129,13 @@ const body = [
   '#### Screenshots',
   '',
   ...(failed.length > 0
-    ? ["#### Screens that don't match their baseline", '', ...failed]
+    ? [
+        "#### Screens that don't match their baseline",
+        '',
+        'To commit the new images as the baselines, add the `accept-screenshots` label.',
+        '',
+        ...failed
+      ]
     : ['No screen differs from its baseline.', '']),
   ...(changed.length > 0 ? ['#### Baselines this PR changes', '', ...changed] : [])
 ];

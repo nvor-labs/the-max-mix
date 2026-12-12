@@ -88,6 +88,7 @@ jobs:
       - if: steps.modules.outputs.cache-hit != 'true'
         run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run test:visual
+        id: visual
       # A screenshot that differs from its reference leaves <name>-actual.png and <name>-diff.png, and one with no
       # reference yet <name>-reference.png, which is the one to commit. The pull request comment shows them
       # (e2e-publish.yml).
@@ -97,6 +98,23 @@ jobs:
           name: visual-screenshots
           path: .vitest/attachments
           include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+      # The baselines the accept-screenshots label commits (accept-screenshots.yml). Updating them still runs every other
+      # check, so a pass shows that only screenshots failed. It comes after the upload above, whose images it would
+      # replace.
+      - name: Redraw the baselines
+        id: redraw
+        if: ${{ failure() && github.event_name == 'pull_request' && steps.visual.outcome == 'failure' }}
+        run: |
+          npm run test:visual -- --update
+          git ls-files -z --modified --others --exclude-standard -- ':(glob)web/src/**/__screenshots__/*/*.png' |
+            rsync -a --from0 --files-from=- . "$RUNNER_TEMP/new-screenshots/"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.redraw.outcome == 'success' }}
+        with:
+          name: new-screenshots
+          path: ${{ runner.temp }}/new-screenshots
           if-no-files-found: ignore
           retention-days: 7
 
