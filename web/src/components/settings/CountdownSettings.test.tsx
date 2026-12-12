@@ -11,8 +11,8 @@ import CountdownSettings from './CountdownSettings';
 
 const OWNED = fixture.config as TouchscreenConfig;
 
-// countdown-server's searches, answered from countdown-api's example: its stops for "oslo s", its places for "oslo", and
-// nothing for anything else.
+// countdown-server's stop search, answered from countdown-api's example: its stops for "oslo s", and nothing for anything
+// else.
 vi.mock('../../countdown/search', async original => {
   const actual = await original<typeof searches>();
   const answer = <R,>(query: string, wanted: string, results: R[]) => Promise.resolve(query === wanted ? results : []);
@@ -24,19 +24,6 @@ vi.mock('../../countdown/search', async original => {
         search.stops_query,
         search.stops.map(result => ({
           key: `${result.value.source}:${result.value.id}`,
-          name: result.name,
-          detail: result.subtitle,
-          indent: result.indent,
-          value: result.value
-        }))
-      )
-    ),
-    searchPlaces: vi.fn((query: string) =>
-      answer(
-        query,
-        search.places_query,
-        search.places.map(result => ({
-          key: result.id,
           name: result.name,
           detail: result.subtitle,
           indent: result.indent,

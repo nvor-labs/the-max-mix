@@ -110,13 +110,22 @@ function Presence() {
   );
 }
 
+/** What the end page says is done: the whole setup, or one step done alone after it. */
+type Finished = 'setup' | 'key' | 'location';
+
+const FINISHED: Record<Finished, { lead: StringId; note: StringId }> = {
+  setup: { lead: 'wizard.done_lead', note: 'wizard.done_note' },
+  key: { lead: 'wizard.key_saved', note: 'wizard.key_saved_note' },
+  location: { lead: 'wizard.location_saved', note: 'wizard.location_saved_note' }
+};
+
 /**
- * The end: the screen is ready (or, with `saved`, its Soloist key is). It closes the page if the browser lets it, at
+ * The end: the screen is ready (or, with `finished`, its Soloist key or its location is). It closes the page if the browser lets it, at
  * once and on Close: browsers close only a tab a script opened, so for one a camera's QR scan opened both may do
  * nothing, and the page stays as the end of the visit. Close is a tap of its own, which some browsers count; still here
  * after it, the button goes.
  */
-function Done({ saved = false }: Readonly<{ saved?: boolean }>) {
+function Done({ finished = 'setup' }: Readonly<{ finished?: Finished }>) {
   const t = useT();
   const [isClosing, setIsClosing] = useState(false);
   const [canClose, setCanClose] = useState(true);
@@ -131,8 +140,8 @@ function Done({ saved = false }: Readonly<{ saved?: boolean }>) {
   return (
     <>
       <Tick />
-      <h2 className="lead">{t(saved ? 'wizard.key_saved' : 'wizard.done_lead')}</h2>
-      <p className="note">{t(saved ? 'wizard.key_saved_note' : 'wizard.done_note')}</p>
+      <h2 className="lead">{t(FINISHED[finished].lead)}</h2>
+      <p className="note">{t(FINISHED[finished].note)}</p>
       {canClose && (
         <button
           type="button"
@@ -164,8 +173,53 @@ function KeyAlone({ deviceId }: Readonly<{ deviceId: string }>) {
     <main className="page">
       <h1 className="page-title">{t('wizard.key_title')}</h1>
       <div className="step">
-        {isSaved ? <Done saved /> : <SoloistKey deviceId={deviceId} onSaved={() => setIsSaved(true)} />}
+        {isSaved ? <Done finished="key" /> : <SoloistKey deviceId={deviceId} onSaved={() => setIsSaved(true)} />}
       </div>
+    </main>
+  );
+}
+
+/**
+ * The location step alone, for a set-up touchscreen moved somewhere new: the settings site's page for it
+ * (locationPage), which the touchscreen's Set location shows as a code, sends the owner's phone here. Like the key step
+ * alone it follows no setup, so it never asks which step the setup is at and nothing comes after it: once the owner has
+ * read what was saved, that is the end. A server that won't take the step (an older one, or a setup still under way)
+ * is said so.
+ */
+function LocationAlone({ deviceId }: Readonly<{ deviceId: string }>) {
+  const t = useT();
+  const [state, setState] = useState<'locating' | 'done' | 'refused'>('locating');
+  const title = t(state === 'done' ? 'wizard.location_saved' : 'setup.chapter_location');
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
+  const refuse = useCallback(() => setState('refused'), []);
+  let step;
+  if (state === 'done') {
+    step = <Done finished="location" />;
+  } else if (state === 'refused') {
+    step = (
+      <p className="problem" role="alert">
+        {t('wizard.location_refused')}
+      </p>
+    );
+  } else {
+    step = (
+      <Location
+        deviceId={deviceId}
+        isQuiet={false}
+        isAlone
+        onSaved={() => {}}
+        onContinue={() => setState('done')}
+        onSkipped={refuse}
+        onMoved={refuse}
+      />
+    );
+  }
+  return (
+    <main className="page">
+      <h1 className="page-title">{t('setup.chapter_location')}</h1>
+      <div className="step">{step}</div>
     </main>
   );
 }
@@ -262,8 +316,11 @@ function Setup({ deviceId }: Readonly<{ deviceId: string }>) {
 }
 
 /**
- * The phone's half of a touchscreen's setup, or with `step` `soloist_key` (the address's `step`) its key step alone.
+ * The phone's half of a touchscreen's setup, or with `step` (the address's `step`) `soloist_key` its key step alone and
+ * `location` its location step alone.
  */
 export default function Wizard({ deviceId, step }: Readonly<{ deviceId: string; step?: string | null }>) {
-  return step === 'soloist_key' ? <KeyAlone deviceId={deviceId} /> : <Setup deviceId={deviceId} />;
+  if (step === 'soloist_key') return <KeyAlone deviceId={deviceId} />;
+  if (step === 'location') return <LocationAlone deviceId={deviceId} />;
+  return <Setup deviceId={deviceId} />;
 }

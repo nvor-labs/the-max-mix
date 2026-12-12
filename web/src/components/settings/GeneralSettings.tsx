@@ -1,15 +1,14 @@
-import { useState } from 'react';
-import type { ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import type { TouchscreenConfig } from 'countdown-api';
-import { locatePlace, searchPlaces } from '../../countdown/search';
+import { MapPin } from 'lucide-react';
 import { useClock } from '../../hooks/useClock';
 import type { DeviceConfig } from '../../hooks/useDeviceConfig';
 import { formatClockTime } from '../../utils/clockFormat';
 import { useT } from '../../i18n/translate';
 import type { StringId } from '../../i18n/strings';
 import CountryFlag from './CountryFlag';
-import NoticeBoardDialog, { noticeBoardPlace, postcodeLabel } from './NoticeBoardDialog';
-import SearchDialog from './SearchDialog';
+import LocationDialog from './LocationDialog';
+import { noticeBoardPlace, postcodeLabel } from './noticeBoard';
 import SettingsSection from './SettingsSection';
 
 const CLOCK_FORMATS: readonly { id: TouchscreenConfig['clock_format']; label: StringId }[] = [
@@ -24,47 +23,40 @@ const LANGUAGES: readonly { id: TouchscreenConfig['language']; name: string; lan
   { id: 'nb', name: 'Norsk', lang: 'nb', country: 'NO' }
 ];
 
-/**
- * A setting that is a value chosen in a dialog (the weather's place, the postcode): the value as it is now, and the
- * Change button that opens the dialog beside it.
- */
-function ValueSection({
-  id,
-  title,
-  caption,
-  value,
-  muted,
-  onChange
-}: Readonly<{ id: string; title: string; caption: string; value: ReactNode; muted: boolean; onChange: () => void }>) {
-  const t = useT();
-  return (
-    <SettingsSection id={id} title={title} caption={caption}>
-      <div className="settings-value">
-        <span className={`settings-value-text truncate ${muted ? 'text-muted' : ''}`}>{value}</span>
-        <button
-          type="button"
-          onClick={onChange}
-          aria-describedby={id}
-          className="modal-option settings-action shrink-0 rounded-2xl border font-bold"
-        >
-          {t('common.change')}
-        </button>
-      </div>
-    </SettingsSection>
-  );
+/** How often the config is asked for again while Set location is open, so the phone's save shows soon after. */
+export const LOCATION_POLL_MS = 2000;
+
+/** What a location save changes, to tell when one has landed: the postcode, the weather's town, the stops, the bikes. */
+function locationOf(config: TouchscreenConfig): string {
+  return JSON.stringify([config.notice_board, config.weather, config.arrivals, config.bikes]);
 }
 
 /**
- * What applies across the whole tablet: its language, the time format of the header clock and the Countdown's times, the
- * place for the weather and the postcode for the notice board. They are kept on countdown-server, so the page shows once
- * someone owns the kiosk; each saves on its own as soon as it changes.
+ * What applies across the whole tablet: its language, the time format of the header clock and the Countdown's times,
+ * and where it is. They are kept on countdown-server, so the page shows once someone owns the kiosk; the language and
+ * the time format save as soon as they change.
+ *
+ * Where it is (its postcode, and the town its weather is for) is only shown: Set location moves it, from the owner's
+ * phone (LocationDialog), which saves the postcode, the town, the stops and the bike map's position together, so they
+ * never disagree. While that is open the config is asked for again every couple of seconds (`onReload`), and once the
+ * location in it has changed, the dialog closes.
  */
 export default function GeneralSettings({
   config,
-  onSave
-}: Readonly<{ config: TouchscreenConfig; onSave: DeviceConfig['save'] }>) {
+  onSave,
+  onReload
+}: Readonly<{ config: TouchscreenConfig; onSave: DeviceConfig['save']; onReload: () => void }>) {
   const t = useT();
-  const [dialog, setDialog] = useState<'place' | 'notices' | null>(null);
+  // The location as Set location opened on, or null while it is closed.
+  const [settingFrom, setSettingFrom] = useState<string | null>(null);
+  const location = locationOf(config);
+  if (settingFrom !== null && location !== settingFrom) setSettingFrom(null);
+  const isSetting = settingFrom !== null;
+  useEffect(() => {
+    if (!isSetting) return;
+    const poll = setInterval(onReload, LOCATION_POLL_MS);
+    return () => clearInterval(poll);
+  }, [isSetting, onReload]);
   const notices = noticeBoardPlace(config.notice_board);
   // A ZIP code in the US, a postcode elsewhere.
   const postcode = postcodeLabel(config);
@@ -111,60 +103,45 @@ export default function GeneralSettings({
         </div>
       </SettingsSection>
 
-      {/* The place and the postcode side by side: both are a value set in a dialog. */}
-      <div className="settings-pair">
-        <ValueSection
-          id="location-label"
-          title={t('general.location')}
-          caption={t('general.location_caption')}
-          value={config.weather.key ? config.weather.location : t('general.no_place')}
-          muted={!config.weather.key}
-          onChange={() => setDialog('place')}
-        />
+      <SettingsSection id="location-label" title={t('general.location')}>
+        <div className="settings-location">
+          <dl className="settings-location-values">
+            <div>
+              <dt>{t(postcode)}</dt>
+              <dd>
+                {notices ? (
+                  <>
+                    <CountryFlag country={notices.country} />
+                    {notices.postcode}
+                  </>
+                ) : (
+                  <span className="text-muted">{t('general.not_set')}</span>
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>{t('general.location')}</dt>
+              <dd className="truncate">
+                {config.weather.key ? (
+                  config.weather.location
+                ) : (
+                  <span className="text-muted">{t('general.not_set')}</span>
+                )}
+              </dd>
+            </div>
+          </dl>
+          <button
+            type="button"
+            onClick={() => setSettingFrom(location)}
+            className="button settings-location-set shrink-0"
+          >
+            <MapPin className="w-6 h-6 shrink-0" aria-hidden="true" />
+            {t('general.set_location')}
+          </button>
+        </div>
+      </SettingsSection>
 
-        <ValueSection
-          id="postcode-label"
-          title={t(postcode)}
-          caption={t('general.postcode_caption')}
-          value={
-            notices ? (
-              <>
-                <CountryFlag country={notices.country} />
-                {notices.postcode}
-              </>
-            ) : (
-              t('common.off')
-            )
-          }
-          muted={!notices}
-          onChange={() => setDialog('notices')}
-        />
-      </div>
-
-      {dialog === 'place' && (
-        <SearchDialog
-          title={t('general.location')}
-          search={searchPlaces}
-          locate={locatePlace}
-          initialQuery={config.weather.key ? config.weather.location : ''}
-          onClose={() => setDialog(null)}
-          onPick={result => {
-            onSave('weather', result.value);
-            setDialog(null);
-          }}
-        />
-      )}
-      {dialog === 'notices' && (
-        <NoticeBoardDialog
-          board={config.notice_board}
-          label={postcode}
-          onClose={() => setDialog(null)}
-          onSave={board => {
-            onSave('notice_board', board);
-            setDialog(null);
-          }}
-        />
-      )}
+      {isSetting && <LocationDialog onClose={() => setSettingFrom(null)} />}
     </div>
   );
 }

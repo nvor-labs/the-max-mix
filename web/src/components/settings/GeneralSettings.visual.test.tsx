@@ -6,6 +6,11 @@ import { Tab } from '../../test/visual';
 import { toThemeColour } from '../../utils/themeColour';
 import SettingsPanel from '../SettingsPanel';
 
+vi.mock('../../countdown/registration', () => ({
+  deviceCredentials: () => ({ deviceId: '0a1b2c3d4e5f', secret: 'a-secret' })
+}));
+vi.mock('../../countdown/server', () => ({ countdownServer: () => 'https://app.countdown.build' }));
+
 describe('GeneralSettings', () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -23,5 +28,18 @@ describe('GeneralSettings', () => {
     );
     await expect.element(screen.getByRole('img', { name: 'Norway' })).toBeVisible();
     await expect(screen.container).toMatchScreenshot('settings-general-owned');
+  });
+
+  it("shows Set location's code to scan with the owner's phone", async () => {
+    const config = DEVICE_CONFIGS.owned as TouchscreenConfig;
+    const screen = await render(
+      <Tab colour={toThemeColour(config.style.colour)}>
+        <SettingsPanel initialSection="general" deviceConfig={config} onDeviceConfigSave={() => {}} />
+      </Tab>
+    );
+    await screen.getByRole('button', { name: 'Set location' }).click();
+    const dialog = screen.getByRole('dialog', { name: 'Set location' });
+    await expect.element(dialog.getByRole('img', { name: 'QR code to set the location on your phone' })).toBeVisible();
+    await expect(dialog).toMatchScreenshot('settings-general-set-location');
   });
 });

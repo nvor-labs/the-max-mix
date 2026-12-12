@@ -1,64 +1,36 @@
-// cspell:ignore Thorvald
-import { describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, render, screen, within } from '@testing-library/react';
 import type { TouchscreenConfig } from 'countdown-api';
 import fixture from '../../../../vendor/countdown-api/src/countdown_api/fixtures/touchscreen.json';
-import search from '../../../../vendor/countdown-api/src/countdown_api/fixtures/search.json';
-import * as searches from '../../countdown/search';
+import { deviceCredentials } from '../../countdown/registration';
 import userEvent from '../../test/user';
 import { LanguageContext } from '../../i18n/language';
 import { translate } from '../../i18n/translate';
-import GeneralSettings from './GeneralSettings';
-import { noticeBoardFor, postcodeLabel, savedBoard } from './NoticeBoardDialog';
+import GeneralSettings, { LOCATION_POLL_MS } from './GeneralSettings';
+import { postcodeLabel } from './noticeBoard';
 
 const OWNED = fixture.config as TouchscreenConfig;
 
-// countdown-server's searches, answered from countdown-api's example: its stops for "oslo s", its places for "oslo", and
-// nothing for anything else.
-vi.mock('../../countdown/search', async original => {
-  const actual = await original<typeof searches>();
-  const answer = <R,>(query: string, wanted: string, results: R[]) => Promise.resolve(query === wanted ? results : []);
-  return {
-    ...actual,
-    searchStops: vi.fn((query: string) =>
-      answer(
-        query,
-        search.stops_query,
-        search.stops.map(result => ({
-          key: `${result.value.source}:${result.value.id}`,
-          name: result.name,
-          detail: result.subtitle,
-          indent: result.indent,
-          value: result.value
-        }))
-      )
-    ),
-    searchPlaces: vi.fn((query: string) =>
-      answer(
-        query,
-        search.places_query,
-        search.places.map(result => ({
-          key: result.id,
-          name: result.name,
-          detail: result.subtitle,
-          indent: result.indent,
-          value: result.value
-        }))
-      )
-    ),
-    locatePlace: vi.fn()
-  };
+vi.mock('../../countdown/registration', () => ({ deviceCredentials: vi.fn() }));
+vi.mock('../../countdown/server', () => ({ countdownServer: () => 'https://app.countdown.build' }));
+// The code's address, to read in the test, under the name a screen reader gives it.
+vi.mock('../QrCode', () => ({
+  default: ({ text, label }: { text: string; label: string }) => <img alt={label} data-text={text} />
+}));
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
-function setup(config: TouchscreenConfig = OWNED) {
+function setup(config: TouchscreenConfig = OWNED, onReload = vi.fn()) {
   const onSave = vi.fn();
-  render(<GeneralSettings config={config} onSave={onSave} />);
-  return onSave;
+  const view = render(<GeneralSettings config={config} onSave={onSave} onReload={onReload} />);
+  return { onSave, view };
 }
 
 describe('GeneralSettings', () => {
   it('saves the language tapped, each named in itself beside its flag', async () => {
-    const onSave = setup({ ...OWNED, language: 'en' });
+    const { onSave } = setup({ ...OWNED, language: 'en' });
     const languages = screen.getByRole('group', { name: 'Language' });
     expect(
       within(languages)
@@ -74,19 +46,20 @@ describe('GeneralSettings', () => {
   it('is in Norwegian when the tablet is', () => {
     render(
       <LanguageContext value="nb">
-        <GeneralSettings config={{ ...OWNED, language: 'nb' }} onSave={vi.fn()} />
+        <GeneralSettings config={{ ...OWNED, language: 'nb' }} onSave={vi.fn()} onReload={vi.fn()} />
       </LanguageContext>
     );
     const nb = (id: Parameters<typeof translate>[0]) => translate(id, 'nb');
     expect(screen.getByRole('group', { name: nb('general.language') })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: nb('general.24h') })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Norsk' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText(nb('general.location'))).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: nb('general.location') })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: nb('general.set_location') })).toBeInTheDocument();
   });
 
   it('shows the clock as each time format writes it, and saves the one tapped', async () => {
     vi.useFakeTimers({ now: new Date(2026, 10, 23, 13, 44), toFake: ['Date'] });
-    const onSave = setup({ ...OWNED, clock_format: '24h' });
+    const { onSave } = setup({ ...OWNED, clock_format: '24h' });
     vi.useRealTimers();
     const formats = within(screen.getByRole('group', { name: 'Time format' })).getAllByRole('button');
     expect(formats.map(button => button.textContent)).toEqual([
@@ -98,130 +71,101 @@ describe('GeneralSettings', () => {
     expect(onSave).toHaveBeenCalledExactlyOnceWith('clock_format', '12h');
   });
 
-  it("shows the weather's place chosen now without searching for it, and saves the one tapped", async () => {
-    vi.mocked(searches.searchPlaces).mockClear();
-    const onSave = setup({ ...OWNED, weather: { location: 'London', key: 'london' } });
-    const weather = screen.getByRole('region', { name: 'Location' });
-    await userEvent.click(within(weather).getByRole('button', { name: 'Change' }));
-    const dialog = screen.getByRole('dialog', { name: 'Location' });
-    const box = within(dialog).getByRole('searchbox');
-    expect(box).toHaveValue('London');
-    expect(box).not.toHaveFocus();
-    expect(within(dialog).queryByRole('status')).not.toBeInTheDocument();
-    expect(searches.searchPlaces).not.toHaveBeenCalled();
-    await userEvent.type(box, 'oslo');
-    await userEvent.click(await within(dialog).findByRole('button', { name: /Oslo/ }));
-    expect(onSave).toHaveBeenCalledWith('weather', { location: 'Oslo', key: 'oslo-no-3143244' });
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  it('shows the postcode with its flag and the town, with Set location the only thing to tap', () => {
+    setup();
+    const location = screen.getByRole('region', { name: 'Location' });
+    expect(
+      within(location)
+        .getAllByRole('term')
+        .map(term => term.textContent)
+    ).toEqual(['Postcode', 'Location']);
+    const values = within(location)
+      .getAllByRole('definition')
+      .map(value => value.textContent);
+    expect(values).toEqual(['0150', 'Oslo']);
+    expect(within(location).getByRole('img', { name: 'Norway' })).toBeInTheDocument();
+    expect(
+      within(location)
+        .getAllByRole('button')
+        .map(button => button.textContent)
+    ).toEqual(['Set location']);
+    expect(within(location).queryByRole('textbox')).not.toBeInTheDocument();
   });
 
-  it('fills in the current location, saved only once it is tapped, and says when there is no telling', async () => {
-    const here = search.here.map(result => ({
-      key: result.id,
-      name: result.name,
-      detail: result.subtitle,
-      indent: result.indent,
-      value: result.value
-    }));
-    vi.mocked(searches.locatePlace)
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(here[0] ?? null);
-    const onSave = setup({ ...OWNED, weather: { location: 'London', key: 'london' } });
-    const weather = screen.getByRole('region', { name: 'Location' });
-    await userEvent.click(within(weather).getByRole('button', { name: 'Change' }));
-    const dialog = screen.getByRole('dialog', { name: 'Location' });
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Current location' }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent("Couldn't find the current location.");
-    expect(onSave).not.toHaveBeenCalled();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Current location' }));
-    expect(await within(dialog).findByRole('searchbox', { name: 'Location' })).toHaveValue('Oslo');
-    expect(onSave).not.toHaveBeenCalled();
-    await userEvent.click(within(dialog).getByRole('button', { name: /^Oslo/ }));
-    expect(onSave).toHaveBeenCalledWith('weather', { location: 'Oslo', key: 'oslo-no-3143244' });
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  });
-
-  it("saves the notice board's postcode with the country its form tells, and an empty postcode turns it off", async () => {
-    const onSave = setup();
-    const notices = screen.getByRole('region', { name: 'Postcode' });
-    expect(notices).toHaveTextContent('0150');
-    expect(within(notices).getByRole('img', { name: 'Norway' })).toBeInTheDocument();
-    await userEvent.click(within(notices).getByRole('button', { name: 'Change' }));
-    let dialog = screen.getByRole('dialog', { name: 'Postcode' });
-    const field = within(dialog).getByRole('textbox', { name: 'Postcode' });
-    expect(field).toHaveValue('0150');
-    await userEvent.type(field, 'nowhere');
-    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
-    expect(within(dialog).getByText('Enter a UK or Norwegian postcode, or a US ZIP code.')).toBeInTheDocument();
-    await userEvent.type(field, '10036');
-    expect(within(dialog).getByRole('img', { name: 'United States' })).toBeInTheDocument();
-    await userEvent.type(field, 'sw1a1aa');
-    expect(within(dialog).getByRole('img', { name: 'United Kingdom' })).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
-    expect(onSave).toHaveBeenLastCalledWith('notice_board', { postcode: 'SW1A 1AA', country: 'GB', address: null });
-
-    await userEvent.click(within(notices).getByRole('button', { name: 'Change' }));
-    dialog = screen.getByRole('dialog', { name: 'Postcode' });
-    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Postcode' }), ' ');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
-    expect(onSave).toHaveBeenLastCalledWith('notice_board', { postcode: null, country: null, address: null });
-  });
-
-  it('calls the postcode a ZIP code on a kiosk in the US', async () => {
+  it('calls the postcode a ZIP code on a kiosk in the US', () => {
     setup({ ...OWNED, notice_board: { postcode: '10036', country: 'US', address: null } });
-    expect(screen.queryByRole('region', { name: 'Postcode' })).not.toBeInTheDocument();
-    const notices = screen.getByRole('region', { name: 'ZIP code' });
-    expect(notices).toHaveTextContent('10036');
-    await userEvent.click(within(notices).getByRole('button', { name: 'Change' }));
-    const dialog = screen.getByRole('dialog', { name: 'ZIP code' });
-    expect(within(dialog).getByRole('textbox', { name: 'ZIP code' })).toHaveValue('10036');
+    const location = screen.getByRole('region', { name: 'Location' });
+    expect(within(location).getByText('ZIP code')).toBeInTheDocument();
+    expect(within(location).queryByText('Postcode')).not.toBeInTheDocument();
+    expect(within(location).getByRole('img', { name: 'United States' })).toBeInTheDocument();
   });
 
-  it('shows no place and no notice board when none is set, and a search that finds nothing', async () => {
-    const onSave = setup({
+  it('says Not set for a postcode and a town the kiosk has none of', () => {
+    setup({
       ...OWNED,
       weather: { location: '', key: null },
       notice_board: { postcode: null, country: null, address: null }
     });
-    expect(screen.getByText('No place')).toBeInTheDocument();
-    expect(screen.getByText('Off')).toBeInTheDocument();
+    const location = screen.getByRole('region', { name: 'Location' });
+    expect(within(location).getAllByText('Not set')).toHaveLength(2);
+  });
 
-    const notices = screen.getByRole('region', { name: 'Postcode' });
-    expect(notices).toHaveTextContent('Off');
-    await userEvent.click(within(notices).getByRole('button', { name: 'Change' }));
-    let dialog = screen.getByRole('dialog', { name: 'Postcode' });
-    expect(within(dialog).getByRole('textbox', { name: 'Postcode' })).toHaveValue('');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  it("shows Set location's code, asks for the config again while it is open, and closes once the location changes", () => {
+    vi.mocked(deviceCredentials).mockReturnValue({ deviceId: fixture.device_id, secret: 'a-secret' });
+    vi.useFakeTimers();
+    const onReload = vi.fn();
+    const { onSave, view } = setup(OWNED, onReload);
+    act(() => screen.getByRole('button', { name: 'Set location' }).click());
+    const dialog = screen.getByRole('dialog', { name: 'Set location' });
+    expect(within(dialog).getByRole('img', { name: 'QR code to set the location on your phone' })).toHaveAttribute(
+      'data-text',
+      `https://app.countdown.build/device/${fixture.device_id}/location`
+    );
+    expect(onReload).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(LOCATION_POLL_MS * 2);
+    });
+    expect(onReload).toHaveBeenCalledTimes(2);
 
-    const weather = screen.getByRole('region', { name: 'Location' });
-    expect(weather).toHaveTextContent('No place');
-    await userEvent.click(within(weather).getByRole('button', { name: 'Change' }));
-    dialog = screen.getByRole('dialog', { name: 'Location' });
-    expect(within(dialog).getByRole('searchbox')).toHaveValue('');
-    await userEvent.type(within(dialog).getByRole('searchbox'), 'atlantis');
-    expect(within(dialog).getByRole('status')).toHaveTextContent('Searching...');
-    expect(await within(dialog).findByText('Nothing found.')).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    // The same config again changes nothing; the phone's save does.
+    view.rerender(<GeneralSettings config={{ ...OWNED }} onSave={onSave} onReload={onReload} />);
+    expect(screen.getByRole('dialog', { name: 'Set location' })).toBeInTheDocument();
+    const moved = {
+      ...OWNED,
+      notice_board: { postcode: '0184', country: 'NO', address: null },
+      weather: { location: 'Oslo', key: 'oslo-no-3143244' }
+    } satisfies TouchscreenConfig;
+    view.rerender(<GeneralSettings config={moved} onSave={onSave} onReload={onReload} />);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Location' })).toHaveTextContent('0184');
+    act(() => {
+      vi.advanceTimersByTime(LOCATION_POLL_MS * 2);
+    });
+    expect(onReload).toHaveBeenCalledTimes(2);
     expect(onSave).not.toHaveBeenCalled();
   });
-});
 
-describe('noticeBoardFor', () => {
-  it('tells a Norwegian postcode from a UK one by its form, and spaces a UK one as usual', () => {
-    expect(noticeBoardFor(' 0150 ')).toEqual({ postcode: '0150', country: 'NO', address: null });
-    expect(noticeBoardFor('sw1a1aa')).toEqual({ postcode: 'SW1A 1AA', country: 'GB', address: null });
-    expect(noticeBoardFor('m1  1ae')).toEqual({ postcode: 'M1 1AE', country: 'GB', address: null });
-    expect(noticeBoardFor('015')).toBeNull();
-    expect(noticeBoardFor('London')).toBeNull();
+  it('stops asking for the config once Set location is cancelled', async () => {
+    vi.mocked(deviceCredentials).mockReturnValue({ deviceId: fixture.device_id, secret: 'a-secret' });
+    const onReload = vi.fn();
+    setup(OWNED, onReload);
+    await userEvent.click(screen.getByRole('button', { name: 'Set location' }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    vi.useFakeTimers();
+    act(() => {
+      vi.advanceTimersByTime(LOCATION_POLL_MS * 2);
+    });
+    expect(onReload).not.toHaveBeenCalled();
   });
 
-  it('takes a US ZIP code, and a ZIP+4 as its five-digit ZIP code', () => {
-    expect(noticeBoardFor(' 10036 ')).toEqual({ postcode: '10036', country: 'US', address: null });
-    expect(noticeBoardFor('10036-1234')).toEqual({ postcode: '10036', country: 'US', address: null });
-    expect(noticeBoardFor('100361234')).toEqual({ postcode: '10036', country: 'US', address: null });
-    expect(noticeBoardFor('1003612')).toBeNull();
-    expect(noticeBoardFor('10036-12')).toBeNull();
+  it('says so when it has no settings site to send the phone to', async () => {
+    vi.mocked(deviceCredentials).mockReturnValue(null);
+    setup();
+    await userEvent.click(screen.getByRole('button', { name: 'Set location' }));
+    expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveTextContent(
+      "This screen's location can't be set from here right now."
+    );
   });
 });
 
@@ -239,16 +183,5 @@ describe('postcodeLabel', () => {
     expect(postcodeLabel({ notice_board: board(null), timezone: 'America/Toronto' })).toBe('general.postcode');
     expect(postcodeLabel({ notice_board: board(null), timezone: 'Europe/London' })).toBe('general.postcode');
     expect(postcodeLabel({ notice_board: board(null), timezone: null })).toBe('general.postcode');
-  });
-});
-
-describe('savedBoard', () => {
-  const address = { street: 'Thorvald Meyers gate', house_number: '10', city: 'Oslo' };
-  const board = { postcode: '0555', country: 'NO' as const, address };
-
-  it("keeps the household's address while the postcode stays the same, and drops it for another or none", () => {
-    expect(savedBoard(board, noticeBoardFor('0555'))).toEqual(board);
-    expect(savedBoard(board, noticeBoardFor('0150'))).toEqual({ postcode: '0150', country: 'NO', address: null });
-    expect(savedBoard(board, null)).toEqual({ postcode: null, country: null, address: null });
   });
 });

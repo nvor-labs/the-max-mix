@@ -132,30 +132,21 @@ export const STRINGS = {
   'general.24h': { en: '24-hour', nb: '24 timer' },
   'general.12h': { en: '12-hour', nb: '12 timer' },
   'general.location': { en: 'Location', nb: 'Sted' },
-  'general.no_place': { en: 'No place', nb: 'Ikke valgt' },
-  'general.location_caption': {
-    en: 'Determines the weather forecast and background.',
-    nb: 'Bestemmer værmeldingen og bakgrunnen.'
-  },
   'general.postcode': { en: 'Postcode', nb: 'Postnummer' },
   'general.zip_code': { en: 'ZIP code', nb: 'ZIP-nummer' },
-  'general.postcode_caption': {
-    en: 'Determines the local notices on the notice board.',
-    nb: 'Bestemmer de lokale oppslagene på oppslagstavlen.'
+  'general.not_set': { en: 'Not set', nb: 'Ikke angitt' },
+  'general.set_location': { en: 'Set location', nb: 'Angi sted' },
+  'general.set_location_scan': {
+    en: 'Scan the code with your phone. It finds where this screen is, then you pick your postcode and stops.',
+    nb: 'Skann koden med telefonen. Den finner ut hvor skjermen er, og så velger du postnummer og holdeplasser.'
   },
-  'general.postcode_hint': {
-    en: 'A UK or Norwegian postcode, or a US ZIP code. Leave it empty for none.',
-    nb: 'Et norsk eller britisk postnummer, eller et amerikansk ZIP-nummer. La feltet stå tomt for ingen.'
+  'general.set_location_code': {
+    en: 'QR code to set the location on your phone',
+    nb: 'QR-kode for å angi stedet på telefonen'
   },
-  'general.postcode_wrong': {
-    en: 'Enter a UK or Norwegian postcode, or a US ZIP code.',
-    nb: 'Skriv et norsk eller britisk postnummer, eller et amerikansk ZIP-nummer.'
-  },
-  'general.locating': { en: 'Locating...', nb: 'Finner posisjonen...' },
-  'general.current_location': { en: 'Current location', nb: 'Nåværende posisjon' },
-  'general.location_failed': {
-    en: "Couldn't find the current location.",
-    nb: 'Fant ikke den nåværende posisjonen.'
+  'general.set_location_unavailable': {
+    en: "This screen's location can't be set from here right now.",
+    nb: 'Stedet til denne skjermen kan ikke angis herfra akkurat nå.'
   },
   'general.screen_sleep': { en: 'Screen sleep', nb: 'Hvilemodus' },
   'general.never': { en: 'Never', nb: 'Aldri' },
@@ -908,7 +899,17 @@ export const STRINGS = {
   'wizard.done_page': { en: 'Screen added', nb: 'Skjermen er lagt til' },
   'wizard.done_title': { en: 'All set', nb: 'Alt klart' },
   'wizard.done_lead': { en: 'Your screen is ready.', nb: 'Skjermen din er klar.' },
-  'wizard.done_note': { en: 'You can close this page.', nb: 'Du kan lukke denne siden.' }
+  'wizard.done_note': { en: 'You can close this page.', nb: 'Du kan lukke denne siden.' },
+  // The location step alone, after the setup (the touchscreen's Set location).
+  'wizard.location_saved': { en: 'Location saved', nb: 'Stedet er lagret' },
+  'wizard.location_saved_note': {
+    en: 'The touchscreen uses it from now on. You can close this page.',
+    nb: 'Berøringsskjermen bruker det fra nå av. Du kan lukke denne siden.'
+  },
+  'wizard.location_refused': {
+    en: "The touchscreen's location can't be changed right now. Try Set location in its settings again later.",
+    nb: 'Stedet til berøringsskjermen kan ikke endres akkurat nå. Prøv Angi sted i innstillingene igjen senere.'
+  }
 } as const satisfies Record<string, Readonly<Record<Language, string>>>;
 
 /** An id STRINGS has: any other is a compile error. */
