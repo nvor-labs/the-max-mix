@@ -27,12 +27,13 @@ export const LOCATE_MAXIMUM_AGE_MS = 60_000;
 
 /**
  * The step's pages: the start, the postcodes nearest the phone, the box to type one in, the stops near it, the end.
- * `phone` is where the phone found itself, kept only while the postcode is one offered near it.
+ * `phone` is where the phone found itself, kept once found, typed postcode or not: the touchscreen's bike map is at
+ * the phone, and a postcode typed where none was found near it (Norway's, say) needn't be near it at all.
  */
 type Page =
   | { name: 'start' }
   | { name: 'postcodes'; best: string; others: string[]; phone: BikePosition }
-  | { name: 'type'; typed: string; note?: StringId; error?: StringId }
+  | { name: 'type'; typed: string; phone: BikePosition | null; note?: StringId; error?: StringId }
   | { name: 'stops'; stops: SetupPostcodeAnswer; phone: BikePosition | null }
   | { name: 'done'; saved: SetupSaved };
 
@@ -197,10 +198,13 @@ export default function Location({
   onContinue,
   onSkipped,
   onMoved,
-  isQuiet
+  isQuiet,
+  isAlone = false
 }: Readonly<{
   deviceId: string;
   isQuiet: boolean;
+  /** The step on its own, after the setup (the touchscreen's Set location): it has no Skip, as there is nothing to skip to. */
+  isAlone?: boolean;
   onSaved: () => void;
   onContinue: () => void;
   onSkipped: () => void;
@@ -236,9 +240,9 @@ export default function Location({
       setIsBusy(false);
     }
   };
-  const typeIt = (typed: string, problem: Problem) => {
+  const typeIt = (typed: string, problem: Problem, phone: BikePosition | null) => {
     if (problem.us !== undefined) setIsUs(problem.us);
-    setPage({ name: 'type', typed, error: PROBLEMS[problem.problem] });
+    setPage({ name: 'type', typed, phone, error: PROBLEMS[problem.problem] });
   };
   const saved = (answer: SetupSaved) => {
     setPage({ name: 'done', saved: answer });
@@ -260,7 +264,7 @@ export default function Location({
         break;
       }
       case 'problem': {
-        typeIt(typed, answer);
+        typeIt(typed, answer, phone);
         break;
       }
     }
@@ -284,11 +288,13 @@ export default function Location({
         // With none found, they say nothing of the country: it is where the touchscreen seems to be.
         setIsUs(isZipCodes(answer.postcodes) ?? seemsInUsRef.current);
         // With no postcode near it (outside the UK, say), or the lookup down, the owner types theirs.
-        setPage(offer ? { name: 'postcodes', ...offer, phone } : { name: 'type', typed: '', note: 'wizard.none_near' });
+        setPage(
+          offer ? { name: 'postcodes', ...offer, phone } : { name: 'type', typed: '', phone, note: 'wizard.none_near' }
+        );
         break;
       }
       case 'no_position': {
-        setPage({ name: 'type', typed: '', note: 'wizard.no_position' });
+        setPage({ name: 'type', typed: '', phone: null, note: 'wizard.no_position' });
         break;
       }
       case 'not_at_step': {
@@ -296,7 +302,7 @@ export default function Location({
         break;
       }
       case 'problem': {
-        setPage({ name: 'type', typed: '', error: 'wizard.failed' });
+        setPage({ name: 'type', typed: '', phone, error: 'wizard.failed' });
         break;
       }
     }
@@ -307,19 +313,19 @@ export default function Location({
       position => void near(position.coords),
       () => {
         setIsLocating(false);
-        setPage({ name: 'type', typed: '', note: 'wizard.no_position' });
+        setPage({ name: 'type', typed: '', phone: null, note: 'wizard.no_position' });
       },
       { enableHighAccuracy: true, timeout: LOCATE_TIMEOUT_MS, maximumAge: LOCATE_MAXIMUM_AGE_MS }
     );
   };
 
-  const skipButton = (
+  const skipButton = !isAlone && (
     <button type="button" className="button is-quiet" disabled={isBusy} onClick={() => void skip()}>
       {t('wizard.skip')}
     </button>
   );
-  const typeButton = (label: StringId) => (
-    <button type="button" className="button is-quiet" onClick={() => setPage({ name: 'type', typed: '' })}>
+  const typeButton = (label: StringId, phone: BikePosition | null) => (
+    <button type="button" className="button is-quiet" onClick={() => setPage({ name: 'type', typed: '', phone })}>
       {t(label, { code })}
     </button>
   );
@@ -342,7 +348,7 @@ export default function Location({
             </p>
           )}
           <div className="actions">
-            {typeButton('wizard.type_code')}
+            {typeButton('wizard.type_code', null)}
             {skipButton}
           </div>
           {isQuiet && (
@@ -386,7 +392,7 @@ export default function Location({
             )}
           </div>
           <div className="actions">
-            {typeButton('wizard.not_here')}
+            {typeButton('wizard.not_here', page.phone)}
             {skipButton}
           </div>
         </>
@@ -401,7 +407,7 @@ export default function Location({
             page={page}
             isUs={isUs}
             isBusy={isBusy}
-            onUse={typed => void use(typed, null)}
+            onUse={typed => void use(typed, page.phone)}
           />
           <div className="actions">
             <button type="button" className="button is-quiet" onClick={() => setPage({ name: 'start' })}>

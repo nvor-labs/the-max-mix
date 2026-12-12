@@ -11,7 +11,7 @@ const SEARCH_DELAY_MS = 300;
 const NONE: readonly string[] = [];
 
 /** One result, a button that picks it: its name, the line under it, and what shows at its end. */
-export function ResultButton<R extends SearchResult>({
+function ResultButton<R extends SearchResult>({
   result,
   disabled = false,
   keepFocus = false,

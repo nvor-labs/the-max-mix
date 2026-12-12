@@ -1,16 +1,10 @@
-// Stop and place search for the Dashboard settings: countdown-server's GET /api/stops/search (TfL, Entur, the MTA and LA
-// Metro) and GET /api/places/search (Open-Meteo), with the device secret. A build that sets VITE_COUNTDOWN_CONFIG=mock
-// searches countdown-api's example answers instead. The config keeps only a stop's source and id, so the kiosk keeps the
+// Stop search for the Dashboard settings: countdown-server's GET /api/stops/search (TfL, Entur, the MTA and LA Metro),
+// with the device secret. A build that sets VITE_COUNTDOWN_CONFIG=mock searches countdown-api's example answer instead. The config keeps only a stop's source and id, so the kiosk keeps the
 // name and line under it of each stop it adds, to show in the list, and learns the names of stops added elsewhere (the
 // settings site) from the stops' departures.
 
-import type { DepartureStop, PlaceSearchResult, StopSearchResult, Weather } from 'countdown-api';
-import {
-  getArrivals,
-  locatePlace as locatePlaceRoute,
-  searchPlaces as searchPlacesRoute,
-  searchStops as searchStopsRoute
-} from '../../../vendor/countdown-api/src/countdown_api/client';
+import type { DepartureStop, StopSearchResult } from 'countdown-api';
+import { getArrivals, searchStops as searchStopsRoute } from '../../../vendor/countdown-api/src/countdown_api/client';
 import type { Client, Result } from '../../../vendor/countdown-api/src/countdown_api/client';
 import { placeName } from '../dashboard/arrivals';
 import { serverClient } from './config';
@@ -24,7 +18,7 @@ export interface SearchResult<V = unknown> {
   /** Tells it apart from the other results. */
   key: string;
   name: string;
-  /** The line under it: what stops there, or the place's region and country. */
+  /** The line under it: what stops there. */
   detail: string;
   /** A London bus stop's letter ("K"), shown in a red disc by its name as on the stop's flag. */
   letter?: string;
@@ -34,7 +28,6 @@ export interface SearchResult<V = unknown> {
 }
 
 export type StopResult = SearchResult<DepartureStop>;
-export type PlaceResult = SearchResult<Weather>;
 
 /** The search couldn't be made: the kiosk isn't registered, or the server refused or couldn't be reached. */
 export class SearchFailed extends Error {
@@ -70,14 +63,8 @@ function fromStop(result: StopSearchResult): StopResult {
   };
 }
 
-function fromPlace(result: PlaceSearchResult): PlaceResult {
-  return { key: result.id, name: result.name, detail: result.subtitle, indent: result.indent, value: result.value };
-}
-
 interface MockAnswers {
   stops: StopSearchResult[];
-  places: PlaceSearchResult[];
-  here: PlaceSearchResult[];
 }
 
 /** countdown-api's example answer to one of the searches, for a build that mocks the server. */
@@ -100,49 +87,6 @@ export async function searchStops(query: string): Promise<StopResult[]> {
   const mock = import.meta.env.VITE_COUNTDOWN_CONFIG === 'mock';
   const found = mock ? await mockAnswer('stops') : await ask(searchStopsRoute, query);
   return found.map(result => fromStop(result));
-}
-
-/** Towns and cities for the weather whose name has the words typed. Rejects with SearchFailed when it can't search. */
-export async function searchPlaces(query: string): Promise<PlaceResult[]> {
-  const mock = import.meta.env.VITE_COUNTDOWN_CONFIG === 'mock';
-  const found = mock ? await mockAnswer('places') : await ask(searchPlacesRoute, query);
-  return found.map(result => fromPlace(result));
-}
-
-/** How long the browser may take to find where it is before the server places the kiosk by its IP instead. */
-const POSITION_TIMEOUT_MS = 10_000;
-/** How old a position the browser found earlier may be and still be used: a kiosk doesn't move far. */
-const POSITION_MAX_AGE_MS = 60 * 60 * 1000;
-
-/** Where the browser is (getCurrentPosition), or null when it can't tell or isn't allowed to. */
-function currentPosition(): Promise<{ latitude: number; longitude: number } | null> {
-  if (!('geolocation' in navigator)) return Promise.resolve(null);
-  return new Promise(resolve => {
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => resolve({ latitude: coords.latitude, longitude: coords.longitude }),
-      () => resolve(null),
-      { timeout: POSITION_TIMEOUT_MS, maximumAge: POSITION_MAX_AGE_MS }
-    );
-  });
-}
-
-/**
- * The town or city the kiosk is in, for the weather: the one at the browser's position, or where countdown-server
- * places its IP when the browser has none (a Pi has no GPS). Null when none can tell. Rejects with SearchFailed when
- * the server can't be asked.
- */
-export async function locatePlace(): Promise<PlaceResult | null> {
-  if (import.meta.env.VITE_COUNTDOWN_CONFIG === 'mock') {
-    const [here] = await mockAnswer('here');
-    return here ? fromPlace(here) : null;
-  }
-  const client = serverClient();
-  if (!client) throw new SearchFailed();
-  const position = await currentPosition();
-  const answer = await locatePlaceRoute(client, position ?? {}).catch(() => null);
-  if (!answer?.data) throw new SearchFailed();
-  const [here] = answer.data;
-  return here ? fromPlace(here) : null;
 }
 
 type StopNames = Record<string, { name: string; detail: string; letter?: string }>;

@@ -1039,6 +1039,7 @@ export default function TabletView() {
               onShow={deviceConfig.reload}
               deviceConfig={ownedConfig ?? undefined}
               onDeviceConfigSave={deviceConfig.save}
+              onDeviceConfigReload={deviceConfig.reload}
               onOpenDebug={() => setIsDebugOpen(true)}
               onPhoneSetup={setIsPhoneSetup}
             />

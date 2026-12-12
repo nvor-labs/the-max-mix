@@ -2,7 +2,15 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SetupStatus, SetupStep } from 'countdown-api';
 import { deferred } from '../test/deferred';
-import { locationInUs, readStatus, saveSoloistKey, skipLocation, spotifySignIn } from './api';
+import {
+  findPostcode,
+  locationInUs,
+  postcodesNear,
+  readStatus,
+  saveSoloistKey,
+  skipLocation,
+  spotifySignIn
+} from './api';
 import { closePage, goTo } from './browser';
 import { POLL_MS, QUIET_FAILURES } from './useSetupPolling';
 import Wizard, { CLOSE_WAIT_MS } from './Wizard';
@@ -20,6 +28,8 @@ vi.mock('./api', () => ({
 vi.mock('./browser', () => ({ goTo: vi.fn(), closePage: vi.fn() }));
 
 const DEVICE = '0a1b2c3d4e5f';
+/** A location saved at once, as for a postcode with no stops near it. */
+const SAVED_AT_ONCE = { postcode: '0184', place: 'Oslo', stop_count: 0 };
 const OFFLINE = 'Waiting for the touchscreen. Check that it is switched on and online.';
 const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
@@ -220,6 +230,51 @@ describe('Wizard', () => {
     expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
     await advance(POLL_MS * 3);
     expect(readStatus).not.toHaveBeenCalled();
+  });
+
+  it('shows the location step alone when its address asks for it, with no Skip, and ends once the save is read', async () => {
+    vi.stubGlobal('navigator', { geolocation: { getCurrentPosition: vi.fn() } });
+    vi.mocked(findPostcode).mockResolvedValue({ kind: 'saved', saved: { ...SAVED_AT_ONCE } });
+    render(<Wizard deviceId={DEVICE} step="location" />);
+    await advance(0);
+    expect(heading()).toBe('Location');
+    expect(document.title).toBe('Location');
+    expect(screen.queryByRole('button', { name: 'Skip for now' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Type my postcode' }));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '0184' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Use' }));
+    await advance(0);
+    expect(screen.getByRole('heading', { name: "You're all set!" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Location saved');
+    expect(screen.getByText('The touchscreen uses it from now on. You can close this page.')).toBeInTheDocument();
+    expect(document.title).toBe('Location saved');
+    expect(closePage).toHaveBeenCalledTimes(1);
+    // It follows no setup: nothing asks where the setup stands, before or after, so nothing comes after it.
+    await advance(POLL_MS * 3);
+    expect(readStatus).not.toHaveBeenCalled();
+    expect(skipLocation).not.toHaveBeenCalled();
+    expect(screen.queryByRole('heading', { name: 'Bluetooth' })).not.toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+
+  it('says the location cannot be changed now when the server will not take the step alone', async () => {
+    vi.stubGlobal('navigator', {
+      geolocation: {
+        getCurrentPosition: vi.fn<Geolocation['getCurrentPosition']>(found => {
+          found({ coords: { latitude: 59.9, longitude: 10.7, accuracy: 20 } } as GeolocationPosition);
+        })
+      }
+    });
+    vi.mocked(postcodesNear).mockResolvedValue({ kind: 'not_at_step' });
+    render(<Wizard deviceId={DEVICE} step="location" />);
+    await advance(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Use my location' }));
+    await advance(0);
+    expect(screen.getByRole('alert')).toHaveTextContent("The touchscreen's location can't be changed right now.");
+    await advance(POLL_MS * 3);
+    expect(readStatus).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 
   it('says the screen is ready, stops asking, and closes the page where the browser lets it', async () => {

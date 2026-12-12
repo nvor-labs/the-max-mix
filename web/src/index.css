@@ -382,7 +382,7 @@
   position: relative;
   isolation: isolate;
 }
-.app-tab-panel.on-photo .settings-tab :is(.settings-nav-item, .settings-box, .settings-value) {
+.app-tab-panel.on-photo .settings-tab :is(.settings-nav-item, .settings-box, .settings-location) {
   border-radius: 20px;
 }
 .app-tab-panel.on-photo .settings-panel.settings-tab::before {
@@ -2087,39 +2087,63 @@ body:has(.app-dialog[open]) {
   font-size: 16px;
   font-weight: 650;
 }
-/* Two settings on one row (General's place and postcode), each half the page's width. */
-.settings-pair {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 24px;
-}
-/* Its headings, captions and values each line up across the row, however many lines a caption takes. */
-.settings-pair > .settings-section {
-  display: grid;
-  grid-row: span 3;
-  grid-template-rows: subgrid;
-  gap: inherit;
-}
-/* A value chosen in a dialog (the weather's place, the postcode): the value as it is, its Change button beside it. */
-.settings-value {
+/* Where the kiosk is (General): its postcode and town, shown only, and Set location beside them. */
+.settings-location {
   display: flex;
   align-items: center;
   gap: 16px;
-  max-width: 520px;
-  padding: 8px 8px 8px 20px;
+  padding: 18px 20px;
   border: 1px solid var(--border);
-  border-radius: 20px;
-  background: var(--surface-raised);
+  border-radius: 22px;
+  background: var(--surface);
 }
-.settings-value-text {
+.settings-location-values {
+  display: grid;
   flex: 1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
   min-width: 0;
-  font-size: 20px;
-  font-weight: 700;
+  margin: 0;
 }
-.settings-value-text .country-flag {
-  margin-right: 12px;
-  vertical-align: -2px;
+.settings-location-values dt {
+  color: var(--muted);
+  font-size: 16px;
+  font-weight: 650;
+}
+.settings-location-values dd {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin: 4px 0 0;
+  font-size: 20px;
+  font-weight: 750;
+}
+.settings-panel .settings-location-set {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 60px;
+  padding: 0 22px;
+  border-radius: 18px;
+  background: var(--play-fill);
+  color: var(--accent-ink);
+  font-size: 18px;
+  font-weight: 750;
+}
+/* Set location's QR code, under what to do with it. */
+.location-dialog-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 0 16px;
+  text-align: center;
+}
+.location-dialog-code {
+  width: min(40vh, 300px);
+  height: min(40vh, 300px);
+  border-radius: 16px;
 }
 /* A country's flag (CountryFlag): 32px wide in a row's icon box, text-sized beside words. */
 .country-flag {
@@ -2134,20 +2158,6 @@ body:has(.app-dialog[open]) {
   display: block;
   width: 100%;
   height: auto;
-}
-/* The postcode's field, with its country's flag at its start once the postcode tells it. */
-.postcode-field {
-  position: relative;
-}
-.postcode-field-flag {
-  position: absolute;
-  top: 50%;
-  left: 14px;
-  transform: translateY(-50%);
-  pointer-events: none;
-}
-.postcode-field:has(.postcode-field-flag) input {
-  padding-left: 58px;
 }
 .settings-box {
   padding: 16px 18px;
@@ -3926,12 +3936,6 @@ body:has(.app-dialog[open]) {
   flex: 1;
   min-height: 60px;
   font-size: 18px;
-}
-.search-dialog-locate {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
 }
 .search-dialog-confirm {
   background: var(--play-fill);

@@ -67,6 +67,8 @@ interface SettingsPanelProps {
   /** countdown-server's config once someone owns the kiosk, which the General and Countdown pages show and change. */
   deviceConfig?: TouchscreenConfig | undefined;
   onDeviceConfigSave?: DeviceConfig['save'] | undefined;
+  /** Gets countdown-server's config again, as General's Set location does while the owner's phone sets it. */
+  onDeviceConfigReload?: (() => void) | undefined;
   /** Opens the debug console, from a button on the About page. */
   onOpenDebug?: () => void;
   /** Called after the Wi-Fi page joined a network. */
@@ -74,6 +76,9 @@ interface SettingsPanelProps {
   /** Whether a Wi-Fi setup from a phone (Hotspot) is under way on the Wi-Fi page. */
   onPhoneSetup?: (isActive: boolean) => void;
 }
+
+/** Set location's reload, where nothing gets the config again (a page shown alone, as in its tests). */
+const noop = () => {};
 
 /**
  * A small Saved tick once a change has saved, or a short message when one didn't (and was undone), floating in the
@@ -134,6 +139,7 @@ export default function SettingsPanel({
   onShow,
   deviceConfig,
   onDeviceConfigSave,
+  onDeviceConfigReload,
   onOpenDebug,
   onWifiJoined,
   onPhoneSetup
@@ -167,7 +173,7 @@ export default function SettingsPanel({
   switch (current.id) {
     case 'general': {
       page = deviceConfig && onDeviceConfigSave && (
-        <GeneralSettings config={deviceConfig} onSave={onDeviceConfigSave} />
+        <GeneralSettings config={deviceConfig} onSave={onDeviceConfigSave} onReload={onDeviceConfigReload ?? noop} />
       );
       break;
     }
