@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SAMPLE, SAMPLE_NOW, sampleDashboard } from '../dashboard/sample';
-import type { DepartureBoardProps } from '../dashboard/props';
+import type { BikesBoardProps, BoardProps, DepartureBoardProps } from '../dashboard/props';
 import { saveArrivalsTransition } from '../utils/arrivalsTransition';
 import Dashboard, { BOARD_TURN_MS, shownBoards } from './Dashboard';
 
@@ -20,7 +20,7 @@ const boardAt = (index: number): HTMLElement => {
  * The Dashboard with `boards`, `turn` turns into a run of the boards' turns: every six turns, three stops come round to
  * where they started.
  */
-function atTurn(boards: readonly DepartureBoardProps[], turn: number) {
+function atTurn(boards: readonly BoardProps[], turn: number) {
   const start = Math.ceil(SAMPLE_NOW.getTime() / (6 * BOARD_TURN_MS)) * 6 * BOARD_TURN_MS;
   const now = new Date(start + turn * BOARD_TURN_MS);
   return (
@@ -326,6 +326,38 @@ describe('Dashboard', () => {
       expect(
         document.querySelector('.dashboard-departures-slot[data-slot="1"]')?.querySelectorAll('.dashboard-board-layer')
       ).toHaveLength(1);
+    });
+
+    it("fades the scooters card's map in and out as one block, keeping the card it leaves with", () => {
+      const scooters: BikesBoardProps = {
+        id: 'bikes',
+        home: { latitude: 59.9227, longitude: 10.7586 },
+        scooters: [{ key: 'voi@59.923,10.759', fill: '#f46b63', ring: '#fff', latitude: 59.923, longitude: 10.759 }],
+        now: SAMPLE_NOW,
+        stale: false
+      };
+      const withCard = [tube, bus, scooters];
+      const { rerender } = render(atTurn(withCard, 0));
+      rerender(atTurn(withCard, 1));
+      const block = left().querySelector(':scope .dashboard-board-layer:last-child .dashboard-board-block');
+      const fadeIn = animate.mock.contexts.indexOf(block);
+      expect(fadeIn).toBeGreaterThan(-1);
+      // A line after the heading, in one animation of its own.
+      expect(animate.mock.calls[fadeIn]).toEqual([
+        [{ opacity: 0 }, { opacity: 1 }],
+        expect.objectContaining({ delay: 120, fill: 'backwards' })
+      ]);
+      expect(animate.mock.contexts.filter(element => block?.contains(element as Node))).toHaveLength(1);
+
+      rerender(atTurn(withCard, 2));
+      const card = left().querySelector('.dashboard-bikes');
+      animate.mockClear();
+      rerender(atTurn(withCard, 3));
+      // Leaving, the card is the one that was showing, map and all, laid under the next board as it fades out.
+      const leaving = left().querySelector<HTMLElement>(':scope .dashboard-board-layer[data-leaving] .dashboard-bikes');
+      expect(leaving).toBe(card);
+      const fadeOut = animate.mock.contexts.indexOf(leaving?.querySelector('.dashboard-board-block'));
+      expect(animate.mock.calls[fadeOut]?.[0]).toEqual([{ opacity: 1 }, { opacity: 0 }]);
     });
   });
 

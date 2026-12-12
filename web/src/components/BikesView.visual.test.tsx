@@ -1,15 +1,14 @@
-// cspell:ignore Bysykkel Grønland maplibregl nord Sofienbergparken
+// cspell:ignore Bysykkel maplibregl nord Sofienbergparken
 import type { StoredBikes } from 'countdown-api';
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-react';
-import fixture from '../../../vendor/countdown-api/src/countdown_api/fixtures/bikes.json';
 import { DASHBOARD_NOW } from '../../../e2e/fake-countdown';
 import { bikesTab } from '../bikes/tab';
 import type { TabBarProps } from '../dashboard/props';
 import { defined } from '../test/defined';
 import type { MapTiles } from '../bikes/mapTiles';
-import extract from '../test/fixtures/oslo-0184.pmtiles?url';
 import { answerFetches, expectNoSideScroll, expectTouchTargets, Tab } from '../test/visual';
+import { bikesAt, in0184, tiles0184 } from '../test/visualBikes';
 import BikesView from './BikesView';
 import TabBar from './dashboard/TabBar';
 
@@ -24,44 +23,12 @@ const BAR: TabBarProps = {
   hasBikes: true
 };
 
-/** countdown-api's example at `key`, as if the provider fetched it at DASHBOARD_NOW. */
-function bikesAt(key: string): StoredBikes {
-  const position = fixture.positions.find(entry => entry.key === key);
-  if (!position) throw new Error(`no ${key} in bikes.json`);
-  return { ...(position.value as StoredBikes), fetched_at: DASHBOARD_NOW.toISOString() };
-}
-
 /**
  * The two samples the screenshots show, from countdown-api's examples. One has a dock by home's door, a closed dock, one
  * under the tab bar and two scooter companies; the other has docks with e-bikes and none by the door.
  */
 const DOCK_BY_HOME = bikesAt('v1:bikes:59.9227,10.7586');
 const EBIKE_DOCKS = bikesAt('v1:bikes:40.7580,-73.9855');
-
-/** Oslo 0184, Grønland, the middle of test/fixtures/oslo-0184.pmtiles: Protomaps' map round it, cut as countdown-server cuts a kiosk's. */
-const HOME_0184 = { latitude: 59.9122, longitude: 10.758 };
-
-/**
- * `bikes` moved, stations and vehicles alike, so its home is in 0184, each place as many metres north and east of home
- * as before: the same layout, drawn over the extract's real streets.
- */
-function in0184(bikes: StoredBikes): StoredBikes {
-  const { latitude, longitude } = bikes.position;
-  const radians = (degrees: number) => (degrees * Math.PI) / 180;
-  // A degree of longitude is shorter further north.
-  const east = Math.cos(radians(latitude)) / Math.cos(radians(HOME_0184.latitude));
-  const move = <T extends { latitude: number; longitude: number }>(place: T): T => ({
-    ...place,
-    latitude: HOME_0184.latitude + place.latitude - latitude,
-    longitude: HOME_0184.longitude + (place.longitude - longitude) * east
-  });
-  return {
-    ...bikes,
-    position: move(bikes.position),
-    stations: bikes.stations.map(station => move(station)),
-    vehicles: bikes.vehicles.map(vehicle => move(vehicle))
-  };
-}
 
 /** The Bikes tab as TabletView draws it: with no map extract to read (`tiles`), the pins on the plain ground. */
 function BikesTab({ bikes, tiles = null }: Readonly<{ bikes: StoredBikes; tiles?: MapTiles | null }>) {
@@ -77,9 +44,7 @@ function BikesTab({ bikes, tiles = null }: Readonly<{ bikes: StoredBikes; tiles?
 
 /** The Bikes tab with `bikes` moved into 0184, over the extract's map. */
 function BikesOnMap({ bikes }: Readonly<{ bikes: StoredBikes }>) {
-  return (
-    <BikesTab bikes={in0184(bikes)} tiles={{ url: new URL(extract, location.href).href, headers: new Headers() }} />
-  );
+  return <BikesTab bikes={in0184(bikes)} tiles={tiles0184()} />;
 }
 
 /** Matches the screen with `name`'s screenshot once the map has drawn every tile in view. */

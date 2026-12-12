@@ -13,13 +13,13 @@ interface BoardSlotProps {
   transition: ArrivalsTransition;
 }
 
-/** A stop's board, or the bikes card. */
+/** A stop's board, or the scooters card. */
 function Board({ board }: Readonly<{ board: BoardProps }>) {
-  return 'dockless' in board ? <BikesBoard {...board} /> : <DepartureBoard {...board} />;
+  return 'scooters' in board ? <BikesBoard {...board} /> : <DepartureBoard {...board} />;
 }
 
 /**
- * One of the two places along the bottom of the Dashboard, showing a stop's board or the bikes card. When what it
+ * One of the two places along the bottom of the Dashboard, showing a stop's board or the scooters card. When what it
  * shows changes, the old board stays laid under the new one while their lines change over (boardTransitions), then goes.
  */
 export default function BoardSlot({ slot, board, transition }: Readonly<BoardSlotProps>) {

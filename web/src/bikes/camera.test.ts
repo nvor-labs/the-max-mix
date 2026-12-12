@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bikesZoom, MAX_ZOOM, MIN_ZOOM, projector, SHOWN_METRES } from './camera';
+import { bikesZoom, FIT_MIN_ZOOM, fitCamera, MAX_ZOOM, MIN_ZOOM, projector, SHOWN_METRES } from './camera';
 import { metresFrom } from './nearby';
 
 const OSLO = { latitude: 59.9227, longitude: 10.7586 };
@@ -31,5 +31,42 @@ describe("the Bikes tab's camera", () => {
   it('keeps the zoom within what the map extract has', () => {
     expect(bikesZoom(0, 10)).toBe(MIN_ZOOM);
     expect(bikesZoom(70, 100_000)).toBe(MAX_ZOOM);
+  });
+});
+
+describe("the scooters card's camera", () => {
+  /** The card's map, and the room it keeps inside its edges. */
+  const SIZE = { width: 440, height: 230 };
+  const PADDING = { top: 60, right: 24, bottom: 24, left: 24 };
+  const offset = (metresEast: number, metresNorth: number) => ({
+    latitude: OSLO.latitude + metresNorth / 110_574,
+    longitude: OSLO.longitude + metresEast / (111_320 * Math.cos((OSLO.latitude * Math.PI) / 180))
+  });
+
+  it('fits home and the scooters inside the padding, filling it one way', () => {
+    const places = [OSLO, offset(180, 40), offset(-120, -90), offset(30, 160)];
+    const camera = fitCamera(places, SIZE, PADDING);
+    const project = projector(camera.center, camera.zoom, { ...SIZE, left: 0, top: 0 });
+    const points = places.map(place => project(place));
+    const xs = points.map(point => point.x);
+    const ys = points.map(point => point.y);
+    expect(Math.min(...xs)).toBeGreaterThanOrEqual(PADDING.left - 0.01);
+    expect(Math.max(...xs)).toBeLessThanOrEqual(SIZE.width - PADDING.right + 0.01);
+    expect(Math.min(...ys)).toBeGreaterThanOrEqual(PADDING.top - 0.01);
+    expect(Math.max(...ys)).toBeLessThanOrEqual(SIZE.height - PADDING.bottom + 0.01);
+    // As close as it goes: the places span all the room across, or all of it down.
+    const filled = Math.max(
+      (Math.max(...xs) - Math.min(...xs)) / (SIZE.width - PADDING.left - PADDING.right),
+      (Math.max(...ys) - Math.min(...ys)) / (SIZE.height - PADDING.top - PADDING.bottom)
+    );
+    expect(filled).toBeCloseTo(1, 5);
+    // In the middle of the room the padding leaves, across and down.
+    expect((Math.min(...xs) + Math.max(...xs)) / 2).toBeCloseTo((PADDING.left + SIZE.width - PADDING.right) / 2, 5);
+  });
+
+  it('zooms no closer than the map goes for a scooter at the door, nor further out than its extract for one far off', () => {
+    expect(fitCamera([OSLO, offset(2, 0)], SIZE, PADDING).zoom).toBe(MAX_ZOOM);
+    expect(fitCamera([OSLO], SIZE, PADDING).zoom).toBe(MAX_ZOOM);
+    expect(fitCamera([offset(-5000, 0), offset(5000, 0)], SIZE, PADDING).zoom).toBe(FIT_MIN_ZOOM);
   });
 });

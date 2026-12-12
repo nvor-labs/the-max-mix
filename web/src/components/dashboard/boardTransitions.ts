@@ -1,6 +1,7 @@
 // How a place along the bottom of the Dashboard changes from one stop's board to the next: line by line, the board's
 // heading first and each departure after it a beat later, the old lines leaving and the new ones arriving each in its
-// own row. One runner times every style (the beat, each line's duration, the easing); a style only says what moves.
+// own row. One runner times every style (the beat, each line's duration, the easing); a style only says what moves. A
+// block that isn't a line (the scooters card's map) fades out and in as a whole, in its turn after the lines above it.
 import type { ArrivalsTransition } from '../../utils/arrivalsTransition';
 
 /** How long a line takes to change, and the beat between one line and the next. */
@@ -72,20 +73,30 @@ const STYLES: Record<Exclude<ArrivalsTransition, 'none'>, Style> = {
   })
 };
 
-/** A board's lines, top to bottom: its heading, then each departure's row. */
+/** A board's lines, top to bottom: its heading, then each departure's row, or a block such as a map. */
 const linesOf = (board: HTMLElement): HTMLElement[] => [
-  ...board.querySelectorAll<HTMLElement>(':scope .dashboard-board-head, :scope .dashboard-rows > li')
+  ...board.querySelectorAll<HTMLElement>(
+    ':scope .dashboard-board-head, :scope .dashboard-rows > li, :scope .dashboard-board-block'
+  )
 ];
 
-function play(lines: readonly HTMLElement[], phase: Phase, fill: FillMode): Animation[] {
+/** How a block fades: out as the old board's, in as the new one's. */
+const FADES: Record<'leave' | 'arrive', Keyframe[]> = {
+  leave: [{ opacity: 1 }, { opacity: 0 }],
+  arrive: [{ opacity: 0 }, { opacity: 1 }]
+};
+
+function play(lines: readonly HTMLElement[], phase: Phase, side: 'leave' | 'arrive', fill: FillMode): Animation[] {
   return lines.flatMap((line, index) => {
-    const keyframes = phase.keyframes(line.offsetHeight);
     const timing: KeyframeAnimationOptions = {
       duration: phase.duration,
       delay: phase.start + index * STAGGER_MS,
       easing: EASING,
       fill
     };
+    // A block fades as a whole, in one animation, rather than folding or sliding (and a map being redrawn as it moves).
+    if (line.classList.contains('dashboard-board-block')) return [line.animate(FADES[side], timing)];
+    const keyframes = phase.keyframes(line.offsetHeight);
     const moving = phase.moves === 'line' ? [line] : ([...line.children] as HTMLElement[]);
     return moving.map(element => element.animate(keyframes, timing));
   });
@@ -113,7 +124,7 @@ export function runBoardTransition(
   const arriving = linesOf(to);
   const { leave, arrive } = STYLES[style](Math.max(leaving.length, arriving.length));
   // The old lines stay where they went until the old board goes; the new ones wait where they start until their turn.
-  const animations = [...play(leaving, leave, 'forwards'), ...play(arriving, arrive, 'backwards')];
+  const animations = [...play(leaving, leave, 'leave', 'forwards'), ...play(arriving, arrive, 'arrive', 'backwards')];
   let stopped = false;
   Promise.all(animations.map(animation => animation.finished))
     .then(() => {

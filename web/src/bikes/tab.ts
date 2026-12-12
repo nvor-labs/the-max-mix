@@ -1,20 +1,15 @@
 // The Bikes tab's props (dashboard/props.ts) from what countdown-server stored near the kiosk (StoredBikes).
 
-import type { BikeVehicle, StoredBikes } from 'countdown-api';
+import type { StoredBikes } from 'countdown-api';
 import type { BikesTabProps } from '../dashboard/props';
 import { BIKES_STALE_MS } from './board';
-import { brandColours, brandLogo } from './brands';
-import { rentableCount, stationLevel } from './nearby';
-
-const vehicleKey = (vehicle: BikeVehicle) =>
-  `${vehicle.system_id}@${String(vehicle.latitude)},${String(vehicle.longitude)}`;
+import { brandLogo } from './brands';
+import { parkedBrands, rentableCount, stationLevel, vehicleDot } from './nearby';
 
 /** The Bikes tab at `now`. */
 export function bikesTab(bikes: StoredBikes, now: Date): BikesTabProps {
   // The companies with vehicles parked here, each in its brand's colours, for the dots and the legend, and with its logo.
-  const parking = bikes.systems.filter(system => bikes.vehicles.some(vehicle => vehicle.system_id === system.id));
-  const colours = brandColours(parking);
-  const coloursOf = (id: string) => colours.get(id) ?? { fill: '#fff', ring: '#fff' };
+  const { parking, coloursOf } = parkedBrands(bikes);
   return {
     home: bikes.position,
     stations: bikes.stations.map(station => ({
@@ -26,12 +21,7 @@ export function bikesTab(bikes: StoredBikes, now: Date): BikesTabProps {
       ebikes: station.renting ? station.available.ebike : 0,
       level: stationLevel(station)
     })),
-    vehicles: bikes.vehicles.map(vehicle => ({
-      key: vehicleKey(vehicle),
-      ...coloursOf(vehicle.system_id),
-      latitude: vehicle.latitude,
-      longitude: vehicle.longitude
-    })),
+    vehicles: bikes.vehicles.map(vehicle => vehicleDot(vehicle, coloursOf)),
     brands: parking
       .map(system => ({ id: system.id, name: system.name, ...coloursOf(system.id), logo: brandLogo(system.name) }))
       .toSorted((a, b) => a.name.localeCompare(b.name)),

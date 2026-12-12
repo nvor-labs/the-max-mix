@@ -1,18 +1,14 @@
-// What the bikes card and the Bikes tab make of the bikes and scooters countdown-server has near the kiosk's position
-// (StoredBikes, from getBikes): how far a walk is, how well stocked a station is, and the sums they show.
+// What the scooters card and the Bikes tab make of the bikes and scooters countdown-server has near the kiosk's position
+// (StoredBikes, from getBikes): how well stocked a station is, where a place is from home, and the colours a parked
+// vehicle's dot is drawn in.
 
-import type { BikePosition, BikeStation, StoredBikes } from 'countdown-api';
-import type { BikeKind, BikeLevel, MetresFromHome } from '../dashboard/props';
+import type { BikePosition, BikeStation, BikeSystem, BikeVehicle, StoredBikes } from 'countdown-api';
+import type { BikeLevel, BikeTabVehicle, MetresFromHome } from '../dashboard/props';
+import { brandColours } from './brands';
+import type { BrandColours } from './brands';
 
-/** An unhurried walk, in metres a minute, which turns a distance as the crow flies into minutes on foot. */
-const WALK_METRES_PER_MINUTE = 80;
 /** The most a station can have to rent and still have only a few; one more is plenty. */
 const FEW_AT_MOST = 3;
-
-/** The minutes it takes to walk `distance` metres, rounded up: a minute at least. */
-export function walkingMinutes(distance: number): number {
-  return Math.max(1, Math.ceil(distance / WALK_METRES_PER_MINUTE));
-}
 
 /** Everything a station has to rent now, whatever its kind. */
 export function rentableCount(station: BikeStation): number {
@@ -25,32 +21,6 @@ export function stationLevel(station: BikeStation): BikeLevel {
   const count = station.renting ? rentableCount(station) : 0;
   if (count === 0) return 'empty';
   return count <= FEW_AT_MOST ? 'few' : 'plenty';
-}
-
-/** The `count` nearest stations renting anything now, nearest first. */
-export function nearestRentable(bikes: StoredBikes, count: number): BikeStation[] {
-  return bikes.stations.filter(station => station.renting && rentableCount(station) > 0).slice(0, count);
-}
-
-/** The vehicles parked away from any station, as one line: how many of each kind, most first, and the farthest's walk. */
-export interface DocklessSummary {
-  counts: { kind: BikeKind; count: number }[];
-  minutes: number;
-}
-
-const KIND_ORDER: readonly BikeKind[] = ['bike', 'ebike', 'scooter', 'cargo_bike', 'moped', 'other'];
-
-export function docklessSummary(bikes: StoredBikes): DocklessSummary | null {
-  if (bikes.vehicles.length === 0) return null;
-  const counts = KIND_ORDER.map(kind => ({
-    kind,
-    count: bikes.vehicles.filter(vehicle => vehicle.kind === kind).length
-  }))
-    .filter(({ count }) => count > 0)
-    // Stable, so kinds as many as each other keep KIND_ORDER's order.
-    .toSorted((first, second) => second.count - first.count);
-  const farthest = Math.max(...bikes.vehicles.map(vehicle => vehicle.distance));
-  return { counts, minutes: walkingMinutes(farthest) };
 }
 
 /** Metres in a degree of latitude, and of longitude at the equator. */
@@ -69,7 +39,22 @@ export function metresFrom(home: BikePosition, latitude: number, longitude: numb
   };
 }
 
-/** Whether there is any station or vehicle to show: the card is there only then. */
-export function hasAnything(bikes: StoredBikes): boolean {
-  return bikes.stations.length > 0 || bikes.vehicles.length > 0;
+/** The companies with vehicles parked here, and each one's brand colours (brands.ts), the same on the card and the tab. */
+export function parkedBrands(bikes: StoredBikes): {
+  parking: BikeSystem[];
+  coloursOf: (systemId: string) => BrandColours;
+} {
+  const parking = bikes.systems.filter(system => bikes.vehicles.some(vehicle => vehicle.system_id === system.id));
+  const colours = brandColours(parking);
+  return { parking, coloursOf: id => colours.get(id) ?? { fill: '#fff', ring: '#fff' } };
+}
+
+/** A parked vehicle's dot (BikeTabVehicle): where it is, which tells it apart, in its company's colours. */
+export function vehicleDot(vehicle: BikeVehicle, coloursOf: (systemId: string) => BrandColours): BikeTabVehicle {
+  return {
+    key: `${vehicle.system_id}@${String(vehicle.latitude)},${String(vehicle.longitude)}`,
+    ...coloursOf(vehicle.system_id),
+    latitude: vehicle.latitude,
+    longitude: vehicle.longitude
+  };
 }

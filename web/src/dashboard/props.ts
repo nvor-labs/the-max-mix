@@ -6,6 +6,8 @@
 // Times are ISO strings as the server sends them, and each component that counts down or says how long ago is given
 // `now`, so a fixture can drive the board with a simulated clock and a test can freeze it.
 
+import type { MapTiles } from '../bikes/mapTiles';
+
 /** @public The tabs, in the order the tab bar shows them. */
 export type TabId = 'spotify' | 'podcasts' | 'dashboard' | 'bikes' | 'messages' | 'lights' | 'settings';
 
@@ -275,41 +277,32 @@ export interface LineIncidentsProps {
 /** @public One stop's board along the bottom. */
 export type DepartureBoardProps = { id: string } & StopBoardProps;
 
-/** @public What a shared vehicle is (countdown-api's VehicleKind). */
-export type BikeKind = 'bike' | 'ebike' | 'scooter' | 'cargo_bike' | 'moped' | 'other';
-
 /** @public Where something is from home, in metres east and north (negative is west or south). */
 export interface MetresFromHome {
   east: number;
   north: number;
 }
 
-/** @public A docking station on the bikes card: one renting something now. */
-export interface BikeCardStation {
-  /** Its system's id and its own, unique on the card. */
-  key: string;
-  name: string;
-  /** What it has to rent now that isn't an e-bike: pedalled bikes, cargo bikes, scooters docked there. */
-  bikes: number;
-  /** The e-bikes it has to rent now. */
-  ebikes: number;
-}
-
-/** @public The bikes card, after the stops' boards: the shared bikes and scooters near the kiosk. */
+/**
+ * @public The scooters card, after the stops' boards: a map round home and the scooters nearest it, as dots in their
+ * companies' colours, whatever the company. There is no card without a scooter within a kilometre.
+ */
 export interface BikesBoardProps {
   id: 'bikes';
-  /** The three nearest stations with something to rent, nearest first; fewer where there aren't three. */
-  stations: BikeCardStation[];
-  /** The vehicles parked away from any station as one line, how many of each kind (most first) and the walk to the farthest; null with none. */
-  dockless: { counts: { kind: BikeKind; count: number }[]; minutes: number } | null;
+  /** Home, the position the provider looked round. */
+  home: LatLon;
+  /** The three scooters nearest home, nearest first; fewer where there aren't three, never none. */
+  scooters: BikeTabVehicle[];
   now: Date;
   /** True once what it shows is older than the provider keeps it, the server having nothing newer. */
   stale: boolean;
+  /** The map extract its map reads (bikes/mapTiles.ts); null (or left out), the dots stand on the plain ground. */
+  tiles?: MapTiles | null;
   /** Opens the Bikes tab, which a tap anywhere on the card does; null (or left out), the card is only to look at. */
   onOpen?: (() => void) | null;
 }
 
-/** @public A place along the bottom shows a stop's board or the bikes card. */
+/** @public A place along the bottom shows a stop's board or the scooters card. */
 export type BoardProps = DepartureBoardProps | BikesBoardProps;
 
 /**
