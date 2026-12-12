@@ -1,6 +1,8 @@
 // cspell:ignore Birkelunden Bysykkel nord Olaf rydeoslo Ryes Schous Sofienbergparken voioslo
 import type { StoredBikes } from 'countdown-api';
 import { describe, expect, it } from 'vitest';
+import rydeLogo from '../assets/bikes/ryde-logo.svg';
+import voiLogo from '../assets/bikes/voi-logo.svg';
 import fixture from '../../../vendor/countdown-api/src/countdown_api/fixtures/bikes.json';
 import { BIKES_STALE_MS } from './board';
 import { bikesTab } from './tab';
@@ -33,12 +35,12 @@ describe('the Bikes tab from what the server stored', () => {
       ['Sofienbergparken nord', 0, 'closed']
     ]);
     const voi = { fill: '#f46b63', ring: '#fff' };
-    const ryde = { fill: '#2fe07a', ring: '#111' };
+    const ryde = { fill: '#6bc64a', ring: '#111' };
     expect(tab.vehicles.map(({ fill, ring }) => ({ fill, ring }))).toEqual([voi, voi, ryde, voi]);
-    // The legend: each company with vehicles parked here, by name; Oslo Bysykkel only docks.
+    // The legend: each company with vehicles parked here, by name, with its logo; Oslo Bysykkel only docks.
     expect(tab.brands).toEqual([
-      { id: 'rydeoslo', name: 'Ryde', ...ryde },
-      { id: 'voioslo', name: 'Voi', ...voi }
+      { id: 'rydeoslo', name: 'Ryde', ...ryde, logo: rydeLogo },
+      { id: 'voioslo', name: 'Voi', ...voi, logo: voiLogo }
     ]);
     expect(new Set(tab.vehicles.map(vehicle => vehicle.key)).size).toBe(4);
     expect(tab.home).toEqual(oslo.position);

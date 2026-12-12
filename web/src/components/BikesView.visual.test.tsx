@@ -127,12 +127,29 @@ describe('BikesView', () => {
     expect(pinOf(screen.container, 'empty')).toHaveLength(1);
     expect(pinOf(screen.container, 'closed')).toHaveLength(1);
     expect(screen.container.querySelectorAll(':scope .bikes-pins .bikes-vehicle')).toHaveLength(4);
-    // Each company's vehicles in its brand's colours, named in the legend in the corner: Ryde green ringed in black.
-    await expect.element(screen.getByRole('list')).toHaveTextContent('RydeVoi');
+    // Each company's vehicles in its brand's colours, shown by its logo in the legend in the corner: Ryde green ringed
+    // in black, each dot outlined so a white ring shows on the cream.
+    const legend = screen.getByRole('list');
+    expect([...legend.element().querySelectorAll('img')].map(logo => logo.alt)).toEqual(['Ryde', 'Voi']);
+    for (const logo of legend.element().querySelectorAll('img')) {
+      const box = logo.getBoundingClientRect();
+      expect(box.height).toBe(20);
+      expect(box.width).toBeGreaterThan(0);
+      expect(box.width).toBeLessThanOrEqual(64);
+    }
     const ryde = defined(
       screen.container.querySelector<HTMLElement>(':scope .bikes-legend li:first-child .bikes-vehicle')
     );
     expect(getComputedStyle(ryde).borderColor).toBe('rgb(17, 17, 17)');
+    expect(getComputedStyle(ryde).backgroundColor).toBe('rgb(107, 198, 74)');
+    expect(getComputedStyle(ryde).boxShadow).toBe('rgba(110, 98, 80, 0.4) 0px 0px 0px 1px');
+    // A solid card in the tab bar's cream, shadow and outline.
+    const bar = defined(screen.container.querySelector<HTMLElement>(':scope .floating-bar .dashboard-bar'));
+    await expect.element(legend).toHaveStyle({
+      backgroundColor: 'rgb(255, 250, 240)',
+      borderRadius: '22px',
+      boxShadow: getComputedStyle(bar).boxShadow
+    });
 
     await expect.element(screen.getByText('Oslo Bysykkel · Voi · Ryde · Map: Protomaps © OpenStreetMap')).toBeVisible();
     await expect.element(screen.getByText('Sofienbergparken nord is closed')).toBeVisible();
