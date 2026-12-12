@@ -1,0 +1,28 @@
+name: Accept screenshots
+
+# Commits a pull request's new screenshots, as the Tests workflow's visual job drew them, as its baselines when someone
+# comments /accept-screenshots, without running CI again. The logic is shared: see
+# nvorkinn/.github/.github/workflows/accept-screenshots.yml. `paths` is the pattern baseline-only.yml uses, and
+# `approve` is as in all-checks.yml.
+on:
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  accept-screenshots:
+    if: >-
+      ${{ github.event.issue.pull_request && startsWith(github.event.comment.body, '/accept-screenshots') &&
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association) }}
+    permissions:
+      actions: read
+      checks: write
+      contents: write
+      pull-requests: write
+    uses: nvorkinn/.github/.github/workflows/accept-screenshots.yml@a4b85e1918aefbe37f9a2278898dc251759728aa # v1.11.0, not released yet
+    with:
+      workflow: tests.yml
+      job: visual
+      paths: ^web/src/(.+/)?__screenshots__/[^/]+/[^/]+\.png$
+      approve: true
