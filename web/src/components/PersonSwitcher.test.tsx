@@ -183,6 +183,25 @@ describe('PersonSwitcher', () => {
     expect(proof.findRandomTrack).not.toHaveBeenCalled();
   });
 
+  it('shows the song to someone who tapped while the Pi was checking, once it stops without hearing them', async () => {
+    const olav = { address: 'AA:03', name: 'O', isHere: false };
+    monitor.readBluetoothReport.mockResolvedValue({ phones: [olav], presenceChecking: true });
+    proof.findRandomTrack.mockResolvedValue({ id: 'song-1', name: 'Random Song' });
+    const onSwitch = vi.fn();
+    render(
+      <PersonSwitcher className="dashboard-avatar" onSwitch={onSwitch}>
+        N
+      </PersonSwitcher>
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Nikolai: switch person' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Olav' }));
+    expect(screen.getByRole('button', { name: 'Olav' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByText('Random Song')).not.toBeInTheDocument();
+    monitor.readBluetoothReport.mockResolvedValue({ phones: [olav], presenceChecking: false });
+    expect(await screen.findByText('Random Song', {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(onSwitch).not.toHaveBeenCalled();
+  });
+
   it('shows nothing when nobody is active', () => {
     auth.peopleOnKiosk.mockReturnValue([]);
     const { container } = render(

@@ -81,7 +81,7 @@ describe('parseMessages', () => {
   });
 
   it('skips comments and fields it does not use', () => {
-    expect(parseMessages(': ping\n\nid: 7\n\n').messages).toEqual([]);
+    expect(parseMessages(': ping\n\nid: 7\n\nid\n\n').messages).toEqual([]);
   });
 });
 

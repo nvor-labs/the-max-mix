@@ -512,6 +512,28 @@ describe('the other notices the e-paper screens show', () => {
     expect(metAlertsNotices(null, during, '24h')).toEqual([]);
   });
 
+  it("reads MET Norway's warnings that leave fields out, and skips one without a colour or a hazard", () => {
+    const warning = { riskMatrixColor: 'Yellow', event: 'Gale', title: 'Gale, Oslo' };
+    const features = [
+      { properties: null },
+      { properties: { event: 'Gale' } },
+      { properties: { riskMatrixColor: 'Green', awareness_level: '1; green; Minor', event: 'Gale' } },
+      { properties: { riskMatrixColor: 'Red' } },
+      { properties: warning }
+    ];
+
+    expect(metAlertsNotices({ features }, NOW, '24h')).toEqual([
+      {
+        id: 'metalerts:4',
+        kind: 'weather',
+        severity: 'minor',
+        title: 'Weather warning',
+        summary: 'Yellow warning: gale',
+        detail: 'Gale, Oslo'
+      }
+    ]);
+  });
+
   it("says MET Norway's warnings in Norwegian, from its Norwegian answer, when the tablet is", () => {
     const during = new Date('2026-10-16T08:00:00Z');
     const notices = boardNotices(oslo, during, '24h', 'nb');

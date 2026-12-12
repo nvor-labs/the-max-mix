@@ -30,7 +30,8 @@ describe('SongProof', () => {
     failing.catch(() => null);
     proof.findRandomTrack.mockReturnValue(failing);
     render(<SongProof spotifyId="olav" onProven={vi.fn()} onGiveUp={onGiveUp} />).unmount();
-    await failing.catch(() => null);
+    // SongProof hears of the failure a few microtasks later.
+    await new Promise(resolve => setTimeout(resolve, 0));
     expect(onGiveUp).not.toHaveBeenCalled();
   });
 });
