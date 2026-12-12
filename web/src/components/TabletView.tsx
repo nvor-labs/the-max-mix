@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import type { CSSProperties } from 'react';
+import type { StoredBikes } from 'countdown-api';
 import { crossfade } from '../utils/crossfade';
 import { useSpotifyPlayer } from '../hooks/useSpotifyPlayer';
 import { useAlongVolume } from '../hooks/useAlongVolume';
@@ -439,26 +440,24 @@ export default function TabletView() {
     if (hasBacklight && !sleep.asleep) setBacklight(backlight, sleep.dimmed);
   }, [hasBacklight, backlight, sleep.asleep, sleep.dimmed]);
   // The bikes and scooters near the kiosk (countdown-server's, round the position in its config), read while the
-  // Dashboard or the Bikes tab shows them: the bikes card follows the stops' boards while there are any, and the Bikes
-  // tab is there while the server has an answer (bike share on, with a position).
+  // Dashboard or the Bikes tab shows them: the scooters card follows the stops' boards while a scooter is near, and the
+  // Bikes tab is there while the server has an answer (bike share on, with a position).
   const bikes = useBikes((screen === 'dashboard' || screen === 'bikes') && !sleep.asleep);
   const hasBikes = bikes !== null;
   // A kiosk whose bike share was switched off while its tab was open goes back to the Dashboard.
   if (screen === 'bikes' && !hasBikes) setScreen('dashboard');
-  // The map extract the Bikes tab's map reads, looked up each time the tab opens (the kiosk may have registered since),
-  // and kept while it names the same one, so the map isn't drawn again. The tab stays mounted once opened: the map
-  // never moves, so coming back to it shows it as it was, with the pins brought up to date.
-  const bikesOpen = screen === 'bikes';
+  // The tab stays mounted once opened: the map never moves, so coming back to it shows it as it was, with the pins
+  // brought up to date.
   const [bikesSeen, setBikesSeen] = useState(false);
+  if (screen === 'bikes' && !bikesSeen) setBikesSeen(true);
+  // The map extract the scooters card's and the Bikes tab's maps read, looked up again with each answer from the server
+  // (the kiosk may have registered since), and kept while it names the same one, so neither map is drawn again.
   const [bikeTiles, setBikeTiles] = useState<MapTiles | null>(null);
-  const [bikesWasOpen, setBikesWasOpen] = useState(false);
-  if (bikesOpen !== bikesWasOpen) {
-    setBikesWasOpen(bikesOpen);
-    if (bikesOpen) {
-      setBikesSeen(true);
-      const tiles = bikeMapTiles();
-      if (!sameTiles(tiles, bikeTiles)) setBikeTiles(tiles);
-    }
+  const [tilesLookedUpFor, setTilesLookedUpFor] = useState<StoredBikes | null>(null);
+  if (bikes !== tilesLookedUpFor) {
+    setTilesLookedUpFor(bikes);
+    const tiles = bikes ? bikeMapTiles() : bikeTiles;
+    if (!sameTiles(tiles, bikeTiles)) setBikeTiles(tiles);
   }
   let screenState = 'Awake';
   if (sleep.asleep) screenState = 'Asleep';
@@ -952,6 +951,7 @@ export default function TabletView() {
             groupByRoute={ownedConfig?.arrivals.group_by_route ?? false}
             holidayDaysAhead={ownedConfig?.holidays?.days_ahead}
             bikes={bikes}
+            bikeTiles={bikeTiles}
           />
         </section>
         {bikes && (

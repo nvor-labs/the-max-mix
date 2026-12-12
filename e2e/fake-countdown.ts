@@ -232,7 +232,7 @@ export async function fakeCountdownServer(
       headers: corsFor(route.request().headers()['origin'])
     })
   );
-  // Bike share is off on this server (no position set), so a kiosk has no bikes card.
+  // Bike share is off on this server (no position set), so a kiosk has no scooters card.
   await page.route(BIKES, route => {
     const request = route.request();
     const isPreflight = request.method() === 'OPTIONS';

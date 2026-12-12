@@ -1,72 +1,86 @@
-import { Bike, Zap } from 'lucide-react';
-import { useId } from 'react';
+import { House, Scooter } from 'lucide-react';
+import { lazy, Suspense, useId, useLayoutEffect, useRef, useState } from 'react';
+import { fitCamera, projector } from '../../bikes/camera';
 import type { BikesBoardProps } from '../../dashboard/props';
-import { localeOf, useLanguage } from '../../i18n/language';
 import { useT } from '../../i18n/translate';
 
-/** A count in one of a row's columns, under its kind's icon in the heading, dimmed when there are none. */
-function Count({ count }: Readonly<{ count: number }>) {
-  return (
-    <span className="dashboard-bikes-count" data-none={count === 0 || undefined}>
-      {count}
-    </span>
-  );
-}
+const ScooterMap = lazy(() => import('../bikes/ScooterMap'));
 
 /**
- * The bikes card, a board along the bottom after the stops': the three nearest stations with something to rent, each
- * with its bikes and its e-bikes in two columns headed by their icons, and one line summing the vehicles parked away
- * from any station. Its heading and rows are a board's lines, so it turns in and out
- * of its place line by line like a stop's board. With `onOpen`, a tap anywhere on it opens the Bikes tab.
+ * The room the map keeps inside its edges round what it fits: a dot's half (13) and a little more at the sides and the
+ * bottom, and home's pin (46 above its point) at the top.
  */
-export default function BikesBoard({ stations, dockless, stale, onOpen }: Readonly<BikesBoardProps>) {
+const PADDING = { top: 60, right: 24, bottom: 24, left: 24 };
+
+/**
+ * The scooters card, a board along the bottom after the stops': a map round home, in the Bikes tab's toy-town style,
+ * zoomed to fit home and the three scooters nearest it, each a dot in its company's colours. No counts, minutes or
+ * routes: the neighbourhood is home's, and the map only shows where the nearest ones are. Its heading turns in and out
+ * of its place like a stop's board's, and the map, one block, fades. Without a map extract (`tiles`) or WebGL, the dots
+ * and home stand on the plain ground, where they would be on the map. With `onOpen`, a tap anywhere on it opens the
+ * Bikes tab.
+ */
+export default function BikesBoard({ home, scooters, stale, tiles = null, onOpen }: Readonly<BikesBoardProps>) {
   const id = useId();
   const t = useT();
-  const language = useLanguage();
-  const kinds =
-    dockless &&
-    new Intl.ListFormat(localeOf(language), { type: 'conjunction' }).format(
-      dockless.counts.map(({ kind, count }) => t(`bikes.kind.${kind}`, { count }))
-    );
+  const ref = useRef<HTMLDivElement>(null);
+  // The map's size, kept while the Dashboard is hidden and its box measures nothing.
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const measure = () => {
+      if (element.clientWidth === 0 || element.clientHeight === 0) return;
+      setSize({ width: element.clientWidth, height: element.clientHeight });
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const camera = fitCamera([home, ...scooters], size, PADDING);
+  const project = projector(camera.center, camera.zoom, { ...size, left: 0, top: 0 });
+  const homeAt = project(home);
   return (
     <section className="dashboard-board dashboard-bikes" aria-labelledby={`${id}-title`}>
       <div className="dashboard-board-head">
         <span className="dashboard-bikes-mark" aria-hidden="true">
-          <Bike className="lucide" />
+          <Scooter className="lucide" />
         </span>
-        <h2 id={`${id}-title`}>{t('bikes.nearby')}</h2>
-        <span className="dashboard-bikes-columns" aria-hidden="true">
-          <span className="dashboard-bikes-column">
-            <Bike className="lucide" />
-          </span>
-          <span className="dashboard-bikes-column">
-            <Zap className="lucide" />
-          </span>
-        </span>
+        <h2 id={`${id}-title`}>{t('bikes.scooters_nearby')}</h2>
+        <span className="dashboard-bikes-nearest">{t('bikes.nearest', { count: scooters.length })}</span>
       </div>
-      <ol className="dashboard-rows dashboard-bikes-rows" data-stale={stale}>
-        {stations.map(station => (
-          <li
-            key={station.key}
-            aria-label={`${station.name}, ${[
-              t('bikes.kind.bike', { count: station.bikes }),
-              t('bikes.kind.ebike', { count: station.ebikes })
-            ].join(', ')}`}
-          >
-            <span className="dashboard-bikes-station">{station.name}</span>
-            <Count count={station.bikes} />
-            <Count count={station.ebikes} />
-          </li>
-        ))}
-        {dockless && kinds && (
-          <li className="dashboard-bikes-dockless">
-            <span className="dashboard-bikes-dot" aria-hidden="true" />
-            <span className="dashboard-bikes-dockless-text">
-              {t('bikes.dockless', { vehicles: kinds, minutes: dockless.minutes })}
-            </span>
-          </li>
+      <div ref={ref} className="dashboard-board-block dashboard-bikes-place" aria-hidden="true">
+        {tiles && size.width > 0 && (
+          <Suspense fallback={null}>
+            <ScooterMap tiles={tiles} camera={camera} {...size} />
+          </Suspense>
         )}
-      </ol>
+        {size.width > 0 && (
+          <div className="dashboard-bikes-pins" data-stale={stale || undefined}>
+            {/* Under the scooters, unlike on the Bikes tab: the card is for them, so home never hides one by the door. */}
+            <span className="dashboard-bikes-home" style={{ translate: `${String(homeAt.x)}px ${String(homeAt.y)}px` }}>
+              <House />
+            </span>
+            {scooters.map(scooter => {
+              const { x, y } = project(scooter);
+              return (
+                <span
+                  key={scooter.key}
+                  className="dashboard-bikes-scooter"
+                  style={{
+                    translate: `${String(x)}px ${String(y)}px`,
+                    backgroundColor: scooter.fill,
+                    borderColor: scooter.ring
+                  }}
+                />
+              );
+            })}
+          </div>
+        )}
+      </div>
       {onOpen && (
         <button type="button" className="dashboard-bikes-open" aria-label={t('bikes.open')} onClick={onOpen} />
       )}
