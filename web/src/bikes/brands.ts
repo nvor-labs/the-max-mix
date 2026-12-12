@@ -4,7 +4,7 @@ import rydeLogo from '../assets/bikes/ryde-logo.svg';
 import voiLogo from '../assets/bikes/voi-logo.svg';
 
 // The colours the Bikes tab gives a company's parked vehicles: its brand's, from the table below, as GBFS feeds rarely
-// carry one (brand_assets.color is optional, and Oslo's operators leave it out). A dot is filled with the brand's
+// carry one (brand_assets.color is optional, and Oslo's operators leave it out). A pin is filled with the brand's
 // colour and ringed with its second colour, or white where it has none. A company not in the table takes the next
 // colour of a palette clear of the stations' red and home's navy. The legend shows a known brand's logo where the table
 // has one, bundled with the app so the kiosk needs no network for it, and the company's name where it has none.
@@ -15,7 +15,7 @@ export interface BrandColours {
   ring: string;
 }
 
-/** The ring of a brand with no second colour, as every dot had before: it lifts the dot off the map. */
+/** The ring of a brand with no second colour, as every pin had before: it lifts the pin off the map. */
 const WHITE = '#fff';
 
 /**

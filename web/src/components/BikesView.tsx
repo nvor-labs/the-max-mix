@@ -3,11 +3,12 @@ import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { bikesZoom, projector } from '../bikes/camera';
 import type { MapTiles } from '../bikes/mapTiles';
-import { homeStem, stationClearOf, vehicleClearOf } from '../bikes/pins';
+import { homeStem, stationClearOf, TAB_VEHICLE_PIN, topDown, vehicleClearOf } from '../bikes/pins';
 import type { BikesTabProps, BikeTabStation } from '../dashboard/props';
 import { useChangeCount } from '../hooks/useChangeCount';
 import { useT } from '../i18n/translate';
 import './bikes/bikes.css';
+import { VehiclePin } from './bikes/VehiclePin';
 
 const BikesMap = lazy(() => import('./bikes/BikesMap'));
 
@@ -18,8 +19,8 @@ const BikesMap = lazy(() => import('./bikes/BikesMap'));
 const BAR_INSET = 88;
 
 /**
- * Where in its waddle a pin is, from 0 to 1: the same for a station's key every time, and spread across the stations,
- * so the pins waddle out of step with each other and hop one after another when a batch of counts comes in together.
+ * Where in its waddle a pin is, from 0 to 1: the same for a station's or a vehicle's key every time, and spread across
+ * them, so the pins waddle out of step with each other and hop one after another when a batch of counts comes in together.
  */
 function beatOf(key: string): number {
   let hash = 0;
@@ -63,10 +64,10 @@ function StationPin({ station, x, y }: Readonly<{ station: BikeTabStation; x: nu
 
 /**
  * The Bikes tab (design B, "toy town", of the Max Mix bike share canvas): a map round home in a toy style, with the
- * stations as bubbles of their counts, the vehicles parked away from them as dots by kind, and home in the middle; and
- * the systems' and the map's credits under it all. Without `tiles` (no map extract to read yet) the pins stand on the
- * plain ground, where they would be on the map. It stays mounted while other tabs show, so the map isn't drawn again
- * each time the tab comes back: while hidden its box measures nothing, which it keeps out of its size.
+ * stations as bubbles of their counts, the vehicles parked away from them as pins in their companies' colours, and home
+ * in the middle; and the systems' and the map's credits under it all. Without `tiles` (no map extract to read yet) the
+ * pins stand on the plain ground, where they would be on the map. It stays mounted while other tabs show, so the map
+ * isn't drawn again each time the tab comes back: while hidden its box measures nothing, which it keeps out of its size.
  */
 export default function BikesView({ tab, tiles }: Readonly<{ tab: BikesTabProps; tiles: MapTiles | null }>) {
   const t = useT();
@@ -94,9 +95,11 @@ export default function BikesView({ tab, tiles }: Readonly<{ tab: BikesTabProps;
   const stationsAt = tab.stations
     .map(station => ({ station, ...project(station) }))
     .filter(({ station, x, y }) => stationClearOf(BAR_INSET, { x, y, ebikes: station.ebikes }));
-  const vehiclesAt = tab.vehicles
-    .map(vehicle => ({ vehicle, ...project(vehicle) }))
-    .filter(({ x, y }) => vehicleClearOf(BAR_INSET, { x, y }));
+  const vehiclesAt = topDown(
+    tab.vehicles
+      .map(vehicle => ({ vehicle, ...project(vehicle) }))
+      .filter(({ x, y }) => vehicleClearOf(BAR_INSET, { x, y }))
+  );
   const stem = homeStem(
     homeAt,
     stationsAt.map(({ station, x, y }) => ({ x, y, ebikes: station.ebikes }))
@@ -112,14 +115,14 @@ export default function BikesView({ tab, tiles }: Readonly<{ tab: BikesTabProps;
       {size.width > 0 && (
         <div className="bikes-pins" aria-hidden="true">
           {vehiclesAt.map(({ vehicle, x, y }) => (
-            <span
+            <VehiclePin
               key={vehicle.key}
               className="bikes-vehicle"
-              style={{
-                translate: `${String(x)}px ${String(y)}px`,
-                backgroundColor: vehicle.fill,
-                borderColor: vehicle.ring
-              }}
+              fill={vehicle.fill}
+              ring={vehicle.ring}
+              at={{ x, y }}
+              size={TAB_VEHICLE_PIN}
+              beat={beatOf(vehicle.key)}
             />
           ))}
           {/*
@@ -150,11 +153,7 @@ export default function BikesView({ tab, tiles }: Readonly<{ tab: BikesTabProps;
         <ul className="bikes-legend">
           {tab.brands.map(brand => (
             <li key={brand.id}>
-              <span
-                className="bikes-vehicle"
-                aria-hidden="true"
-                style={{ backgroundColor: brand.fill, borderColor: brand.ring }}
-              />
+              <VehiclePin className="bikes-vehicle" fill={brand.fill} ring={brand.ring} />
               {brand.logo ? <img className="bikes-legend-logo" src={brand.logo} alt={brand.name} /> : brand.name}
             </li>
           ))}

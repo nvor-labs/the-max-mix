@@ -92,8 +92,9 @@ describe('BikesView', () => {
     expect(pinOf(screen.container, 'empty')).toHaveLength(1);
     expect(pinOf(screen.container, 'closed')).toHaveLength(1);
     expect(screen.container.querySelectorAll(':scope .bikes-pins .bikes-vehicle')).toHaveLength(4);
-    // Each company's vehicles in its brand's colours, shown by its logo in the legend in the corner: Ryde green ringed
-    // in black, each dot outlined so a white ring shows on the cream.
+    // Each company's vehicles in its brand's colours, shown by its logo in the legend in the corner beside the map's
+    // pin, scaled down to the logo's height: Ryde green ringed in black, each pin outlined so a white ring shows on the
+    // cream. On the map, the pins are smaller than the stations'.
     const legend = screen.getByRole('list');
     expect([...legend.element().querySelectorAll('img')].map(logo => logo.alt)).toEqual(['Ryde', 'Voi']);
     for (const logo of legend.element().querySelectorAll('img')) {
@@ -103,11 +104,22 @@ describe('BikesView', () => {
       expect(box.width).toBeLessThanOrEqual(64);
     }
     const ryde = defined(
-      screen.container.querySelector<HTMLElement>(':scope .bikes-legend li:first-child .bikes-vehicle')
+      screen.container.querySelector<SVGSVGElement>(':scope .bikes-legend li:first-child .bikes-vehicle')
     );
-    expect(getComputedStyle(ryde).borderColor).toBe('rgb(17, 17, 17)');
-    expect(getComputedStyle(ryde).backgroundColor).toBe('rgb(107, 198, 74)');
-    expect(getComputedStyle(ryde).boxShadow).toBe('rgba(110, 98, 80, 0.4) 0px 0px 0px 1px');
+    const [line, shape] = [...ryde.querySelectorAll('path')].map(path => getComputedStyle(path));
+    expect(shape?.stroke).toBe('rgb(17, 17, 17)');
+    expect(shape?.fill).toBe('rgb(107, 198, 74)');
+    expect(line?.stroke).toBe('rgb(110, 98, 80)');
+    expect(line?.strokeOpacity).toBe('0.4');
+    const key = ryde.getBoundingClientRect();
+    expect([Math.round(key.width), Math.round(key.height)]).toEqual([16, 21]);
+    const station = defined(pinOf(screen.container, 'plenty')[0]);
+    for (const pin of screen.container.querySelectorAll(':scope .bikes-pins .bikes-vehicle')) {
+      const box = pin.getBoundingClientRect();
+      expect([Math.round(box.width), Math.round(box.height)]).toEqual([32, 42]);
+      expect(box.width).toBeLessThan(station.width);
+      expect(box.height).toBeLessThan(station.height);
+    }
     // A solid card in the tab bar's cream, shadow and outline.
     const bar = defined(screen.container.querySelector<HTMLElement>(':scope .floating-bar .dashboard-bar'));
     await expect.element(legend).toHaveStyle({
@@ -163,10 +175,11 @@ describe('BikesView', () => {
     expect(hops('W 45 St & 8 Ave')).toEqual([true, false]);
     expect(hops('W 43 St & 6 Ave')).toEqual([false, true]);
     expect(hops('W 41 St & 8 Ave')).toEqual([false, false]);
-    // Each pin keeps its own beat, so they don't waddle or hop in step.
-    const beats = [...screen.container.querySelectorAll<HTMLElement>(STATIONS)].map(each =>
-      each.style.getPropertyValue('--beat')
-    );
+    // Each pin, a station's or a parked e-bike's, keeps its own beat, so they don't waddle or hop in step.
+    const beats = [
+      ...screen.container.querySelectorAll<HTMLElement | SVGSVGElement>(`${STATIONS}, .bikes-pins .bikes-vehicle`)
+    ].map(each => each.style.getPropertyValue('--beat'));
+    expect(beats.length).toBeGreaterThan(screen.container.querySelectorAll(STATIONS).length);
     expect(new Set(beats).size).toBe(beats.length);
   });
 

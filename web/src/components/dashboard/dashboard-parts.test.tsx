@@ -9,6 +9,7 @@ import HourlyTrend from './HourlyTrend';
 import Outlook from './Outlook';
 import RailPages, { outlookDays, panelHeight, railPages } from './RailPages';
 import TabBar from './TabBar';
+import BikesBoard from './BikesBoard';
 import DepartureBoard from './DepartureBoard';
 import { LAMETRO_LINE_COLOURS, lineMark, MTA_LINE_COLOURS, mtaBullet } from './icons';
 
@@ -390,6 +391,41 @@ describe('DepartureBoard', () => {
     expect(screen.getByText('12')).toHaveAttribute('data-mode', 'tram');
     expect(screen.getByText('VY190')).toHaveAttribute('data-length', '5');
     expect(screen.queryByText('5')).not.toHaveClass('dashboard-line-mark');
+  });
+});
+
+describe('BikesBoard', () => {
+  it('draws the scooters further south over those further north, all over home, and dims them once stale', () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(440);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(244);
+    const scooter = (key: string, latitude: number, fill: string) => ({
+      key,
+      latitude,
+      longitude: 10.758,
+      fill,
+      ring: '#fff'
+    });
+    // Nearest first, as the card is given them; the drawing order is north to south.
+    const { container } = render(
+      <BikesBoard
+        id="bikes"
+        home={{ latitude: 59.912, longitude: 10.758 }}
+        scooters={[
+          scooter('middle', 59.9122, '#34d186'),
+          scooter('south', 59.9115, '#f46b63'),
+          scooter('north', 59.913, '#6bc64a')
+        ]}
+        now={SAMPLE_NOW}
+        stale
+      />
+    );
+    const pins = container.querySelector('.dashboard-bikes-pins');
+    expect(pins).toHaveAttribute('data-stale', 'true');
+    expect(pins?.firstElementChild).toHaveClass('dashboard-bikes-home');
+    const fills = [...container.querySelectorAll('svg.dashboard-bikes-scooter')].map(pin =>
+      pin.querySelectorAll('path')[1]?.getAttribute('fill')
+    );
+    expect(fills).toEqual(['#6bc64a', '#34d186', '#f46b63']);
   });
 });
 
