@@ -135,6 +135,7 @@ describe('SettingsPanel', () => {
       // eslint-disable-next-line no-await-in-loop -- the same
       await expect.soft(screen.container).toMatchScreenshot(shot);
     }
+    expect(screen.container.querySelector('.throwaway')).not.toBeNull();
   });
 
   it('keeps the photo tabs’ dark look, with every muted word, highlight and status readable on it', async () => {
