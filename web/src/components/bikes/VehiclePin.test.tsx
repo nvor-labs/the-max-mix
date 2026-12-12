@@ -42,6 +42,15 @@ describe("a parked vehicle's pin", () => {
     expect(container.querySelector('circle')).toHaveAttribute('fill', '#fff');
   });
 
+  it('carries its beat for the waddle, beside its place', () => {
+    const { container } = render(
+      <VehiclePin className="bikes-vehicle" fill="#f46b63" ring="#fff" at={{ x: 100, y: 200 }} beat={0.25} />
+    );
+    const pin = container.querySelector<SVGSVGElement>('svg.bikes-vehicle');
+    expect(pin?.style.getPropertyValue('--beat')).toBe('0.25');
+    expect(pin?.style.translate).toBe('87px 166px');
+  });
+
   it('is laid out where it is without a point to stand on, as in the legend', () => {
     const { container } = render(<VehiclePin className="bikes-vehicle" fill="#6bc64a" ring="#111" />);
     expect(container.querySelector('svg')?.getAttribute('style')).toBeNull();

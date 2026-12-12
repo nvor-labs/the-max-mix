@@ -175,10 +175,11 @@ describe('BikesView', () => {
     expect(hops('W 45 St & 8 Ave')).toEqual([true, false]);
     expect(hops('W 43 St & 6 Ave')).toEqual([false, true]);
     expect(hops('W 41 St & 8 Ave')).toEqual([false, false]);
-    // Each pin keeps its own beat, so they don't waddle or hop in step.
-    const beats = [...screen.container.querySelectorAll<HTMLElement>(STATIONS)].map(each =>
-      each.style.getPropertyValue('--beat')
-    );
+    // Each pin, a station's or a parked e-bike's, keeps its own beat, so they don't waddle or hop in step.
+    const beats = [
+      ...screen.container.querySelectorAll<HTMLElement | SVGSVGElement>(`${STATIONS}, .bikes-pins .bikes-vehicle`)
+    ].map(each => each.style.getPropertyValue('--beat'));
+    expect(beats.length).toBeGreaterThan(screen.container.querySelectorAll(STATIONS).length);
     expect(new Set(beats).size).toBe(beats.length);
   });
 

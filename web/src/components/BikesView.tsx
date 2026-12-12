@@ -19,8 +19,8 @@ const BikesMap = lazy(() => import('./bikes/BikesMap'));
 const BAR_INSET = 88;
 
 /**
- * Where in its waddle a pin is, from 0 to 1: the same for a station's key every time, and spread across the stations,
- * so the pins waddle out of step with each other and hop one after another when a batch of counts comes in together.
+ * Where in its waddle a pin is, from 0 to 1: the same for a station's or a vehicle's key every time, and spread across
+ * them, so the pins waddle out of step with each other and hop one after another when a batch of counts comes in together.
  */
 function beatOf(key: string): number {
   let hash = 0;
@@ -122,6 +122,7 @@ export default function BikesView({ tab, tiles }: Readonly<{ tab: BikesTabProps;
               ring={vehicle.ring}
               at={{ x, y }}
               size={TAB_VEHICLE_PIN}
+              beat={beatOf(vehicle.key)}
             />
           ))}
           {/*

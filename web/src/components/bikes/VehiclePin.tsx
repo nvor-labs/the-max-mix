@@ -14,26 +14,35 @@ const OUTLINE = 'M13 31.5 L4.355 18.959 A10.5 10.5 0 1 1 21.645 18.959 Z';
  * round it so a white ring shows on the map's cream. A pin, not a round dot: the map's round patches of grass would
  * pass for green ones. Drawn at `size` (VEHICLE_PIN, the card's, unless given), the shape scaled to it. Given `at`, it
  * stands with its point there, from its box's top left; without, it is laid out where it is, at that size unless
- * `className` sizes it.
+ * `className` sizes it. `beat` (0 to 1) is where in a waddle it is, for a stylesheet that waddles it (--beat).
  */
 export function VehiclePin({
   fill,
   ring,
   at,
   size = VEHICLE_PIN,
+  beat,
   className
-}: Readonly<{ fill: string; ring: string; at?: PinPoint; size?: typeof VEHICLE_PIN; className: string }>) {
+}: Readonly<{
+  fill: string;
+  ring: string;
+  at?: PinPoint;
+  size?: typeof VEHICLE_PIN;
+  beat?: number;
+  className: string;
+}>) {
   const { width, height } = size;
-  const style: CSSProperties | undefined = at && {
-    translate: `${String(at.x - width / 2)}px ${String(at.y - height)}px`
-  };
+  const style = {
+    ...(at && { translate: `${String(at.x - width / 2)}px ${String(at.y - height)}px` }),
+    ...(beat !== undefined && { '--beat': beat })
+  } as CSSProperties;
   return (
     <svg
       className={className}
       width={width}
       height={height}
       viewBox={`0 0 ${String(VEHICLE_PIN.width)} ${String(VEHICLE_PIN.height)}`}
-      style={style}
+      style={Object.keys(style).length > 0 ? style : undefined}
       aria-hidden="true"
     >
       <path d={OUTLINE} fill="none" stroke="#6e6250" strokeOpacity={0.4} strokeWidth={5} strokeLinejoin="round" />

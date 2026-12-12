@@ -72,10 +72,15 @@
 
 /*
   A station: a bubble of its count, its tail's tip on the station: red, or grey with a cross when closed. The pin
-  waddles side to side on that tip, each a beat (--beat, 0 to 1, from its key) out of step with the others.
+  waddles side to side on that tip, each a beat (--beat, 0 to 1, from its key) out of step with the others; and so
+  does a parked vehicle's pin on its point, which the movement picks out from the map's green.
 */
-.bikes-pin {
+.bikes-pin,
+.bikes-pins .bikes-vehicle {
   --waddle: 1.4s;
+}
+.bikes-pins .bikes-vehicle {
+  transform-origin: 50% 100%;
 }
 .bikes-pin-bubble {
   --pin: var(--bikes-red);
@@ -137,7 +142,8 @@
   stroke-width: 2;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .bikes-pin {
+  .bikes-pin,
+  .bikes-pins .bikes-vehicle {
     animation: bikes-waddle var(--waddle) ease-in-out calc(var(--beat) * -1 * var(--waddle)) infinite;
   }
 
