@@ -132,7 +132,7 @@ jobs:
       # A check build signs with a throwaway one.
       - name: Fetch the signing key from OpenBao
         if: inputs.sign
-        uses: nvorkinn/.github/actions/openbao-secrets@46cf1cd22f1caa32775746efc56c59954aafa503 # v1.10.0
+        uses: nvorkinn/.github/actions/openbao-secrets@5bcafd0950195b6efadc44f2aea08e23d27defa6 # v1.11.0
         with:
           map: image/secrets-map.json
           target: bundle

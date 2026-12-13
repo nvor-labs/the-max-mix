@@ -1,7 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": "The base (one grouped chore(deps) PR, daily schedule in Europe/London, semantic commits) comes from the shared preset in nvorkinn/.github. This file adds only what is this repository's own: rebasing when main moves, the paths Renovate leaves alone, no .nvmrc updates, and the TypeScript and Node types holds.",
-  "extends": ["github>nvorkinn/.github#v1.10.0"],
+  "extends": ["github>nvorkinn/.github#v1.11.0"],
   "rebaseWhen": "behind-base-branch",
   "ignorePaths": ["**/node_modules/**", "image/**", "vendor/**"],
   "nvm": { "enabled": false },
