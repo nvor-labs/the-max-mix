@@ -76,6 +76,7 @@ import type { TabBarProps, TabId } from '../dashboard/props';
 import { nowPlayingCard, PAUSED_SHOWN_MS } from '../dashboard/nowPlaying';
 import { useReportProblem } from '../problems/problems';
 import AlbumArtPlayer from './AlbumArtPlayer';
+import { TabShownContext, useIsAnySheetOpen } from './Modal';
 import SpotifySetup from './SpotifySetup';
 import TrackQueue, { type QueueStatus } from './TrackQueue';
 import { describePlayback, PlayerProblem, type PlaybackNoticeState, type PlayerNotice } from './PlaybackNotice';
@@ -295,12 +296,6 @@ export default function TabletView() {
   // A phone giving the kiosk its Wi-Fi (Settings › Wi-Fi › Hotspot) takes minutes with nobody touching the
   // screen, so the kiosk stays on Settings, awake, until it is done.
   const [isPhoneSetup, setIsPhoneSetup] = useState(false);
-  useIdle({
-    enabled: onKiosk,
-    busy: listening || needsWifi || isPhoneSetup,
-    idleMs: IDLE_DASHBOARD_MS,
-    onIdle: () => goToScreen('dashboard')
-  });
   // Once someone owns the kiosk, countdown-server's config is its colour, screen sleep and lyrics: the settings save there,
   // and whatever the config says (a change here, one undone, or the server's latest) shows, and is kept locally for
   // starts without the server. Before that the kiosk keeps its own.
@@ -425,6 +420,16 @@ export default function TabletView() {
     if (display) deviceConfig.save('display', { ...display, brightness: percent });
   };
   const kioskUpdate = useKioskUpdate(onKiosk);
+  // Going idle to the Dashboard waits for music, a network at start and a phone's Wi-Fi setup (above), and also for an
+  // open sheet (someone is in the middle of something there) and an update someone started, whose progress shows in
+  // Settings.
+  const isSheetOpen = useIsAnySheetOpen();
+  useIdle({
+    enabled: onKiosk,
+    busy: listening || needsWifi || isPhoneSetup || isSheetOpen || kioskUpdate.isUpdating,
+    idleMs: IDLE_DASHBOARD_MS,
+    onIdle: () => goToScreen('dashboard')
+  });
   const quiet = isQuietTime(quietHours, new Date(minute * 60_000));
   // The backlight of the dimmed screen (further in quiet hours). Bright enough to see, a tap on it presses what it lands on.
   const dimmedBacklight = quiet ? quietDimmedBrightness(brightness) : dimmedBrightness(brightness);
@@ -834,239 +839,255 @@ export default function TabletView() {
         data-dynamic={dynamicVars ? '' : undefined}
         style={dynamicVars as CSSProperties | undefined}
       >
-        <div
-          className="app-tab-panel on-photo"
-          role="tabpanel"
-          id={tabPanelId('spotify')}
-          aria-label={translate('tabs.spotify', language)}
-          hidden={screen !== 'spotify'}
-        >
-          {screen === 'spotify' && <TabBackdrop now={tabBar.now} />}
-          <div className="floating-bar">
-            <TabBar {...tabBar} />
-          </div>
-          <div className="room-frame">
-            <main className={`listening-room${needsConnection ? ' is-setup' : ''}`}>
-              <section className="player-section" aria-label={translate('dashboard.now_playing', language)}>
-                {needsConnection ? (
-                  <SpotifySetup
-                    offline={isOffline}
-                    signInError={problem?.recovery === 'sign-in' ? problem.message : null}
-                    onDetails={() => setIsDebugOpen(true)}
-                  />
-                ) : (
-                  <AlbumArtPlayer
-                    playback={playerPlayback}
-                    isPlaying={isPlaying}
-                    onPlayPause={followingSonos ? sonos.togglePlay : togglePlay}
-                    onNext={followingSonos ? sonos.nextTrack : nextTrack}
-                    onPrevious={followingSonos ? sonos.previousTrack : previousTrack}
-                    onSeek={followingSonos ? sonos.seek : seek}
-                    onVolumeChange={(vol: number) => {
-                      if (followingSonos) sonos.setVolume(vol);
-                      else if (alongVolume === null) void setVolume(vol / 100);
-                      else along.setVolume(vol);
-                    }}
-                    onToggleShuffle={toggleShuffle}
-                    onCycleRepeat={cycleRepeat}
-                    controlsEnabled={controlsEnabled}
-                    speakerLabel={playingOnLabel(speakers.playingOn, language)}
-                    speakersOpen={speakersShown}
-                    onOpenSpeakers={chooseSpeaker}
-                    problem={problemInPlayer && <PlayerProblem problem={problemInPlayer} busy={isRefreshingPlayback} />}
-                  />
-                )}
-              </section>
-
-              {!needsConnection && (
-                <div className="side-panel" data-showing={panel.view}>
-                  {/* All three stay put and cross-fade; the hidden ones are inert, so neither a tap nor a screen reader reaches them. */}
-                  <section
-                    className="queue-section side-panel-view"
-                    aria-label={translate('spotify_tab.upcoming', language)}
-                    inert={panel.view !== 'queue'}
-                    data-view="queue"
-                  >
-                    <TrackQueue
-                      queue={shownQueue}
-                      error={shownQueueError}
-                      status={shownQueueStatus}
-                      onRetry={() => setQueueRequestVersion(version => version + 1)}
-                      onConnect={showSettings}
-                      retryAllowed={!waitingForSpotify}
-                      onPlay={playQueueTrack}
-                      playDisabled={!controlsEnabled || isJumping}
-                      // Only a Sonos's queue can be reordered; Spotify's Web API has no way to move a queued song.
-                      onMove={followingSonos ? sonos.moveSong : undefined}
-                      onSearch={() => setIsMusicOpen(true)}
-                    />
-                  </section>
-                  <div className="side-panel-view" inert={!lyricsShown} data-view="lyrics">
-                    <LyricsPanel
-                      track={currentTrack}
-                      lookup={lyrics}
-                      shown={lyricsShown}
-                      progressMs={shownPlayback?.progress_ms ?? shownPlayback?.position ?? 0}
-                      playing={shownPlayback?.is_playing === true}
-                      syncing={lyricsSyncing}
-                      onSynced={() => setSyncingTrack(null)}
-                    />
-                  </div>
-                  <section
-                    className="side-panel-view"
-                    aria-label={translate('panel.speakers', language)}
-                    inert={!speakersShown}
-                    data-view="speakers"
-                  >
-                    <SpeakersView selection={speakers} onKiosk={onKiosk} browserDeviceId={browserDeviceId ?? null} />
-                  </section>
-                </div>
-              )}
-              {!needsConnection && (
-                <PanelNav
-                  view={panel.view}
-                  onShow={showPanel}
-                  lyricsSyncing={lyricsSyncing}
-                  speakersButton={speakersButton}
-                  onSave={() => void saveSpeakers()}
-                  onCancel={speakers.cancel}
-                />
-              )}
-            </main>
-          </div>
-        </div>
-        {hasPodcasts && (
-          <section
+        <TabShownContext value={screen === 'spotify'}>
+          <div
             className="app-tab-panel on-photo"
             role="tabpanel"
-            id={tabPanelId('podcasts')}
-            aria-label={translate('tabs.podcasts', language)}
-            hidden={screen !== 'podcasts'}
+            id={tabPanelId('spotify')}
+            aria-label={translate('tabs.spotify', language)}
+            hidden={screen !== 'spotify'}
           >
-            {screen === 'podcasts' && <TabBackdrop now={tabBar.now} />}
+            {screen === 'spotify' && <TabBackdrop now={tabBar.now} />}
             <div className="floating-bar">
-              <TabBar {...tabBar} onSearch={null} />
+              <TabBar {...tabBar} />
             </div>
-            {screen === 'podcasts' && (
-              <PodcastsView podcasts={podcasts} player={podcastPlayer} output={podcastOutput} />
-            )}
-            {screen === 'podcasts' && podcastSpeakersOpen && (
-              <PodcastSpeakersSheet
-                selection={speakers}
-                onKiosk={onKiosk}
-                browserDeviceId={browserDeviceId ?? null}
-                onClose={() => setPodcastSpeakersOpen(false)}
-              />
-            )}
-          </section>
+            <div className="room-frame">
+              <main className={`listening-room${needsConnection ? ' is-setup' : ''}`}>
+                <section className="player-section" aria-label={translate('dashboard.now_playing', language)}>
+                  {needsConnection ? (
+                    <SpotifySetup
+                      offline={isOffline}
+                      signInError={problem?.recovery === 'sign-in' ? problem.message : null}
+                      onDetails={() => setIsDebugOpen(true)}
+                    />
+                  ) : (
+                    <AlbumArtPlayer
+                      playback={playerPlayback}
+                      isPlaying={isPlaying}
+                      onPlayPause={followingSonos ? sonos.togglePlay : togglePlay}
+                      onNext={followingSonos ? sonos.nextTrack : nextTrack}
+                      onPrevious={followingSonos ? sonos.previousTrack : previousTrack}
+                      onSeek={followingSonos ? sonos.seek : seek}
+                      onVolumeChange={(vol: number) => {
+                        if (followingSonos) sonos.setVolume(vol);
+                        else if (alongVolume === null) void setVolume(vol / 100);
+                        else along.setVolume(vol);
+                      }}
+                      onToggleShuffle={toggleShuffle}
+                      onCycleRepeat={cycleRepeat}
+                      controlsEnabled={controlsEnabled}
+                      speakerLabel={playingOnLabel(speakers.playingOn, language)}
+                      speakersOpen={speakersShown}
+                      onOpenSpeakers={chooseSpeaker}
+                      problem={
+                        problemInPlayer && <PlayerProblem problem={problemInPlayer} busy={isRefreshingPlayback} />
+                      }
+                    />
+                  )}
+                </section>
+
+                {!needsConnection && (
+                  <div className="side-panel" data-showing={panel.view}>
+                    {/* All three stay put and cross-fade; the hidden ones are inert, so neither a tap nor a screen reader reaches them. */}
+                    <section
+                      className="queue-section side-panel-view"
+                      aria-label={translate('spotify_tab.upcoming', language)}
+                      inert={panel.view !== 'queue'}
+                      data-view="queue"
+                    >
+                      <TrackQueue
+                        queue={shownQueue}
+                        error={shownQueueError}
+                        status={shownQueueStatus}
+                        onRetry={() => setQueueRequestVersion(version => version + 1)}
+                        onConnect={showSettings}
+                        retryAllowed={!waitingForSpotify}
+                        onPlay={playQueueTrack}
+                        playDisabled={!controlsEnabled || isJumping}
+                        // Only a Sonos's queue can be reordered; Spotify's Web API has no way to move a queued song.
+                        onMove={followingSonos ? sonos.moveSong : undefined}
+                        onSearch={() => setIsMusicOpen(true)}
+                      />
+                    </section>
+                    <div className="side-panel-view" inert={!lyricsShown} data-view="lyrics">
+                      <LyricsPanel
+                        track={currentTrack}
+                        lookup={lyrics}
+                        shown={lyricsShown}
+                        progressMs={shownPlayback?.progress_ms ?? shownPlayback?.position ?? 0}
+                        playing={shownPlayback?.is_playing === true}
+                        syncing={lyricsSyncing}
+                        onSynced={() => setSyncingTrack(null)}
+                      />
+                    </div>
+                    <section
+                      className="side-panel-view"
+                      aria-label={translate('panel.speakers', language)}
+                      inert={!speakersShown}
+                      data-view="speakers"
+                    >
+                      <SpeakersView selection={speakers} onKiosk={onKiosk} browserDeviceId={browserDeviceId ?? null} />
+                    </section>
+                  </div>
+                )}
+                {!needsConnection && (
+                  <PanelNav
+                    view={panel.view}
+                    onShow={showPanel}
+                    lyricsSyncing={lyricsSyncing}
+                    speakersButton={speakersButton}
+                    onSave={() => void saveSpeakers()}
+                    onCancel={speakers.cancel}
+                  />
+                )}
+              </main>
+            </div>
+          </div>
+        </TabShownContext>
+        {hasPodcasts && (
+          <TabShownContext value={screen === 'podcasts'}>
+            <section
+              className="app-tab-panel on-photo"
+              role="tabpanel"
+              id={tabPanelId('podcasts')}
+              aria-label={translate('tabs.podcasts', language)}
+              hidden={screen !== 'podcasts'}
+            >
+              {screen === 'podcasts' && <TabBackdrop now={tabBar.now} />}
+              <div className="floating-bar">
+                <TabBar {...tabBar} onSearch={null} />
+              </div>
+              {screen === 'podcasts' && (
+                <PodcastsView podcasts={podcasts} player={podcastPlayer} output={podcastOutput} />
+              )}
+              {screen === 'podcasts' && podcastSpeakersOpen && (
+                <PodcastSpeakersSheet
+                  selection={speakers}
+                  onKiosk={onKiosk}
+                  browserDeviceId={browserDeviceId ?? null}
+                  onClose={() => setPodcastSpeakersOpen(false)}
+                />
+              )}
+            </section>
+          </TabShownContext>
         )}
-        <section
-          className="app-tab-panel"
-          role="tabpanel"
-          id={tabPanelId('dashboard')}
-          aria-label={translate('tabs.dashboard', language)}
-          hidden={screen !== 'dashboard'}
-        >
-          {/* Mounted while hidden, so its data keeps updating and it is current when the tab comes back. */}
-          <DashboardScreen
-            tabBar={{ ...tabBar, onSearch: null, nowPlaying: songShown ? nowPlaying : null }}
-            groupByRoute={ownedConfig?.arrivals.group_by_route ?? false}
-            holidayDaysAhead={ownedConfig?.holidays?.days_ahead}
-            bikes={bikes}
-            bikeTiles={bikeTiles}
-          />
-        </section>
-        {bikes && (
+        <TabShownContext value={screen === 'dashboard'}>
           <section
             className="app-tab-panel"
             role="tabpanel"
-            id={tabPanelId('bikes')}
-            aria-label={translate('tabs.bikes', language)}
-            hidden={screen !== 'bikes'}
+            id={tabPanelId('dashboard')}
+            aria-label={translate('tabs.dashboard', language)}
+            hidden={screen !== 'dashboard'}
           >
-            <div className="floating-bar on-map">
-              <TabBar {...tabBar} onSearch={null} />
-            </div>
-            {bikesSeen && <BikesView tab={bikesTab(bikes, tabBar.now)} tiles={bikeTiles} />}
+            {/* Mounted while hidden, so its data keeps updating and it is current when the tab comes back. */}
+            <DashboardScreen
+              tabBar={{ ...tabBar, onSearch: null, nowPlaying: songShown ? nowPlaying : null }}
+              groupByRoute={ownedConfig?.arrivals.group_by_route ?? false}
+              holidayDaysAhead={ownedConfig?.holidays?.days_ahead}
+              bikes={bikes}
+              bikeTiles={bikeTiles}
+            />
           </section>
+        </TabShownContext>
+        {bikes && (
+          <TabShownContext value={screen === 'bikes'}>
+            <section
+              className="app-tab-panel"
+              role="tabpanel"
+              id={tabPanelId('bikes')}
+              aria-label={translate('tabs.bikes', language)}
+              hidden={screen !== 'bikes'}
+            >
+              <div className="floating-bar on-map">
+                <TabBar {...tabBar} onSearch={null} />
+              </div>
+              {bikesSeen && <BikesView tab={bikesTab(bikes, tabBar.now)} tiles={bikeTiles} />}
+            </section>
+          </TabShownContext>
         )}
         {hasMessages && (
+          <TabShownContext value={screen === 'messages'}>
+            <section
+              className="app-tab-panel on-photo"
+              role="tabpanel"
+              id={tabPanelId('messages')}
+              aria-label={translate('tabs.messages', language)}
+              hidden={screen !== 'messages'}
+            >
+              {screen === 'messages' && <TabBackdrop now={tabBar.now} />}
+              <div className="floating-bar">
+                <TabBar {...tabBar} onSearch={null} />
+              </div>
+              {screen === 'messages' && (
+                <MessagesView
+                  inbox={clips}
+                  hasCamera={clipCamera}
+                  now={minute * 60_000}
+                  onBusy={setIsClipBusy}
+                  onSound={() => {
+                    pauseMusicRef.current();
+                    pausePodcast();
+                  }}
+                />
+              )}
+            </section>
+          </TabShownContext>
+        )}
+        {hasLights && (
+          <TabShownContext value={screen === 'lights'}>
+            <section
+              className="app-tab-panel on-photo"
+              role="tabpanel"
+              id={tabPanelId('lights')}
+              aria-label={translate('tabs.lights', language)}
+              hidden={screen !== 'lights'}
+            >
+              {screen === 'lights' && <TabBackdrop now={tabBar.now} />}
+              <div className="floating-bar">
+                <TabBar {...tabBar} onSearch={null} />
+              </div>
+              {screen === 'lights' && <LightsView {...lights} />}
+            </section>
+          </TabShownContext>
+        )}
+        <TabShownContext value={screen === 'settings'}>
           <section
             className="app-tab-panel on-photo"
             role="tabpanel"
-            id={tabPanelId('messages')}
-            aria-label={translate('tabs.messages', language)}
-            hidden={screen !== 'messages'}
+            id={tabPanelId('settings')}
+            aria-label={translate('tabs.settings', language)}
+            hidden={screen !== 'settings'}
           >
-            {screen === 'messages' && <TabBackdrop now={tabBar.now} />}
+            {screen === 'settings' && <TabBackdrop now={tabBar.now} />}
             <div className="floating-bar">
               <TabBar {...tabBar} onSearch={null} />
             </div>
-            {screen === 'messages' && (
-              <MessagesView
-                inbox={clips}
-                hasCamera={clipCamera}
-                now={minute * 60_000}
-                onBusy={setIsClipBusy}
-                onSound={() => {
-                  pauseMusicRef.current();
-                  pausePodcast();
-                }}
+            {screen === 'settings' && (
+              <SettingsPanel
+                initialSection={settingsSection}
+                signInError={playerProblem?.recovery === 'sign-in' ? playerProblem.message : null}
+                screenSleep={screenSleepMinutes}
+                onScreenSleepChange={changeScreenSleep}
+                brightness={hasBacklight ? brightness : undefined}
+                onBrightnessChange={changeBrightness}
+                quietHours={quietHours}
+                onQuietHoursChange={changeQuietHours}
+                themeColour={themeColour}
+                onThemeColourChange={changeThemeColour}
+                dynamicColour={dynamicColour}
+                onDynamicColourChange={changeDynamicColour}
+                kioskUpdate={kioskUpdate}
+                saveStatus={deviceConfig.status}
+                onShow={deviceConfig.reload}
+                deviceConfig={ownedConfig ?? undefined}
+                onDeviceConfigSave={deviceConfig.save}
+                onDeviceConfigReload={deviceConfig.reload}
+                onOpenDebug={() => setIsDebugOpen(true)}
+                onPhoneSetup={setIsPhoneSetup}
               />
             )}
           </section>
-        )}
-        {hasLights && (
-          <section
-            className="app-tab-panel on-photo"
-            role="tabpanel"
-            id={tabPanelId('lights')}
-            aria-label={translate('tabs.lights', language)}
-            hidden={screen !== 'lights'}
-          >
-            {screen === 'lights' && <TabBackdrop now={tabBar.now} />}
-            <div className="floating-bar">
-              <TabBar {...tabBar} onSearch={null} />
-            </div>
-            {screen === 'lights' && <LightsView {...lights} />}
-          </section>
-        )}
-        <section
-          className="app-tab-panel on-photo"
-          role="tabpanel"
-          id={tabPanelId('settings')}
-          aria-label={translate('tabs.settings', language)}
-          hidden={screen !== 'settings'}
-        >
-          {screen === 'settings' && <TabBackdrop now={tabBar.now} />}
-          <div className="floating-bar">
-            <TabBar {...tabBar} onSearch={null} />
-          </div>
-          {screen === 'settings' && (
-            <SettingsPanel
-              initialSection={settingsSection}
-              signInError={playerProblem?.recovery === 'sign-in' ? playerProblem.message : null}
-              screenSleep={screenSleepMinutes}
-              onScreenSleepChange={changeScreenSleep}
-              brightness={hasBacklight ? brightness : undefined}
-              onBrightnessChange={changeBrightness}
-              quietHours={quietHours}
-              onQuietHoursChange={changeQuietHours}
-              themeColour={themeColour}
-              onThemeColourChange={changeThemeColour}
-              dynamicColour={dynamicColour}
-              onDynamicColourChange={changeDynamicColour}
-              kioskUpdate={kioskUpdate}
-              saveStatus={deviceConfig.status}
-              onShow={deviceConfig.reload}
-              deviceConfig={ownedConfig ?? undefined}
-              onDeviceConfigSave={deviceConfig.save}
-              onDeviceConfigReload={deviceConfig.reload}
-              onOpenDebug={() => setIsDebugOpen(true)}
-              onPhoneSetup={setIsPhoneSetup}
-            />
-          )}
-        </section>
+        </TabShownContext>
 
         <MusicPicker
           isOpen={isMusicOpen && !needsConnection}

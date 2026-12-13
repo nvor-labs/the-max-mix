@@ -1549,6 +1549,21 @@ describe('TabletView', () => {
         expect(sonos.current['setSlowPolling']).toHaveBeenLastCalledWith(false);
       });
 
+      it('stays where it is while a sheet is open, and shows the Dashboard a minute after it closes', async () => {
+        vi.useFakeTimers({ now: new Date('2026-01-01T12:00:00') });
+        setPlayer({ browserDeviceId: 'web-1', playbackState: null, error: 'Device offline' });
+        renderOnSpotifyTab(<TabletView />);
+        await flush();
+        fireEvent.click(screen.getByRole('button', { name: 'Problems' }));
+        await minutes(5);
+        expect(tab('Spotify')).toHaveAttribute('aria-selected', 'true');
+        const problems = screen.getByRole('dialog', { name: 'Problems' });
+        fireEvent.click(within(problems).getByRole('button', { name: 'Close' }));
+        expect(screen.queryByRole('dialog', { name: 'Problems' })).not.toBeInTheDocument();
+        await minutes(1);
+        expect(tab('Dashboard')).toHaveAttribute('aria-selected', 'true');
+      });
+
       it('keeps the screen on and bright while music plays', async () => {
         vi.useFakeTimers({ now: new Date('2026-01-01T23:00:00') });
         localStorage.setItem('maxmix.quietHours', JSON.stringify({ on: true, start: 22 * 60, end: 7 * 60 }));
@@ -1627,6 +1642,24 @@ describe('TabletView', () => {
         openAbout();
         expect(screen.getByText('v1.13.0 is installed. It starts tonight.')).toBeInTheDocument();
         expect(asked('/power/restart')).toHaveLength(0);
+      });
+
+      it('stays on Settings while an update someone started runs, and shows the Dashboard a minute after it ends', async () => {
+        vi.useFakeTimers({ now: new Date('2026-01-01T12:00:00') });
+        setPlayer({ browserDeviceId: 'web-1', playbackState: null });
+        fetchMock.mockImplementation(() => Promise.resolve(waiting(false)));
+        renderOnSpotifyTab(<TabletView />);
+        showSettingsTab();
+        openAbout();
+        await flush();
+        fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+        act(() => latestFakeSocket().open());
+        act(() => latestFakeSocket().receive({ type: 'status', state: 'installing' }));
+        await act(() => vi.advanceTimersByTimeAsync(5 * 60_000));
+        expect(screen.getByRole('tab', { name: 'Settings' })).toHaveAttribute('aria-selected', 'true');
+        act(() => latestFakeSocket().receive({ type: 'status', state: 'failed' }));
+        await act(() => vi.advanceTimersByTimeAsync(60_000));
+        expect(screen.getByRole('tab', { name: 'Dashboard' })).toHaveAttribute('aria-selected', 'true');
       });
 
       it('checks the channel only when asked to: not on start, when Settings opens or when the screen wakes', async () => {
