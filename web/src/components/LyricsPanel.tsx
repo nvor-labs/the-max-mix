@@ -38,6 +38,11 @@ function lineKeys(lines: readonly string[]): string[] {
 /** After this long without touching the lyrics, they follow the song again. */
 const FOLLOW_RESUME_MS = 8000;
 
+/** Keeps an empty plain line at full height. */
+const NO_BREAK_SPACE = '\u{A0}';
+/** Stands in for an empty synced line: an instrumental break. */
+const MUSIC_NOTE = '\u{266A}';
+
 /** The speakers play a little behind the reported position, so each line lights up this much ahead of its timestamp. */
 const LYRICS_LEAD_MS = 500;
 
@@ -183,7 +188,7 @@ function LyricsPanelContent({
       return <EmptyState title={t('lyrics.instrumental_title')} text={t('lyrics.instrumental_text')} />;
     }
     // An empty synced line is an instrumental break.
-    const lines = lyrics.kind === 'synced' ? lyrics.lines.map(line => line.text || '\u{266A}') : lyrics.lines;
+    const lines = lyrics.kind === 'synced' ? lyrics.lines.map(line => line.text || MUSIC_NOTE) : lyrics.lines;
     const keys = lineKeys(lines);
     const songTitle = track?.name || track?.title;
     return (
@@ -210,7 +215,7 @@ function LyricsPanelContent({
                   {word.text}
                 </span>
               ))
-            : line || '\u{A0}';
+            : line || NO_BREAK_SPACE;
           return (
             <li
               key={keys[idx]}

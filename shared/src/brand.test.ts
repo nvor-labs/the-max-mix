@@ -23,7 +23,8 @@ describe('friendName', () => {
 
 describe('cleanBrandName', () => {
   it('drops control characters and extra spaces, and cuts a long name', () => {
-    expect(cleanBrandName('  Lucas\u{7}   Loops \n')).toBe('Lucas Loops');
+    const bell = '\u{7}';
+    expect(cleanBrandName(`  Lucas${bell}   Loops \n`)).toBe('Lucas Loops');
     expect(cleanBrandName('x'.repeat(40))).toHaveLength(MAX_BRAND_NAME);
     expect(cleanBrandName('\n')).toBe('');
   });

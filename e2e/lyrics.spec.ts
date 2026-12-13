@@ -4,10 +4,8 @@ import { openSpotifyTab } from './spotify-tab.ts';
 
 const syncedLyrics = Array.from({ length: 120 }, (_, index) => {
   const seconds = index * 2;
-  const minutes = Math.floor(seconds / 60)
-    .toString()
-    .padStart(2, '0');
-  return `[${minutes}:${(seconds % 60).toString().padStart(2, '0')}.00]Placeholder line ${index}`;
+  const minutes = String(Math.floor(seconds / 60)).padStart(2, '0');
+  return `[${minutes}:${String(seconds % 60).padStart(2, '0')}.00]Placeholder line ${index}`;
 }).join('\n');
 
 test.describe('Lyrics', { tag: '@lyrics' }, () => {

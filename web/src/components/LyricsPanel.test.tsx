@@ -17,6 +17,7 @@ const synced: Lyrics = {
   source: 'Test'
 };
 
+const NO_BREAK_SPACE = '\u{A0}';
 const flush = () => act(async () => {});
 const providerOf = (result: Lyrics | null) => vi.fn<LyricsProvider>().mockResolvedValue(result);
 
@@ -228,7 +229,7 @@ describe('LyricsPanel', () => {
     const { rerender } = renderPanel({ provider });
     await flush();
     const lines = screen.getAllByRole('listitem');
-    expect(lines.map(line => line.textContent)).toEqual(['Plain placeholder', '\u{A0}']);
+    expect(lines.map(line => line.textContent)).toEqual(['Plain placeholder', NO_BREAK_SPACE]);
     expect(lines[0]).not.toHaveAttribute('aria-current');
     const list = screen.getByRole('list');
     list.scrollTop = 17;
