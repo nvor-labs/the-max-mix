@@ -350,17 +350,25 @@ the kiosk service (`ws://127.0.0.1:7341/power/update`); connecting starts `kiosk
 its journal (`journalctl -u kiosk-update`) as the lines are written, which goes to the debug console. RAUC's
 `Update progress: N%` lines drive a bar in About instead.
 
-While the screen sleeps the app asks Spotify about playback every 45 seconds instead of every 4 and stops reading the
-queue, so an idle tablet does not use up the account's rate limit.
+While the kiosk's own player (Soloist) is not ready, the app reads playback from Spotify's Web API on a timer that
+depends on what is going on: just after the playing song should end (every 3 to 20 seconds while playing), every 30
+seconds while paused, and once a minute while the screen is dimmed or asleep, nobody has touched it for 2 minutes, it
+follows a Sonos, or it waits for the Soloist key or for a pick on the phone. Nothing is read while the page is hidden,
+and the page coming back (visible, focused or online again) makes one read. Music started on a phone can therefore take
+up to a minute to show. Seek and volume drags send at most one command every 300 ms and one read after the drag. The
+Speakers panel reads the device list only while it can be seen, and for a minute at a time.
 
 When Spotify answers a 429 with the reason `QUOTA_EXCEEDED` (the quota, which waiting does not lift), the app stops reading
-Spotify by itself at once and does not start again until it is restarted (a reload, or Restart kiosk): no polling, and no
-read when the page comes back to the front. A banner says so, and the buttons still work. **Poll Spotify for updates** in
+Spotify by itself at once: no polling, and no read when the page comes back to the front. A banner says so, and the buttons
+still work. It tries again once after 15 minutes, then after an hour, then every 4 hours while the quota is still used
+up, and starts over once a reply works. This is remembered across reloads. **Poll Spotify for updates** in
 Settings turns the timer off by choice: playback is then read when the page opens, after each button press and when the
 page returns to the front, not every few seconds.
 
 Spotify's browser API does not let the page read `Retry-After`, so after a 429 with no readable wait the app assumes one:
-30 seconds, doubling with every 429 in a row up to 5 minutes. All polling and the controls hold off until it passes
+30 seconds, doubling with every 429 in a row up to 5 minutes. The streak drops by one step for every 10 minutes without
+a 429, and like the wait itself it is remembered across reloads. A new wait and a used-up quota are logged as errors, so
+they reach the kiosk's journal. All polling and the controls hold off until it passes
 (the banner says "Waiting for Spotify"), and each assumed wait is written to the debug console.
 
 References: [Raspberry Pi kiosk guide](https://www.raspberrypi.com/tutorials/how-to-use-a-raspberry-pi-in-kiosk-mode/),

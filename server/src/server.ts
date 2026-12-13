@@ -1331,7 +1331,14 @@ export function serveSpeakers(
     follow: followEntities(),
     call: callService()
   });
-  const soloistPlayer = new SoloistPlayer({ stateDir: deps.soloistStateDir, deviceName: deps.kioskName });
+  const soloist = new SoloistBridge();
+  const soloistPlayer = new SoloistPlayer({
+    stateDir: deps.soloistStateDir,
+    deviceName: deps.kioskName,
+    onDeviceId: id => {
+      soloist.setDeviceId(id);
+    }
+  });
   const streamPort = Number(process.env['SONOS_STREAM_PORT']) || DEFAULT_STREAM_PORT;
   serveTabletStream(streamPort);
   const streamUrl = () => {
@@ -1427,7 +1434,6 @@ export function serveSpeakers(
     })
   });
   const server = createServer((request, response) => void handler(request, response));
-  const soloist = new SoloistBridge();
   attachUpdateSocket(server, origin, runAnUpdate, {
     [SOLOIST_PATH]: connection => {
       soloist.add(connection);

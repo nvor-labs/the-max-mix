@@ -90,8 +90,18 @@ export const fetchSoloistKey: FetchKey = async ({ server, secret }) => {
 type Spawn = (args: string[]) => ChildProcess;
 
 const spawnSoloist: Spawn = args =>
-  // Soloist's own lines go to this service's journal; its command line, which holds the key, is never printed.
-  spawn(SOLOIST, args, { stdio: ['ignore', 'inherit', 'inherit'] });
+  // Soloist's own lines go to this service's journal (passed on by #watchOutput, which reads its device id from them);
+  // its command line, which holds the key, is never printed.
+  spawn(SOLOIST, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+
+/**
+ * The device id in the line Soloist prints once it is ready ("ready, device_name=… device_id=…"), or null for any other
+ * line. Soloist's WebSocket API never names its device id, and without it the app has to find it in Spotify's Web API
+ * device list, which a used-up quota refuses.
+ */
+export function soloistDeviceId(line: string): string | null {
+  return /\bready\b/.test(line) ? (/\bdevice_id=([\w.:-]{1,128})/.exec(line)?.[1] ?? null) : null;
+}
 
 export type SoloistState =
   'stopped' | 'starting' | 'playing' | 'no-key' | 'not-paired' | 'unknown-device' | 'failed' | 'expired';
@@ -105,6 +115,8 @@ interface SoloistOptions {
   spawn?: Spawn;
   restartMs?: number;
   log?: (line: string) => void;
+  /** Soloist's device id once it printed it, and null whenever it (re)starts or stops. */
+  onDeviceId?: (id: string | null) => void;
 }
 
 const isSameRequest = (a: SoloistRequest | null, b: SoloistRequest) =>
@@ -118,6 +130,7 @@ export class SoloistPlayer {
   readonly #spawn: Spawn;
   readonly #restartMs: number;
   readonly #log: (line: string) => void;
+  readonly #onDeviceId: (id: string | null) => void;
   #request: SoloistRequest | null = null;
   #child: ChildProcess | null = null;
   #state: SoloistState = 'stopped';
@@ -131,6 +144,11 @@ export class SoloistPlayer {
     this.#fetchKey = options.fetchKey ?? fetchSoloistKey;
     this.#spawn = options.spawn ?? spawnSoloist;
     this.#restartMs = options.restartMs ?? RESTART_MS;
+    this.#onDeviceId =
+      options.onDeviceId ??
+      (() => {
+        // Nobody asked.
+      });
     this.#log =
       options.log ??
       (line => {
@@ -174,11 +192,14 @@ export class SoloistPlayer {
       result.key
     ]);
     this.#child = child;
+    this.#onDeviceId(null);
+    this.#watchOutput(child);
     this.#state = 'playing';
     this.#log(`Soloist: started for ${request.person}`);
     const ended = (code: number | null) => {
       if (this.#child !== child) return;
       this.#child = null;
+      this.#onDeviceId(null);
       if (code === EXPIRED) {
         this.#state = 'expired';
         this.#log('Soloist: this build has expired; trying again once a new one is installed');
@@ -194,6 +215,28 @@ export class SoloistPlayer {
       ended(null);
     });
     return this.#state;
+  }
+
+  /** Passes Soloist's output on to this service's own, line by line, and reads its device id from it. */
+  #watchOutput(child: ChildProcess): void {
+    const watch = (stream: NodeJS.ReadableStream | null | undefined, out: NodeJS.WritableStream) => {
+      if (!stream) return;
+      let rest = '';
+      stream.setEncoding('utf8');
+      stream.on('data', (chunk: string) => {
+        out.write(chunk);
+        const lines = (rest + chunk).split('\n');
+        rest = lines.pop() ?? '';
+        for (const line of lines) {
+          const id = soloistDeviceId(line);
+          if (id && this.#child === child) this.#onDeviceId(id);
+        }
+        // A line that never ends is not kept forever.
+        if (rest.length > 4096) rest = '';
+      });
+    };
+    watch(child.stdout, process.stdout);
+    watch(child.stderr, process.stderr);
   }
 
   async #stopChild(): Promise<void> {
@@ -232,6 +275,7 @@ export class SoloistPlayer {
     this.#request = null;
     this.#generation += 1;
     await this.#stopChild();
+    this.#onDeviceId(null);
     this.#state = 'stopped';
   }
 }

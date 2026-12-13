@@ -373,7 +373,7 @@ describe('spotify/api', () => {
       expect(logged?.message).toContain('API rate limit exceeded');
     });
 
-    it('doubles the assumed wait for every 429 in a row, up to five minutes, and starts over after a good reply', async () => {
+    it('doubles the assumed wait for every 429 in a row, up to five minutes, and only winds down without 429s', async () => {
       vi.useFakeTimers();
       fetchMock.mockResolvedValue(json({}, { status: 429 }));
       const waits: number[] = [];
@@ -385,9 +385,17 @@ describe('spotify/api', () => {
         vi.advanceTimersByTime(getSpotifyRetryDelay());
       }
       expect(waits).toEqual([30, 60, 120, 240, 300, 300]);
+      // One good reply between 429s does not start it over.
       fetchMock.mockResolvedValueOnce(json({ is_playing: true }));
       await api.getPlaybackState();
       fetchMock.mockResolvedValue(json({}, { status: 429 }));
+      await api.getPlaybackState().catch(() => {});
+      expect(getSpotifyRetryDelay() / 1000).toBe(300);
+      // Ten minutes without one takes one step off the streak of seven; an hour and more, all of it.
+      vi.advanceTimersByTime(getSpotifyRetryDelay() + 60 * 60_000);
+      await api.getPlaybackState().catch(() => {});
+      expect(getSpotifyRetryDelay() / 1000).toBe(60);
+      vi.advanceTimersByTime(getSpotifyRetryDelay() + 2 * 60 * 60_000);
       await api.getPlaybackState().catch(() => {});
       expect(getSpotifyRetryDelay() / 1000).toBe(30);
     });

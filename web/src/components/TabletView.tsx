@@ -425,13 +425,13 @@ export default function TabletView() {
     backlit: hasBacklight,
     dimTapThrough
   });
-  // A sleeping screen has no one watching it, so Spotify is asked about it less often (see ASLEEP_POLL_MS).
+  // A dimmed or sleeping screen has no one watching it, so Spotify is asked about it less often (see IDLE_POLL_MS).
   // While a Sonos plays, Spotify is only watched in case it starts playing somewhere else, so it is asked less often too.
   const setSonosSlowPolling = sonos.setSlowPolling;
   useEffect(() => {
-    setSlowPolling(sleep.asleep || followingSonos);
+    setSlowPolling(sleep.asleep || sleep.dimmed || followingSonos);
     setSonosSlowPolling(sleep.asleep);
-  }, [sleep.asleep, followingSonos, setSlowPolling, setSonosSlowPolling]);
+  }, [sleep.asleep, sleep.dimmed, followingSonos, setSlowPolling, setSonosSlowPolling]);
   // The backlight follows the setting, faded down while the screen is dimmed (further in quiet hours). Asleep,
   // the Pi turns the output off, and waking sets the backlight again, at once.
   let backlight = brightness;
@@ -691,6 +691,8 @@ export default function TabletView() {
   const speakers = useSpeakerSelection({
     onKiosk,
     open: (speakersShown || podcastSpeakersOpen) && !needsConnection,
+    // The Speakers panel is on the Spotify tab, the podcasts' sheet on Podcasts; neither is seen on a dimmed screen.
+    visible: !sleep.asleep && !sleep.dimmed && (podcastSpeakersOpen || screen === 'spotify'),
     browserDeviceId: browserDeviceId ?? null,
     playingDeviceId: playbackState?.device?.id ?? null,
     sonosName: sonos.name ?? null,

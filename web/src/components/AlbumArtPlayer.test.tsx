@@ -134,6 +134,18 @@ describe('AlbumArtPlayer', () => {
     expect(volume).toHaveValue('55');
   });
 
+  it('keeps the seek slider where it is dragged until it is let go', () => {
+    setup();
+    const position = screen.getByRole('slider', { name: 'Playback position' });
+    fireEvent.pointerDown(position);
+    fireEvent.change(position, { target: { value: '120000' } });
+    expect(position).toHaveValue('120000');
+    expect(position).toHaveAttribute('aria-valuetext', '2:00 of 3:20');
+    // Let go, it shows the playback again (which the player moves to the seek once Spotify has it).
+    fireEvent.pointerUp(position);
+    expect(position).toHaveValue('65000');
+  });
+
   it('rewinds and fast-forwards 15 seconds, stopping at the start and the end of the song', () => {
     const h = setup();
     fireEvent.click(screen.getByRole('button', { name: 'Back 15 seconds' }));

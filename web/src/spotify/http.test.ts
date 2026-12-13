@@ -120,3 +120,116 @@ describe('shared Spotify Web API cooldown', () => {
     expect(spotifyRetryAfter(response(header))).toBe(0);
   });
 });
+
+describe('the cooldown and the quota across reloads', () => {
+  const quotaResponse = () => Response.json({ error: { reason: 'QUOTA_EXCEEDED' } }, { status: 429 });
+  /** The module as a freshly loaded page has it. */
+  const reload = async () => {
+    vi.resetModules();
+    return import('./http');
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    localStorage.clear();
+  });
+
+  it('keeps a cooldown through a reload, and ends it on time', async () => {
+    let http = await reload();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({}, { status: 429 })));
+    await http.fetchSpotify('https://api.spotify.com/v1/me/player', {});
+    expect(http.getSpotifyRetryDelay()).toBe(30_000);
+
+    vi.advanceTimersByTime(10_000);
+    http = await reload();
+    expect(http.getSpotifyRetryDelay()).toBe(20_000);
+    vi.advanceTimersByTime(20_000);
+    expect(http.getSpotifyRetryAt()).toBe(0);
+    expect(localStorage).toHaveLength(1);
+  });
+
+  it('keeps the 429 streak through a reload and a good reply, and lets it wind down over time', async () => {
+    let http = await reload();
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({}, { status: 429 }));
+    vi.stubGlobal('fetch', fetchMock);
+    await http.fetchSpotify('https://api.spotify.com/v1/me/player', {});
+    vi.advanceTimersByTime(http.getSpotifyRetryDelay());
+    fetchMock.mockResolvedValueOnce(Response.json({}));
+    await http.fetchSpotify('https://api.spotify.com/v1/me/player', {});
+
+    http = await reload();
+    await http.fetchSpotify('https://api.spotify.com/v1/me/player', {});
+    expect(http.getSpotifyRetryDelay()).toBe(60_000);
+    vi.advanceTimersByTime(http.getSpotifyRetryDelay() + 2 * http.STREAK_DECAY_MS);
+    await http.fetchSpotify('https://api.spotify.com/v1/me/player', {});
+    expect(http.getSpotifyRetryDelay()).toBe(30_000);
+  });
+
+  it('keeps a used-up quota through a reload, and tries again after 15 minutes, then an hour, then four', async () => {
+    let http = await reload();
+    const fetchMock = vi.fn().mockResolvedValue(quotaResponse());
+    vi.stubGlobal('fetch', fetchMock);
+    await http.fetchSpotify('https://api.spotify.com/v1/me/player', {});
+    expect(http.isSpotifyQuotaExceeded()).toBe(true);
+    // A cooldown is not what lifts a quota: commands may still go through.
+    expect(http.getSpotifyRetryAt()).toBe(0);
+
+    // Restarted ten minutes later, it still waits, five more minutes.
+    vi.advanceTimersByTime(10 * 60_000);
+    http = await reload();
+    expect(http.isSpotifyQuotaExceeded()).toBe(true);
+    vi.advanceTimersByTime(5 * 60_000);
+    expect(http.isSpotifyQuotaExceeded()).toBe(false);
+
+    // The try finds it used up still: an hour.
+    await http.fetchSpotify('https://api.spotify.com/v1/me/player', {});
+    vi.advanceTimersByTime(60 * 60_000 - 1);
+    expect(http.isSpotifyQuotaExceeded()).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(http.isSpotifyQuotaExceeded()).toBe(false);
+
+    // A page that loads after the wait passed tries at once; still used up, four hours.
+    await http.fetchSpotify('https://api.spotify.com/v1/me/player', {});
+    vi.advanceTimersByTime(4 * 60 * 60_000);
+    http = await reload();
+    expect(http.isSpotifyQuotaExceeded()).toBe(false);
+    await http.fetchSpotify('https://api.spotify.com/v1/me/player', {});
+    vi.advanceTimersByTime(4 * 60 * 60_000 - 1);
+    expect(http.isSpotifyQuotaExceeded()).toBe(true);
+
+    // A reply that works ends it, and the next time starts at 15 minutes again.
+    fetchMock.mockResolvedValueOnce(Response.json({}));
+    await http.fetchSpotify('https://api.spotify.com/v1/me/player/play', { method: 'PUT' });
+    expect(http.isSpotifyQuotaExceeded()).toBe(false);
+    await http.fetchSpotify('https://api.spotify.com/v1/me/player', {});
+    vi.advanceTimersByTime(15 * 60_000);
+    expect(http.isSpotifyQuotaExceeded()).toBe(false);
+  });
+
+  it('copies a new cooldown and a used-up quota to the journal as errors, once each', async () => {
+    const http = await reload();
+    const { getDebugEntries, clearDebugLog } = await import('../utils/debugLog');
+    clearDebugLog();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({}, { status: 429 })));
+    await Promise.all([
+      http.fetchSpotify('https://api.spotify.com/v1/me/player', {}),
+      http.fetchSpotify('https://api.spotify.com/v1/me/player/queue', {})
+    ]);
+    vi.advanceTimersByTime(http.getSpotifyRetryDelay());
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(quotaResponse()));
+    await http.fetchSpotify('https://api.spotify.com/v1/me/player', {});
+    await http.fetchSpotify('https://api.spotify.com/v1/me/player', {});
+    const errors = getDebugEntries()
+      .filter(entry => entry.level === 'error')
+      .map(entry => entry.message);
+    expect(errors).toEqual([
+      'Rate limited (429): no Spotify requests for 30 s',
+      'Quota exceeded (QUOTA_EXCEEDED): no more polling for 15 min (time 1)'
+    ]);
+  });
+});

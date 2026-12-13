@@ -43,6 +43,8 @@ const NOT_CONFIRMED = 'The speakers did not take the change.';
  * and lists it again once it wakes, and nothing else says so.
  */
 export const DEVICES_POLL_MS = 10_000;
+/** It stops after this long in view; reopening the view, or the screen waking, starts it again. */
+export const DEVICES_POLL_FOR_MS = 60_000;
 
 /** A Spotify Connect device to list: `remembered` when Spotify left it out but the app has seen it playing. */
 interface ConnectDevice extends SpotifyDevice {
@@ -145,6 +147,11 @@ export interface SpeakerSelectionOptions {
   onKiosk: boolean;
   /** The Speakers view is showing: its lists are read when it opens and kept fresh while it shows. */
   open: boolean;
+  /**
+   * Someone can see the open view (the screen is awake and shows it). It stays open through screen sleep and on the
+   * Dashboard, and Spotify's devices are read again only while it is seen. True when left out.
+   */
+  visible?: boolean;
   browserDeviceId: string | null;
   /** The Spotify Connect device that plays now, as Spotify says. */
   playingDeviceId: string | null;
@@ -170,6 +177,7 @@ export interface SpeakerSelectionOptions {
 export function useSpeakerSelection({
   onKiosk,
   open,
+  visible = true,
   browserDeviceId,
   playingDeviceId,
   sonosName,
@@ -239,14 +247,20 @@ export function useSpeakerSelection({
   }, [open, refresh]);
   // While the view shows, Spotify's devices are read again now and then, so a phone that just woke turns up untapped;
   // not while Spotify has asked the app to wait.
+  // Only while someone can see it (the panel stays open through screen sleep and the Dashboard), and for a minute.
   useEffect(() => {
-    if (!open) return;
+    if (!open || !visible) return;
+    const until = Date.now() + DEVICES_POLL_FOR_MS;
     const timer = setInterval(() => {
-      if (getSpotifyRetryDelay() > 0 || refreshingRef.current) return;
+      if (Date.now() > until) {
+        clearInterval(timer);
+        return;
+      }
+      if (getSpotifyRetryDelay() > 0 || refreshingRef.current || document.visibilityState === 'hidden') return;
       void readDevices();
     }, DEVICES_POLL_MS);
     return () => clearInterval(timer);
-  }, [open, readDevices]);
+  }, [open, visible, readDevices]);
   // The outputs are kept fresh on the kiosk, since the label under the artwork says which of them play.
   useEffect(() => {
     if (!onKiosk) return;

@@ -8,7 +8,7 @@ import { Artwork } from './TrackImages';
 import QrCode from './QrCode';
 
 /** How often the kiosk looks at what plays on the person's account, and for how long before it gives up. */
-const POLL_MS = 2000;
+const POLL_MS = 5000;
 const GIVE_UP_MS = 120_000;
 
 /**
@@ -53,8 +53,16 @@ export default function SongProof({
   useEffect(() => {
     if (!trackId) return;
     let isCurrent = true;
+    // One look at a time: a slow answer is not asked for again on top of itself.
+    let looking = false;
     const check = async () => {
-      const playing = await playingTrackIdOf(spotifyId).catch(() => null);
+      if (looking) return;
+      looking = true;
+      const playing = await playingTrackIdOf(spotifyId)
+        .catch(() => null)
+        .finally(() => {
+          looking = false;
+        });
       if (!isCurrent || playing !== trackId) return;
       isCurrent = false;
       await pauseFor(spotifyId).catch(() => null);

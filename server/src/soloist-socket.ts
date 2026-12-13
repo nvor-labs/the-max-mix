@@ -67,6 +67,8 @@ export class SoloistBridge {
   readonly #retryMs: number;
   #soloist: WebSocket | null = null;
   #retry: ReturnType<typeof setTimeout> | undefined;
+  // Soloist's device id, as soloist.ts read it from Soloist's output; added to the auth_state passed on to the app.
+  #deviceId: string | null = null;
 
   constructor(options: { url?: string; connect?: Connect; retryMs?: number } = {}) {
     this.#url = options.url ?? SOLOIST_URL;
@@ -82,7 +84,7 @@ export class SoloistBridge {
       this.#broadcast(bridgeMessage(true));
     });
     soloist.on('message', data => {
-      this.#broadcast(textOf(data));
+      this.#broadcast(this.#withDeviceId(textOf(data)));
     });
     soloist.on('error', () => {
       // A close follows, which connects again.
@@ -107,8 +109,33 @@ export class SoloistBridge {
     soloist?.close();
   }
 
+  /** A signed-in auth_state with Soloist's device id added, when it is known; any other message as it is. */
+  #withDeviceId(text: string): string {
+    if (this.#deviceId === null || !text.includes('"auth_state"')) return text;
+    try {
+      const message = JSON.parse(text) as unknown;
+      const fields =
+        typeof message === 'object' && !Array.isArray(message) ? (message as Record<string, unknown> | null) : null;
+      const isSignedIn = fields?.['type'] === 'auth_state' && fields['logged_in'] === true && !('device_id' in fields);
+      return isSignedIn ? JSON.stringify({ ...fields, device_id: this.#deviceId }) : text;
+    } catch {
+      return text;
+    }
+  }
+
   #broadcast(text: string): void {
     for (const app of this.#apps) send(app, text);
+  }
+
+  /**
+   * Soloist's device id, or null when it (re)starts or stops. Once it is known, Soloist is asked for its auth_state
+   * again, so the app hears the id even when the line naming it came after the auth_state.
+   */
+  setDeviceId(id: string | null): void {
+    this.#deviceId = id;
+    if (id !== null && this.#soloist?.readyState === WebSocket.OPEN) {
+      this.#soloist.send(JSON.stringify({ type: 'command', command: 'get_auth_state' }));
+    }
   }
 
   /** Takes on one app connection until it closes. */

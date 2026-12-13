@@ -18,10 +18,16 @@ async function fakeSoloist(port = 0) {
   const server = new WebSocketServer({ port, host: '127.0.0.1' });
   const commands: unknown[] = [];
   server.on('connection', client => {
-    client.send(JSON.stringify({ type: 'auth_state', logged_in: true, is_active: false, device_name: 'Probe' }));
+    const authState = JSON.stringify({ type: 'auth_state', logged_in: true, is_active: false, device_name: 'Probe' });
+    client.send(authState);
     client.on('message', data => {
-      commands.push(JSON.parse((data as Buffer).toString('utf8')));
-      client.send(JSON.stringify({ type: 'command_result', command: 'pause' }));
+      const command = JSON.parse((data as Buffer).toString('utf8')) as Record<string, unknown>;
+      commands.push(command);
+      client.send(
+        command['command'] === 'get_auth_state'
+          ? authState
+          : JSON.stringify({ type: 'command_result', command: 'pause' })
+      );
     });
   });
   await new Promise(resolve => server.once('listening', resolve));
@@ -38,9 +44,11 @@ async function fakeSoloist(port = 0) {
   return { url: `ws://127.0.0.1:${(server.address() as AddressInfo).port}`, commands, stop, server };
 }
 
-async function service(soloistUrl: string): Promise<string> {
+async function service(
+  soloistUrl: string,
+  bridge = new SoloistBridge({ url: soloistUrl, retryMs: 20 })
+): Promise<string> {
   const server: Server = createServer();
-  const bridge = new SoloistBridge({ url: soloistUrl, retryMs: 20 });
   attachUpdateSocket(server, ORIGIN, () => Promise.resolve(), {
     [SOLOIST_PATH]: connection => {
       bridge.add(connection);
@@ -99,6 +107,25 @@ describe('the Soloist WebSocket', () => {
     client.socket.send(JSON.stringify({ type: 'command', command: 'pause' }));
     await client.until(() => client.messages.some(message => message['type'] === 'command_result'));
     expect(soloist.commands).toEqual([{ type: 'command', command: 'pause' }]);
+  });
+
+  it("adds Soloist's device id, once it is known, to the auth_state it passes on, and asks Soloist for one", async () => {
+    const soloist = await fakeSoloist();
+    const bridge = new SoloistBridge({ url: soloist.url, retryMs: 20 });
+    const client = app(await service(soloist.url, bridge));
+    await client.until(() => client.messages.some(message => message['type'] === 'auth_state'));
+    expect(client.messages.find(message => message['type'] === 'auth_state')).not.toHaveProperty('device_id');
+
+    bridge.setDeviceId('568d069d-1234');
+    await client.until(() => client.messages.some(message => message['device_id'] === '568d069d-1234'));
+    expect(soloist.commands).toEqual([{ type: 'command', command: 'get_auth_state' }]);
+    expect(client.messages.at(-1)).toEqual({
+      type: 'auth_state',
+      logged_in: true,
+      is_active: false,
+      device_name: 'Probe',
+      device_id: '568d069d-1234'
+    });
   });
 
   it('refuses what is not a command, without passing it on', async () => {

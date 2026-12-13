@@ -83,11 +83,14 @@ describe('PersonSwitcher', () => {
     it('shows a random song with a QR code for it, and switches once it plays on their account', async () => {
       const onSwitch = await showSongForOlav();
       expect(screen.getByRole('img', { name: 'https://open.spotify.com/track/song-1' })).toBeInTheDocument();
-      await act(() => vi.advanceTimersByTimeAsync(2000));
+      // Looked at every 5 s.
+      await act(() => vi.advanceTimersByTimeAsync(4999));
+      expect(proof.playingTrackIdOf).not.toHaveBeenCalled();
+      await act(() => vi.advanceTimersByTimeAsync(1));
       expect(proof.playingTrackIdOf).toHaveBeenCalledWith('olav');
       expect(onSwitch).not.toHaveBeenCalled();
       proof.playingTrackIdOf.mockResolvedValue('song-1');
-      await act(() => vi.advanceTimersByTimeAsync(2000));
+      await act(() => vi.advanceTimersByTimeAsync(5000));
       expect(proof.pauseFor).toHaveBeenCalledWith('olav');
       expect(onSwitch).toHaveBeenCalledWith('olav');
     });
