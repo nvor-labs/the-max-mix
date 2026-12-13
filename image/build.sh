@@ -549,7 +549,7 @@ card() {
       screen_card "$this" "$image" "$screens"
     fi
     step "Hashing and compressing $file"
-    zstd --quiet --threads=0 -9 --stdout "$this" > "$out/$file"
+    zstd --quiet --threads=0 -6 --stdout "$this" > "$out/$file"
     jq --null-input --arg image "$image" --arg url "$this_url" \
       --arg extract_sha256 "$(sha256sum "$this" | cut -d' ' -f1)" \
       --argjson download_size "$(stat --format=%s "$out/$file")" \

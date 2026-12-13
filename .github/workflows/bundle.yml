@@ -1,9 +1,10 @@
 name: Build bundle
 
 # Builds THE MAX MIX's A/B update bundle (image/build.sh bundle, the-max-mix.raucb) for image.yml (check builds on main
-# and on pull requests) and release.yml (beta releases, which promote.yml makes stable). A signed build leaves it as the
-# bundle artifact for the caller to publish, with the app on its own beside it (the-max-mix.app.tar.gz, .app.json and
-# .app.json.sig) for Pis that need nothing else; a check build uploads no bundle and publishes nothing.
+# and on pull requests) and release.yml (beta releases, which promote.yml makes stable). A signed build uploads it
+# straight from the runner's disk to the pre-release named by channel, which it makes if need be, with the app on its
+# own beside it (the-max-mix-<tag>.app.tar.gz, .app.json and .app.json.sig) for Pis that need nothing else. It leaves
+# bundle.txt, which names the bundle and which the Pis follow, to the caller. A check build publishes nothing.
 #
 # Fast on purpose: the slow part, Raspberry Pi OS with image/packages.txt installed, is a cached base layer rebuilt only
 # when its inputs change or once a week, on GitHub's arm64 runners (no QEMU). The web app and kiosk-server are built in
@@ -26,17 +27,17 @@ on:
         type: string
         default: dev
       sign:
-        description: Sign with the real key from OpenBao and upload the bundle artifact; else a throwaway key
+        description: Sign with OpenBao's key and upload the bundle to the channel's release; else a throwaway key
         required: true
         type: boolean
 
-permissions:
-  contents: read
-
+# No workflow-wide permissions: the bundle job takes its caller's (see there), and the artefacts job only reads.
 jobs:
   artefacts:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -83,10 +84,9 @@ jobs:
     needs: artefacts
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 40
-    # Its callers grant id-token: write on the job that calls this workflow, too.
-    permissions:
-      contents: read
-      id-token: write # GitHub's OIDC token, to log in to OpenBao
+    # No permissions of its own, so it has exactly what its caller grants: release.yml grants id-token: write (GitHub's
+    # OIDC token, to log in to OpenBao) and contents: write (for the upload step), image.yml only contents: read. As in
+    # promote.yml, the token goes only to the upload step (GH_TOKEN), never to the ones that run image/build.sh.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -193,16 +193,24 @@ jobs:
           [[ $(jq -S . <<< "$app_config") == $(jq -S . <<< "$expected") ]] || fail "the app's config.json is $app_config"
           grep -qx 'KIOSK_RELEASE_REF=v0.0.0' <<< "$release" || fail "release.env is: $release"
           echo "Promoted $version: config.json and release.env as expected"
-      - if: inputs.sign
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: bundle
-          path: |
-            ${{ runner.temp }}/out/the-max-mix.raucb
-            ${{ runner.temp }}/out/the-max-mix.app.tar.gz
-            ${{ runner.temp }}/out/the-max-mix.app.json
-            ${{ runner.temp }}/out/the-max-mix.app.json.sig
-          # The bundle is squashfs and the app a .tar.gz: compressing them again only costs time.
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 1
+      # Straight from the runner's disk, under the release's names: passing the 1.1 GB bundle to another job as an
+      # artifact took minutes. A beta made with the New release form may be marked as the latest release, which every
+      # stable Pi would then install: it becomes a pre-release before its bundle goes up. Nothing here names the bundle
+      # for the Pis: the caller uploads bundle.txt once the release is complete.
+      - name: Upload the bundle to the release
+        if: inputs.sign
+        env:
+          TAG: ${{ inputs.channel }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release edit "$TAG" --draft=false --prerelease --latest=false
+          else
+            gh release create "$TAG" --verify-tag --generate-notes --prerelease --latest=false --title "$TAG"
+          fi
+          stem="the-max-mix-$TAG"
+          for kind in raucb app.tar.gz app.json app.json.sig; do
+            sudo mv "$RUNNER_TEMP/out/the-max-mix.$kind" "$RUNNER_TEMP/out/$stem.$kind"
+          done
+          gh release upload "$TAG" "$RUNNER_TEMP/out/$stem".* --clobber

@@ -6,15 +6,16 @@ name: Release
 # Beta releases happen here, and stable releases only in promote.yml, from a beta release. Push a beta tag from main
 # (git tag v1.2.3-beta && git push origin v1.2.3-beta; a second beta of the same version is v1.2.3-beta.2) to build the
 # Pis' signed A/B update bundle (bundle.yml), which carries the web app with the dev config (countdown.build), and
-# publish it as a pre-release for the tag (notes generated from the merged pull requests). Its bundle goes up last, then
-# the rolling beta pre-release's bundle.txt is pointed at it: beta Pis read releases/download/beta/bundle.txt
+# publish it as a pre-release for the tag (notes generated from the merged pull requests). The bundle job uploads the
+# bundle itself, straight from its runner's disk; the release's bundle.txt, which names it, goes up last, and then the
+# rolling beta pre-release's bundle.txt is pointed at it: beta Pis read releases/download/beta/bundle.txt
 # (server/src/image-update.ts), and stable Pis, which read releases/latest, never see a pre-release. A plain v1.2.3 tag
 # is refused: Actions > Promote makes it from a beta release.
 #
 # The release also carries the phone's half of the setup wizard (web/src/wizard) as wizard-<tag>.tar.gz, with a GitHub
 # artifact attestation that this workflow built it: countdown-server downloads it for a kiosk that runs the release,
-# checks the attestation, and serves it to the owner's phone. It is up before the bundle, so no Pi runs a release whose
-# wizard is not there yet.
+# checks the attestation, and serves it to the owner's phone. It goes up before bundle.txt, so no Pi runs a release
+# whose wizard is not there yet.
 #
 # Run it by hand with an existing tag to make that release current again, which rolls the Pis back (or forward) to its
 # bundle at their next update: a beta tag points the beta channel at it, a stable tag marks it as the latest release.
@@ -88,10 +89,10 @@ jobs:
       version: ${{ github.ref_name }}
       countdown: dev
       sign: true
-    # The bundle job asks for id-token: write, to log in to OpenBao with GitHub's OIDC token for the signing key, so
-    # its caller grants it too.
+    # The bundle job takes these as they are: id-token: write, to log in to OpenBao with GitHub's OIDC token for the
+    # signing key, and contents: write, to make the pre-release and upload the bundle to it.
     permissions:
-      contents: read
+      contents: write
       id-token: write
 
   # The phone's half of the setup wizard, built from the pushed tag: a static site with index.html at the archive's
@@ -140,7 +141,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # A separate job, so that only this step, which runs no code from the repository, can write to it.
+  # Runs no code from the repository. The bundle job has already made the pre-release and uploaded the bundle to it.
   publish:
     needs: [check, bundle, wizard]
     if: >-
@@ -156,43 +157,30 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - if: needs.bundle.result == 'success'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: bundle
       - if: needs.wizard.result == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: wizard
-      # A new beta tag gets a new pre-release, with the wizard first, its bundle last and bundle.txt, which names it,
-      # after that. A run by hand needs the bundle the release already has, and leaves its wizard as it is.
+      # A new beta tag's pre-release, which already holds its bundle (bundle.yml), gets the wizard and then bundle.txt,
+      # which names the bundle. A run by hand needs the bundle the release already has, and leaves its wizard as it is.
       - name: Publish the GitHub release
+        env:
+          BUILT: ${{ needs.bundle.result == 'success' }}
         run: |
-          if [[ ! -f the-max-mix.raucb ]] \
+          if [[ $BUILT != true ]] \
             && ! gh release view "$TAG" --json assets --jq '.assets[].name' 2> /dev/null | grep -qx bundle.txt; then
             echo "::error::$TAG has no bundle, so the Pis could not install it. Push a new beta tag instead."
             exit 1
           fi
-          if [[ -f the-max-mix.raucb ]]; then
-            # A beta made with the New release form may be marked as the latest release, which every stable Pi would
-            # then install: it becomes a pre-release before its bundle goes up, and the latest release stays stable.
-            if gh release view "$TAG" > /dev/null 2>&1; then
-              gh release edit "$TAG" --draft=false --prerelease --latest=false
-            else
-              gh release create "$TAG" --verify-tag --generate-notes --prerelease --latest=false --title "$TAG"
-            fi
+          if [[ $BUILT == true ]]; then
+            # The latest release stays stable, whatever a beta made with the New release form claimed.
             stable=$(gh release list --exclude-pre-releases --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // ""')
             latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2> /dev/null || true)
             if [[ -n $stable && $latest != "$stable" ]]; then
               gh release edit "$stable" --latest
             fi
             gh release upload "$TAG" "wizard-$TAG.tar.gz" --clobber
-            stem="the-max-mix-$TAG"
-            for kind in raucb app.tar.gz app.json app.json.sig; do
-              mv "the-max-mix.$kind" "$stem.$kind"
-            done
-            gh release upload "$TAG" "$stem".* --clobber
-            echo "https://github.com/$GH_REPO/releases/download/$TAG/$stem.raucb" > bundle.txt
+            echo "https://github.com/$GH_REPO/releases/download/$TAG/the-max-mix-$TAG.raucb" > bundle.txt
             gh release upload "$TAG" bundle.txt --clobber
           fi
       # A stable tag (a rollback by hand) becomes the latest release again, which stable Pis follow.
