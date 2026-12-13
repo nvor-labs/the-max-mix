@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Locator } from '@playwright/test';
 import { getClientId } from '../web/src/spotify/settings.ts';
 import type { PlaybackState } from '../web/src/types.ts';
+import { relaySoloist } from './fake-soloist.ts';
 import { noLyrics, PIXEL } from './fake-spotify.ts';
 import { openSpotifyTab } from './spotify-tab.ts';
 
@@ -31,6 +32,8 @@ async function mockSpotify(page: Page) {
     playbackReads: 0
   };
   await noLyrics(page);
+  // The kiosk's own player, which the app needs, passes the playback on.
+  await relaySoloist(page, { devices: [], playback });
   await page.route('https://accounts.spotify.com/api/token', route =>
     route.fulfill({ json: { access_token: 'not-a-real-access-token', expires_in: 3600 } })
   );
@@ -69,7 +72,6 @@ async function mockSpotify(page: Page) {
     }
   });
   await page.addInitScript(clientId => {
-    localStorage.setItem('maxmix.playbackMode', 'remote');
     localStorage.setItem('maxmix.auth', JSON.stringify({ clientId, refreshToken: 'not-a-real-refresh-token' }));
   }, getClientId());
   return api;

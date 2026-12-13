@@ -28,18 +28,14 @@ export function createSpotifyMocks() {
     getAccessToken: vi.fn(),
     signOut: vi.fn()
   };
-  const settings = {
-    getPlaybackMode: vi.fn()
-  };
-  return { api, auth, settings };
+  return { api, auth };
 }
 
-/** Puts every mock back to a signed-in, browser-mode default with a client ID. */
-export function resetSpotifyMocks({ api, auth, settings }: ReturnType<typeof createSpotifyMocks>) {
-  for (const group of [api, auth, settings]) for (const mock of Object.values(group)) mock.mockReset();
+/** Puts every mock back to a signed-in default. */
+export function resetSpotifyMocks({ api, auth }: ReturnType<typeof createSpotifyMocks>) {
+  for (const group of [api, auth]) for (const mock of Object.values(group)) mock.mockReset();
   auth.isSignedIn.mockReturnValue(true);
   auth.getAccessToken.mockResolvedValue('tok');
-  settings.getPlaybackMode.mockReturnValue('browser');
   api.transferPlayback.mockResolvedValue(undefined);
   const commands = [
     'play',

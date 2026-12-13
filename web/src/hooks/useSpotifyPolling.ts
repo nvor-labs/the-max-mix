@@ -3,8 +3,8 @@ import { isSpotifyQuotaExceeded, subscribeSpotifyQuota } from '../spotify/http';
 import { getPollSpotifyNow, subscribePollSpotify } from '../spotify/polling';
 
 /**
- * Whether the app should read Spotify on a timer: the setting says so, and Spotify's quota is not used up. When the
- * quota is exceeded nothing polls again until the app is restarted.
+ * Whether the app should read Spotify's queue on a timer (the setting says so), and whether Spotify's quota is used up,
+ * when nothing is read until its next try (spotify/http.ts).
  */
 export function useSpotifyPolling(): { enabled: boolean; quotaExceeded: boolean } {
   const enabled = useSyncExternalStore(subscribePollSpotify, getPollSpotifyNow, getPollSpotifyNow);

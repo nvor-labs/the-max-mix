@@ -1,8 +1,9 @@
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import { getClientId } from '../web/src/spotify/settings.ts';
 import type { SpotifyDevice, Track } from '../web/src/types.ts';
 import { KIOSK_SERVICE } from '../web/src/utils/kioskService.ts';
 import { fakeCountdownServer } from './fake-countdown.ts';
+import { relaySoloist } from './fake-soloist.ts';
 import { fakeAccount, PIXEL_GIF, searchAnswer, track } from './fake-spotify-account.ts';
 
 /** An opaque black 1x1 GIF that stands in for every album cover and playlist image in the tests. */
@@ -33,8 +34,9 @@ export async function kioskLyrics(page: Page, answer: { source: string; lrc: str
 /**
  * Signs the page in to a fake Spotify account that answers in memory (fake-spotify-account.ts): one track playing on a
  * Spotify Connect speaker and four queued. Play, pause, seek, next, previous, shuffle, repeat, and volume change what it
- * reports, like the real Web API does. Returns what a test may want to look at: every command it was sent, and the
- * devices it lists.
+ * reports, like the real Web API does. The kiosk's own player, Soloist, is set up and passes the account's playback on
+ * (fake-soloist.ts), as the app needs it to play at all. Returns what a test may want to look at: every command it was
+ * sent, and the devices it lists.
  */
 export async function fakeSpotify(page: Page) {
   // The app also asks countdown-server for its config at start; unowned, the answer changes nothing.
@@ -43,21 +45,73 @@ export async function fakeSpotify(page: Page) {
   const commands: string[] = [];
   const { playback, queue, playlists, recentlyPlayed } = fakeAccount();
   const history: Track[] = [];
-  // The devices Spotify lists: the speaker that plays, the kiosk's own player when a test fakes it (fake-soloist.ts), and
-  // any other one once it is played on.
+  // The devices Spotify lists: the speaker that plays, the kiosk's own player (fake-soloist.ts), and any other one once it
+  // is played on.
   const devices: SpotifyDevice[] = [playback.device];
   const play = (target: Track) => {
     playback.item = target;
     playback.progress_ms = 0;
   };
+  /** Skips to the next song in the queue, and says which; undefined when there is none. */
+  const skipNext = () => {
+    const target = queue.shift();
+    if (!target) return undefined;
+    history.push(playback.item);
+    play(target);
+    return target;
+  };
+  /** Goes back to the song before, and says which; undefined when there is none. */
+  const skipBack = () => {
+    const target = history.pop();
+    if (!target) return undefined;
+    queue.unshift(playback.item);
+    play(target);
+    return target;
+  };
+  // While the account plays on Soloist, the page sends it these commands itself, listed as "soloist <command>".
+  const soloist = await relaySoloist(page, { devices, playback, queue }, (command, fields) => {
+    const volume = typeof fields['volume'] === 'number' ? ` ${fields['volume']}` : '';
+    commands.push(`soloist ${command}${volume}`);
+    switch (command) {
+      case 'play':
+      case 'pause': {
+        playback.is_playing = command === 'play';
+        break;
+      }
+      case 'skip_next': {
+        skipNext();
+        break;
+      }
+      case 'skip_prev': {
+        skipBack();
+        break;
+      }
+      case 'seek': {
+        playback.progress_ms = Number(fields['position_ms']);
+        break;
+      }
+      case 'set_volume': {
+        playback.device.volume_percent = Number(fields['volume']);
+        break;
+      }
+      default:
+    }
+  });
 
   await page.route('https://accounts.spotify.com/api/token', route =>
     route.fulfill({ json: { access_token: 'not-a-real-access-token', expires_in: 3600 } })
   );
-  await page.route('https://api.spotify.com/v1/**', route => {
+  await page.route('https://api.spotify.com/v1/**', async route => {
     const url = new URL(route.request().url());
     const path = url.pathname;
-    if (route.request().method() !== 'GET') commands.push(`${route.request().method()} ${path}${url.search}`);
+    if (route.request().method() === 'GET') return answer(route, url);
+    commands.push(`${route.request().method()} ${path}${url.search}`);
+    await answer(route, url);
+    // Soloist passes every change of the account's playback on, whichever device plays.
+    soloist.relay();
+  });
+  function answer(route: Route, url: URL) {
+    const path = url.pathname;
     switch (`${route.request().method()} ${path}`) {
       case 'GET /v1/me/player': {
         return route.fulfill({ json: playback });
@@ -82,7 +136,8 @@ export async function fakeSpotify(page: Page) {
       }
       case 'PUT /v1/me/player': {
         // Playing on another device: the one named in the body becomes the active one.
-        const id = (route.request().postDataJSON() as { device_ids: string[] }).device_ids[0] ?? '';
+        const body = route.request().postDataJSON() as { device_ids: string[]; play?: boolean };
+        const id = body.device_ids[0] ?? '';
         let target = devices.find(device => device.id === id);
         if (!target) {
           target = { ...playback.device, id, name: 'The Max Mix', is_active: false };
@@ -90,6 +145,7 @@ export async function fakeSpotify(page: Page) {
         }
         for (const device of devices) device.is_active = device === target;
         playback.device = target;
+        if (body.play) playback.is_playing = true;
         return route.fulfill({ status: 204 });
       }
       case 'PUT /v1/me/player/play': {
@@ -124,26 +180,17 @@ export async function fakeSpotify(page: Page) {
         return route.fulfill({ status: 204 });
       }
       case 'POST /v1/me/player/next': {
-        const target = queue.shift();
-        if (!target) return route.fulfill({ status: 409 });
-        history.push(playback.item);
-        play(target);
-        return route.fulfill({ status: 204 });
+        return route.fulfill({ status: skipNext() ? 204 : 409 });
       }
       case 'POST /v1/me/player/previous': {
-        const target = history.pop();
-        if (!target) return route.fulfill({ status: 409 });
-        queue.unshift(playback.item);
-        play(target);
-        return route.fulfill({ status: 204 });
+        return route.fulfill({ status: skipBack() ? 204 : 409 });
       }
       default: {
         return route.fulfill({ status: 204 });
       }
     }
-  });
+  }
   await page.addInitScript(clientId => {
-    localStorage.setItem('maxmix.playbackMode', 'remote');
     // Signed in once for each tab, so that a test can sign out (a reload would otherwise sign it straight back in).
     if (sessionStorage.getItem('fake-spotify-signed-in')) return;
     localStorage.setItem('maxmix.auth', JSON.stringify({ clientId, refreshToken: 'not-a-real-refresh-token' }));
@@ -152,7 +199,7 @@ export async function fakeSpotify(page: Page) {
   return { commands, devices };
 }
 
-/** Counts the app's reads of the playback state (GET /v1/me/player), which is what its polling is. */
+/** Counts the app's reads of the playback state (GET /v1/me/player), which it makes after a command sent there. */
 export function countPlaybackReads(page: Page) {
   let reads = 0;
   page.on('request', request => {

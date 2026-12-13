@@ -1,6 +1,7 @@
-// Whether the app reads Spotify by itself, on a timer. On by default; the debug console can turn it off, for example to
-// save the account's quota. Turned off, playback is read once when the page opens and after each button press instead of
-// every few seconds. Storage can be unavailable: every access tolerates that.
+// Whether the app reads Spotify's queue by itself, on a timer, while another device plays (the kiosk's own player brings
+// the playback, and its queue while it plays). On by default; the debug console can turn it off, for example to save the
+// account's quota. Turned off, the queue is read at each new song, when it is opened and after a button press instead.
+// Storage can be unavailable: every access tolerates that.
 
 const POLL_KEY = 'maxmix.pollSpotify';
 const listeners = new Set<() => void>();

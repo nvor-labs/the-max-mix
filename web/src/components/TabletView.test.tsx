@@ -28,7 +28,6 @@ const player = vi.hoisted(() => {
         | 'setVolume'
         | 'seek'
         | 'refreshPlayback'
-        | 'setSlowPolling'
         | 'describeCurrentTrack'
         | 'transferPlayback'
         | 'retryPlayback'
@@ -189,18 +188,15 @@ function setSonos(overrides: Record<string, unknown> = {}) {
 
 function setPlayer(overrides: Record<string, unknown> = {}) {
   player.current = {
-    isReady: true,
     playbackState: { is_playing: false, item: track, device: { name: 'Kitchen' } },
     isAuthenticated: true,
-    isLoading: false,
     isConnecting: false,
-    playbackMode: 'remote',
-    browserDeviceId: null,
+    // The kiosk's player is ready, and another device (Kitchen) plays.
+    browserDeviceId: 'soloist-1',
     error: null,
     problem: typeof overrides['error'] === 'string' ? { message: overrides['error'], recovery: 'refresh' } : null,
     refreshPlayback: vi.fn().mockResolvedValue(undefined),
     describeCurrentTrack: vi.fn(),
-    setSlowPolling: vi.fn(),
     togglePlay: vi.fn(),
     nextTrack: vi.fn(),
     skipAhead: vi.fn().mockResolvedValue(true),
@@ -515,8 +511,8 @@ describe('TabletView', () => {
     expect(api.getQueue).toHaveBeenCalled();
   });
 
-  it('reads the queue once, after the first playback read', async () => {
-    setPlayer({ isLoading: true, playbackState: null });
+  it('reads no queue until the kiosk player is ready, then reads it once', async () => {
+    setPlayer({ isConnecting: true, browserDeviceId: null, playbackState: null });
     const { rerender } = renderOnSpotifyTab(<TabletView />);
     await flush();
     expect(api.getQueue).not.toHaveBeenCalled();
@@ -556,7 +552,7 @@ describe('TabletView', () => {
   });
 
   it('prompts to sign in and does not poll the queue when unauthenticated', async () => {
-    setPlayer({ isAuthenticated: false, isReady: false, playbackState: null });
+    setPlayer({ isAuthenticated: false, playbackState: null });
     renderOnSpotifyTab(<TabletView />);
     await flush();
     const panel = screen.getByRole('region', { name: 'Now playing' });
@@ -567,7 +563,7 @@ describe('TabletView', () => {
   });
 
   it('changes and remembers the colour picked in the settings', async () => {
-    setPlayer({ isAuthenticated: false, isReady: false, playbackState: null });
+    setPlayer({ isAuthenticated: false, playbackState: null });
     const { container } = renderOnSpotifyTab(<TabletView />);
     await flush();
     const room = defined(container.querySelector('.tablet-container'));
@@ -584,7 +580,7 @@ describe('TabletView', () => {
   });
 
   it('has Dynamic on over the picked colour, and turns it off and on again', async () => {
-    setPlayer({ isAuthenticated: false, isReady: false, playbackState: null });
+    setPlayer({ isAuthenticated: false, playbackState: null });
     const { container } = renderOnSpotifyTab(<TabletView />);
     await flush();
     const room = defined(container.querySelector('.tablet-container'));
@@ -773,7 +769,7 @@ describe('TabletView', () => {
   });
 
   it('offers a speaker chooser without transferring playback when no device is active', async () => {
-    setPlayer({ isReady: false, playbackState: null });
+    setPlayer({ playbackState: null });
     renderOnSpotifyTab(<TabletView />);
     await flush();
     expect(screen.queryByRole('region', { name: 'Track information' })).not.toBeInTheDocument();
@@ -785,7 +781,7 @@ describe('TabletView', () => {
   });
 
   it('keeps explicit Play available for a ready browser device without an active track', async () => {
-    setPlayer({ isReady: false, playbackState: null, browserDeviceId: 'this-browser' });
+    setPlayer({ playbackState: null, browserDeviceId: 'this-browser' });
     renderOnSpotifyTab(<TabletView />);
     await flush();
     expect(screen.getByRole('button', { name: 'Play' })).toBeEnabled();
@@ -818,6 +814,22 @@ describe('TabletView', () => {
     expect(player.current.nextTrack).not.toHaveBeenCalled();
     expect(player.current.togglePlay).not.toHaveBeenCalled();
     expect(player.current.transferPlayback).not.toHaveBeenCalled();
+  });
+
+  it('says what the kiosk player lacks while it is not ready, before a Web API wait, and keeps the controls off', async () => {
+    act(() => recordSpotifyRetryAfter(new SpotifyApiError('Rate limited', 429, 30)));
+    setPlayer({
+      browserDeviceId: null,
+      problem: { message: 'Pick it', recovery: 'pick-on-phone', device: 'The Max Mix 1' },
+      error: 'Pick it'
+    });
+    renderOnSpotifyTab(<TabletView />);
+    await flush();
+    const nowPlaying = screen.getByRole('region', { name: 'Now playing' });
+    expect(within(nowPlaying).getByRole('alert')).toHaveTextContent('Pick The Max Mix 1 in Spotify on your phone');
+    expect(screen.getByRole('button', { name: 'Play' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Next track' })).toBeDisabled();
+    expect(api.getQueue).not.toHaveBeenCalled();
   });
 
   describe("the player's Soloist key needed", () => {
@@ -995,7 +1007,7 @@ describe('TabletView', () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(10_000);
+      await vi.advanceTimersByTimeAsync(30_000);
     });
     expect(screen.getByRole('heading', { name: 'Queued One' })).toBeInTheDocument();
     expect(screen.getByText('Showing the last known queue.')).toBeInTheDocument();
@@ -1085,20 +1097,57 @@ describe('TabletView', () => {
     expect(screen.getByRole('heading', { name: 'Queued One' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'From Soloist' })).not.toBeInTheDocument();
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(10_500);
+      await vi.advanceTimersByTimeAsync(30_500);
     });
     expect(api.getQueue).toHaveBeenCalledTimes(2);
   });
 
-  it('polls the queue every 10 seconds when no player events arrive', async () => {
+  it('reads the queue every 30 seconds while another device plays, and at once when it is opened', async () => {
+    vi.useFakeTimers();
+    setPlayer({ playbackState: playing });
+    renderOnSpotifyTab(<TabletView />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(29_000);
+    });
+    expect(api.getQueue).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    expect(api.getQueue).toHaveBeenCalledTimes(2);
+    // The lyrics are shown; opening the queue reads it at once.
+    fireEvent.click(screen.getByRole('button', { name: 'Lyrics' }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(api.getQueue).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Queue' }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(api.getQueue).toHaveBeenCalledTimes(3);
+  });
+
+  it('reads no queue while the page is hidden, and at once when it shows again', async () => {
     vi.useFakeTimers();
     setPlayer({ playbackState: playing });
     renderOnSpotifyTab(<TabletView />);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
+    const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(10_500);
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+    });
+    expect(api.getQueue).toHaveBeenCalledTimes(1);
+    hidden.mockReturnValue('visible');
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
     });
     expect(api.getQueue).toHaveBeenCalledTimes(2);
   });
@@ -1113,7 +1162,7 @@ describe('TabletView', () => {
     setPlayer({ playbackState: playing });
     rerender(<TabletView />);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(10_500);
+      await vi.advanceTimersByTimeAsync(30_500);
     });
     expect(api.getQueue).toHaveBeenCalledTimes(3);
   });
@@ -1189,7 +1238,6 @@ describe('TabletView', () => {
     // Spotify having no player is not this screen's problem while the Sonos plays.
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(api.getQueue).not.toHaveBeenCalled();
-    expect(player.current.setSlowPolling).toHaveBeenLastCalledWith(true);
     fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
     fireEvent.click(screen.getByRole('button', { name: 'Next track' }));
     fireEvent.click(screen.getByRole('button', { name: 'Previous track' }));
@@ -1302,7 +1350,6 @@ describe('TabletView', () => {
       airplay.watchAudioOutputs.mockReturnValue(vi.fn());
       airplay.getChosenSpeakers.mockReturnValue(['Kitchen']);
       setPlayer({
-        playbackMode: 'browser',
         browserDeviceId: 'web-1',
         playbackState: { is_playing: true, item: track, device: { id: 'dev1', name: 'Soundbar' } }
       });
@@ -1374,7 +1421,7 @@ describe('TabletView', () => {
       const minutes = (count: number) => act(() => vi.advanceTimersByTimeAsync(count * 60_000));
       const tab = (name: string) => screen.getByRole('tab', { name });
       beforeEach(() => {
-        setPlayer({ playbackMode: 'browser', browserDeviceId: 'web-1', playbackState: null });
+        setPlayer({ browserDeviceId: 'web-1', playbackState: null });
       });
 
       describe('with a backlight the Pi can set', () => {
@@ -1489,24 +1536,23 @@ describe('TabletView', () => {
         expect(screen.getByRole('dialog', { name: 'Sleep screen' })).toBeInTheDocument();
       });
 
-      it('in quiet hours sleeps a minute after the last touch, even on another tab, and polls slowly until a tap wakes it', async () => {
+      it('in quiet hours sleeps a minute after the last touch, even on another tab, and polls the Sonos slowly until a tap wakes it', async () => {
         vi.useFakeTimers({ now: new Date('2026-01-01T23:00:00') });
         localStorage.setItem('maxmix.quietHours', JSON.stringify({ on: true, start: 22 * 60, end: 7 * 60 }));
         renderOnSpotifyTab(<TabletView />);
         showSettingsTab();
         await minutes(1);
         expect(screen.getByRole('dialog', { name: 'Sleep screen' })).toBeInTheDocument();
-        expect(player.current.setSlowPolling).toHaveBeenLastCalledWith(true);
+        expect(sonos.current['setSlowPolling']).toHaveBeenLastCalledWith(true);
         fireEvent.click(screen.getByRole('button', { name: 'Wake the screen' }));
         expect(screen.queryByRole('dialog', { name: 'Sleep screen' })).not.toBeInTheDocument();
-        expect(player.current.setSlowPolling).toHaveBeenLastCalledWith(false);
+        expect(sonos.current['setSlowPolling']).toHaveBeenLastCalledWith(false);
       });
 
       it('keeps the screen on and bright while music plays', async () => {
         vi.useFakeTimers({ now: new Date('2026-01-01T23:00:00') });
         localStorage.setItem('maxmix.quietHours', JSON.stringify({ on: true, start: 22 * 60, end: 7 * 60 }));
         setPlayer({
-          playbackMode: 'browser',
           browserDeviceId: 'web-1',
           playbackState: { is_playing: true, item: track, device: { id: 'dev1', name: 'Soundbar' } }
         });
@@ -1537,7 +1583,7 @@ describe('TabletView', () => {
       const sleepInAMinute = (now: string) => {
         vi.useFakeTimers({ now: new Date(now) });
         localStorage.setItem('maxmix.quietHours', JSON.stringify({ on: true, start: 22 * 60, end: 7 * 60 }));
-        setPlayer({ playbackMode: 'browser', browserDeviceId: 'web-1', playbackState: null });
+        setPlayer({ browserDeviceId: 'web-1', playbackState: null });
       };
       beforeEach(() => {
         localStorage.setItem('maxmix.piVersion', 'v1.12.0 5a39e9a');
@@ -1648,7 +1694,7 @@ describe('TabletView', () => {
 
     it('routes ticked outputs by id on Save while this tablet plays, turning a loud one down first', async () => {
       vi.useFakeTimers();
-      setPlayer({ playbackMode: 'browser', browserDeviceId: 'web-1', playbackState: { device: { id: 'web-1' } } });
+      setPlayer({ browserDeviceId: 'web-1', playbackState: { device: { id: 'web-1' } } });
       airplay.listAudioOutputs.mockResolvedValue(outputs(false));
       await openSpeakers();
       expect(screen.getByRole('button', { name: /^Speakers: Playing on This tablet/ })).toBeInTheDocument();
@@ -1673,7 +1719,7 @@ describe('TabletView', () => {
 
     it('hands the sound back to the Pi before moving to a Spotify Connect speaker', async () => {
       vi.useFakeTimers();
-      setPlayer({ playbackMode: 'browser', browserDeviceId: 'web-1', playbackState: { device: { id: 'web-1' } } });
+      setPlayer({ browserDeviceId: 'web-1', playbackState: { device: { id: 'web-1' } } });
       airplay.listAudioOutputs.mockResolvedValue(outputs(true));
       api.getDevices.mockResolvedValue({ devices: [{ id: 'dev2', name: 'Soundbar' }] });
       await openSpeakers();
@@ -1687,7 +1733,7 @@ describe('TabletView', () => {
 
     it('trusts its own last choice on a Pi still on an older service', async () => {
       vi.useFakeTimers();
-      setPlayer({ playbackMode: 'browser', browserDeviceId: 'web-1', playbackState: { device: { id: 'web-1' } } });
+      setPlayer({ browserDeviceId: 'web-1', playbackState: { device: { id: 'web-1' } } });
       airplay.listAudioOutputs.mockResolvedValue({
         outputs: [{ id: 'Kitchen', name: 'Kitchen', kind: null, volume: null, linked: null }],
         legacy: true

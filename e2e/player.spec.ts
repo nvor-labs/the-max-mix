@@ -21,7 +21,7 @@ const nowPlaying = (page: Page) => page.getByRole('region', { name: 'Now playing
 const upcoming = (page: Page) => page.getByRole('region', { name: 'Upcoming tracks' });
 
 test.describe('Player', { tag: '@player' }, () => {
-  test('shows the song and what is queued, and its buttons and volume control it, the volume kept after a reload', async ({
+  test('shows the song and what is queued, its buttons control it, Play moves it to the kiosk, the volume kept after a reload', async ({
     page
   }) => {
     const reads = countPlaybackReads(page);
@@ -47,8 +47,10 @@ test.describe('Player', { tag: '@player' }, () => {
     await expect.poll(() => accountOf(page).commands).toContain('PUT /v1/me/player/pause');
     const sent = reads();
     await expect.poll(reads).toBeGreaterThan(sent);
+    // Play moves the music to the kiosk's own player (Soloist), which takes the commands from then on.
     await nowPlaying(page).getByRole('button', { name: 'Play', exact: true }).click();
     await expect(nowPlaying(page).getByRole('button', { name: 'Pause' })).toBeVisible();
+    await expect.poll(() => accountOf(page).commands).toContain('PUT /v1/me/player');
 
     await nowPlaying(page).getByRole('button', { name: 'Next track' }).click();
     await expect(nowPlaying(page)).toContainText('Starboy');
@@ -61,7 +63,7 @@ test.describe('Player', { tag: '@player' }, () => {
     await expect(volume).toHaveValue('80');
     await volume.fill('35');
     await expect(volume).toHaveValue('35');
-    await expect.poll(() => accountOf(page).commands).toContain('PUT /v1/me/player/volume?volume_percent=35');
+    await expect.poll(() => accountOf(page).commands).toContain('soloist set_volume 35');
     await page.reload();
     await showSpotifyTab(page);
     await expect(nowPlaying(page).getByRole('slider', { name: 'Volume' })).toHaveValue('35');
