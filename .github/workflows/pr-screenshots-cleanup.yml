@@ -2,23 +2,25 @@ name: PR screenshots cleanup
 
 # When a pull request closes, removes the screenshots and Playwright reports of every pull request that is no longer
 # open from the gh-pages branch, which the screenshots job in e2e-publish.yml fills, so a cleanup that failed is caught up by
-# the next one. Like that job, it rebuilds the branch as a single commit.
+# the next one. Like that job, it rebuilds the branch as a single commit. It also deletes the closed pull request's own
+# Actions caches, which nothing else could read, so they do not take room in the repository's 10 GB cache until evicted.
 on:
   pull_request:
     types: [closed]
 
-permissions:
-  contents: write
-  pull-requests: read
-
-concurrency:
-  group: gh-pages
-  cancel-in-progress: false
+# Each job takes only what it needs.
+permissions: {}
 
 jobs:
   cleanup:
     if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    concurrency:
+      group: gh-pages
+      cancel-in-progress: false
     timeout-minutes: 5
     env:
       GH_TOKEN: ${{ github.token }}
@@ -45,3 +47,18 @@ jobs:
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit --quiet -m "Screenshots and reports of the open pull requests"
           git push --quiet --force origin publish:gh-pages
+
+  # A fork pull request's token is read-only, so its caches are left to GitHub's eviction.
+  caches:
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Delete the pull request's caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh cache delete --all --ref "refs/pull/$PR/merge" --succeed-on-no-caches

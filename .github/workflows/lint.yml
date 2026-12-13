@@ -48,14 +48,19 @@ jobs:
         with:
           node-version-file: .nvmrc
       # Unpacking node_modules from the cache is quicker than `npm ci` writing its 800 packages one by one. The key
-      # matches the tests job's in tests.yml, so both share one cache.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # matches the tests job's in tests.yml, so both share one cache, which only main saves (see there).
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: modules
         with:
           path: node_modules
           key: node-modules-${{ runner.os }}-${{ hashFiles('.nvmrc', 'package-lock.json') }}
       - if: steps.modules.outputs.cache-hit != 'true'
         run: npm ci --ignore-scripts --no-audit --no-fund
+      - if: github.ref == 'refs/heads/main' && steps.modules.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules
+          key: ${{ steps.modules.outputs.cache-primary-key }}
       # The system tools, pinned and checked against a SHA-256, onto the PATH for the npm scripts that call them. They are
       # not npm devDependencies: the npm packages for ShellCheck and editorconfig-checker only download these same GitHub
       # releases when first run (unchecked, and on every job), and actionlint's is an unofficial WebAssembly build that
@@ -128,13 +133,18 @@ jobs:
         id: node
         with:
           node-version-file: .nvmrc
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: modules
         with:
           path: node_modules
           key: node-modules-${{ runner.os }}-${{ hashFiles('.nvmrc', 'package-lock.json') }}
       - if: steps.modules.outputs.cache-hit != 'true'
         run: npm ci --ignore-scripts --no-audit --no-fund
+      - if: github.ref == 'refs/heads/main' && steps.modules.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules
+          key: ${{ steps.modules.outputs.cache-primary-key }}
       # ESLint's cache skips files whose content and config have not changed. Its type-aware rules can also depend on
       # other files' types, which the cache does not track, so a push to main lints everything afresh and saves the
       # cache that pull requests then start from. The key's hash covers what changes the rules or the TypeScript setup.

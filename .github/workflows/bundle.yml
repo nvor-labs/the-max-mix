@@ -100,7 +100,10 @@ jobs:
           }
           install || { sudo apt-get update -q && install; }
       # The base layer's inputs: the newest Raspberry Pi OS Lite, the package list and its archives, the build script,
-      # and the week, so that security updates reach the next bundle within seven days.
+      # and the week, so that security updates reach the next bundle within seven days. Every run restores the cache,
+      # but only a run on main saves it: pull requests and release tags read main's copy, and on a miss build the layer
+      # without saving it. Each pull request's or tag's own ~1 GB copy would otherwise fill the repository's 10 GB
+      # Actions cache and push out everything else.
       - name: Find Raspberry Pi OS
         id: upstream
         run: |
@@ -117,7 +120,7 @@ jobs:
       - name: Build the base layer
         if: steps.base.outputs.cache-hit != 'true'
         run: sudo image/build.sh base "$RUNNER_TEMP/upstream.json" "$RUNNER_TEMP/base"
-      - if: steps.base.outputs.cache-hit != 'true'
+      - if: github.ref == 'refs/heads/main' && steps.base.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/base
