@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MusicChoice, PlaybackState, RepeatMode, SpotifyDevice, Track } from '../types';
 import * as spotify from '../spotify/api';
 import { lastSoloistState } from '../countdown/soloist';
@@ -12,6 +12,8 @@ import {
   SpotifyApiError
 } from '../spotify/http';
 import { getPlaybackMode } from '../spotify/settings';
+import { createLatestSender } from '../spotify/latestSender';
+import type { LatestSender } from '../spotify/latestSender';
 import { SoloistPlayer } from '../spotify/soloistPlayer';
 import type { KioskPlaybackState } from '../spotify/soloistPlayer';
 import { errorMessage } from '../utils/errorMessage';
@@ -27,13 +29,32 @@ const EXPECTED_DEVICE_MS = 8000;
 const DEVICE_CHECK_MS = 3000;
 // The same for shuffle and repeat: a tap shows its result at once and keeps it this long against reads that predate it.
 const EXPECTED_SETTING_MS = 5000;
-// Without the kiosk's player (signed out, no Soloist key, an older Pi, remote mode) the state is read this often. While
-// it is signed in, its events carry every change, whichever device plays, and the state is read only to learn which
-// device took over from the kiosk (Soloist does not name it).
-const REMOTE_POLL_MS = 4000;
-// While the kiosk's screen sleeps nobody is watching, so the state is read this seldom: a sleeping tablet that kept
-// polling every 4 s used up Spotify's rate limit for everyone else on the account. Music started elsewhere wakes it late.
-const ASLEEP_POLL_MS = 45_000;
+// Without the kiosk's player (signed out, no Soloist key, an older Pi, remote mode) the state is read on a timer that
+// follows what plays (see nextPollDelay). While it is signed in, its events carry every change, whichever device plays,
+// and the state is read only to learn which device took over from the kiosk (Soloist does not name it).
+// A fixed 4 s read while awake (and 45 s asleep) used up Spotify's quota, shared by every kiosk on one client ID.
+/** While a song plays the next read is due as it ends (a second after, for the next song), but no later than this. */
+const PLAYING_POLL_MAX_MS = 20_000;
+/** Nor sooner than this, so a song about to end is not read again and again. */
+const PLAYING_POLL_MIN_MS = 3000;
+/** Paused, or nothing plays: music started elsewhere shows up within this. */
+const PAUSED_POLL_MS = 30_000;
+/**
+ * Nobody watching (the screen dimmed or asleep, untouched for IDLE_AFTER_MS, a Sonos playing instead), or the kiosk's
+ * player waiting for its key or a pick on the phone: this seldom.
+ */
+const IDLE_POLL_MS = 60_000;
+/** A failed read is tried again after this, doubled for every failure in a row, up to the maximum. */
+const ERROR_RETRY_MS = 4000;
+const MAX_ERROR_RETRY_MS = 60_000;
+/** Untouched this long, the screen counts as unwatched. */
+const IDLE_AFTER_MS = 2 * 60_000;
+/** The page coming back (visible, focused, online, touched after a while) reads at once, but not twice within this. */
+const WAKE_MIN_GAP_MS = 5000;
+/** A slider's commands (seek, volume) are sent at most this often while it is dragged. */
+const DRAG_SEND_MS = 300;
+/** After the last of them, the state is read once, this long after. */
+const DRAG_SETTLE_READ_MS = 1000;
 // Soloist starts with the page (countdown/soloist.ts) and signs in; a player that has not come up by then is reported,
 // and keeps trying.
 const PLAYER_START_MS = 20_000;
@@ -65,6 +86,19 @@ export interface PlaybackProblem {
 const isDeviceUnknown = (error: unknown) => error instanceof SpotifyApiError && error.status === 404;
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+/** How long after `state` was known to read the playback next, by what it said and whether anyone is watching. */
+function nextPollDelay(state: PlaybackOrNull, slow: boolean): number {
+  if (slow) return IDLE_POLL_MS;
+  if (!state?.is_playing) return PAUSED_POLL_MS;
+  const duration = state.item?.duration_ms ?? state.duration;
+  const progress = state.progress_ms ?? state.position;
+  // Without a length, or already at (or past) its end as Spotify reported it, the end is no guide.
+  const left = duration && progress !== undefined ? duration - progress : 0;
+  return left > 0 ? Math.min(PLAYING_POLL_MAX_MS, Math.max(PLAYING_POLL_MIN_MS, left + 1000)) : PLAYING_POLL_MAX_MS;
+}
+
+const isPageHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
 
 function apiProblem(error: unknown): PlaybackProblem {
   let recovery: PlaybackProblem['recovery'] = 'refresh';
@@ -133,7 +167,7 @@ export interface UseSpotifyPlayer {
   /** Starts a playlist, Liked Songs or a track: on the device that is playing, otherwise on the kiosk's player. */
   playMusic: (choice: MusicChoice) => Promise<boolean>;
   refreshPlayback: () => Promise<void>;
-  /** Reads playback seldom (instead of every 4 s), while it is read at all, when nobody is watching the screen. */
+  /** Reads playback seldom, while it is read at all, when nobody is watching the screen (dimmed or asleep). */
   setSlowPolling: (slow: boolean) => void;
   retryPlayback: () => Promise<boolean>;
   reconnectPlayer: () => void;
@@ -222,6 +256,14 @@ export function useSpotifyPlayer(): UseSpotifyPlayer {
   // The kiosk's own player (Spotify Soloist on the Pi), while the page is in browser mode.
   const playerRef = useRef<SoloistPlayer | null>(null);
   const deviceIdRef = useRef<string | null>(null);
+  // When the playback was last asked for (by any read), and when the screen was last touched.
+  const lastReadRef = useRef(0);
+  const [mountedAt] = useState(Date.now);
+  const lastTouchRef = useRef(mountedAt);
+  const lastWakeRef = useRef(0);
+  // Sets the poll's timer again from the latest read, after a read made outside it.
+  const reschedulePollRef = useRef<(() => void) | null>(null);
+  const [pageHidden, setPageHidden] = useState(isPageHidden);
 
   const problemForApi = useCallback((error: unknown) => {
     if (error instanceof SpotifyApiError) recordSpotifyRetryAfter(error);
@@ -306,11 +348,12 @@ export function useSpotifyPlayer(): UseSpotifyPlayer {
     return { ...state, device: held.device };
   }, []);
 
-  const refreshPlayback = useCallback(async () => {
+  const refreshPlayback = useCallback(async (): Promise<PlaybackOrNull | undefined> => {
     const requestId = ++playbackRequestRef.current;
     checkRetryWindow();
+    lastReadRef.current = Date.now();
     const read = await spotify.getPlaybackState();
-    if (requestId !== playbackRequestRef.current) return;
+    if (requestId !== playbackRequestRef.current) return undefined;
     const state = heldDevice(
       read && {
         ...read,
@@ -327,11 +370,13 @@ export function useSpotifyPlayer(): UseSpotifyPlayer {
       // Spotify agreeing, or the window passing, ends the hold; until then a stale read must not flip the button back.
       if (state.is_playing === expected.playing || Date.now() > expected.until) expectedPlayingRef.current = null;
       else {
-        setPlayback(withPlaying(state, expected.playing));
-        return;
+        const held = withPlaying(state, expected.playing);
+        setPlayback(held);
+        return held;
       }
     }
     setPlayback(state);
+    return state;
   }, [setPlayback, checkRetryWindow, heldShuffle, heldRepeat, heldDevice]);
 
   const reportConnectionError = useCallback(
@@ -366,36 +411,84 @@ export function useSpotifyPlayer(): UseSpotifyPlayer {
     playerActive && !remoteSelected && (!readDeviceId || !browserDeviceId || readDeviceId === browserDeviceId);
   // The kiosk's player is signed in and listed: its events carry the playback, whichever device plays.
   const soloistReady = browserDeviceId !== null;
-  // Reads playback from Spotify, at once and then every 4 s, until the kiosk's player is ready; from then on its events
-  // carry every change and nothing is read.
+  // The latest state, for the poll's timer, which must not start over (and read) at every change.
+  const snapshotRef = useRef(snapshot);
+  useLayoutEffect(() => {
+    snapshotRef.current = snapshot;
+  });
+  // The kiosk's player waits for its Soloist key or a pick on the phone: nothing changes here soon.
+  const waitingForKiosk = playerError?.recovery === 'soloist-key' || playerError?.recovery === 'pick-on-phone';
+  // Reads playback from Spotify until the kiosk's player is ready: at once, then on a timer that follows what plays
+  // (nextPollDelay), not at all while the page is hidden. From then on its events carry every change and nothing is read.
   useEffect(() => {
-    // Once Spotify's quota is used up nothing reads it again until the app is restarted.
-    if (!isAuthenticated || quotaExceeded || soloistReady) return;
+    // Once Spotify's quota is used up nothing reads it until its next try (spotify/http.ts).
+    if (!isAuthenticated || quotaExceeded || soloistReady || pageHidden) return;
     let cancelled = false;
     // Read through a function: TypeScript narrows the flag to `false` and cannot see the cleanup flip it mid-await.
     const isCancelled = () => cancelled;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
+    // What this loop's last read said, and when; the state on screen can be newer (an event, a change made here), but
+    // reaches snapshotRef only once React has rendered it.
+    let read: { state: PlaybackOrNull; at: number } = { state: null, at: 0 };
+    // When the next read is due: from the last read, or from the last news of the state (a read, an event, a change
+    // made here) for the end of the song.
+    const dueAt = () => {
+      const time = Date.now();
+      const slow = slowPolling || waitingForKiosk || time - lastTouchRef.current >= IDLE_AFTER_MS;
+      if (failures > 0) {
+        // After a failure: soon, then less and less often, and never before a cooldown Spotify asked for has passed.
+        const backoff = Math.min(MAX_ERROR_RETRY_MS, ERROR_RETRY_MS * 2 ** failures);
+        return Math.max(
+          lastReadRef.current + Math.max(backoff, slow ? IDLE_POLL_MS : 0),
+          time + getSpotifyRetryDelay()
+        );
+      }
+      const { state, at } = snapshotRef.current.at > read.at ? snapshotRef.current : read;
+      return Math.max(lastReadRef.current, at) + nextPollDelay(state, slow);
+    };
+    const schedule = () => {
+      // With polling turned off in the settings the first was the one read; the next comes from a button press or a
+      // return to the page.
+      if (!pollEnabled || isCancelled() || isSpotifyQuotaExceeded()) return;
+      // A read made meanwhile by something else (a button press, a return to the page) counts as this one.
+      timer = setTimeout(
+        () => {
+          if (dueAt() > Date.now() + 250) schedule();
+          else void poll();
+        },
+        Math.max(0, dueAt() - Date.now())
+      );
+    };
     const poll = async () => {
-      const base = slowPolling ? ASLEEP_POLL_MS : REMOTE_POLL_MS;
-      let delay = base;
       try {
-        await refreshPlayback();
+        const state = await refreshPlayback();
         if (isCancelled()) return;
+        if (state !== undefined) read = { state, at: Date.now() };
         setConnectionError(null);
         failures = 0;
       } catch (error) {
         if (isCancelled()) return;
+        lastReadRef.current = Date.now();
         reportConnectionError(error);
-        delay = Math.max(Math.min(60_000, base * 2 ** ++failures), getSpotifyRetryDelay());
+        failures++;
       }
       setLoaded(true);
-      // With polling turned off in the settings this was the one read; the next comes from a button press or a return to the page.
-      if (pollEnabled && !isCancelled() && !isSpotifyQuotaExceeded()) timer = setTimeout(() => void poll(), delay);
+      schedule();
     };
-    void poll();
+    reschedulePollRef.current = () => {
+      clearTimeout(timer);
+      schedule();
+    };
+    // Starting over (the screen woke, the page came back, a setting changed) reads at once only when a read is due.
+    if (lastReadRef.current === 0 || dueAt() <= Date.now()) void poll();
+    else {
+      setLoaded(true);
+      schedule();
+    }
     return () => {
       cancelled = true;
+      reschedulePollRef.current = null;
       // Reading stops because the kiosk's player is ready: a read still on its way is the last word from Spotify, and
       // is kept.
       if (!deviceIdRef.current) invalidatePlayback();
@@ -406,32 +499,56 @@ export function useSpotifyPlayer(): UseSpotifyPlayer {
     quotaExceeded,
     pollEnabled,
     soloistReady,
+    pageHidden,
     slowPolling,
+    waitingForKiosk,
     refreshPlayback,
     invalidatePlayback,
     reportConnectionError
   ]);
 
   // A background tab's timers are throttled to about one a minute and its connections can drop, so when the page comes
-  // back to the front it reads everything again at once instead of waiting for the next (late) timer.
+  // back to the front (or online, or is touched after a while untouched) it reads everything again at once instead of
+  // waiting for the next timer. The events come in bunches (visible and focus together), so they make one read.
   useEffect(() => {
     if (!isAuthenticated || quotaExceeded) return;
     const wake = () => {
-      if (document.visibilityState === 'hidden') return;
+      if (isPageHidden()) return;
+      const at = Date.now();
+      if (at - lastWakeRef.current < WAKE_MIN_GAP_MS) return;
+      lastWakeRef.current = at;
       // The kiosk's player, once ready, brings the playback with its state; Spotify is read only without it.
-      if (!deviceIdRef.current) refreshPlayback().catch(() => {});
+      if (!deviceIdRef.current && at - lastReadRef.current >= WAKE_MIN_GAP_MS) {
+        refreshPlayback().catch(() => {});
+        reschedulePollRef.current?.();
+      }
       bumpQueue();
       playerRef.current?.refresh();
+    };
+    const touched = () => {
+      const wasIdle = Date.now() - lastTouchRef.current >= IDLE_AFTER_MS;
+      lastTouchRef.current = Date.now();
+      if (wasIdle) wake();
     };
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('focus', wake);
     window.addEventListener('online', wake);
+    window.addEventListener('pointerdown', touched, { capture: true, passive: true });
+    window.addEventListener('keydown', touched, { capture: true, passive: true });
     return () => {
       document.removeEventListener('visibilitychange', wake);
       window.removeEventListener('focus', wake);
       window.removeEventListener('online', wake);
+      window.removeEventListener('pointerdown', touched, { capture: true });
+      window.removeEventListener('keydown', touched, { capture: true });
     };
   }, [isAuthenticated, quotaExceeded, refreshPlayback, bumpQueue]);
+  // While the quota is used up the listeners above are off; the page's visibility is still followed.
+  useEffect(() => {
+    const follow = () => setPageHidden(isPageHidden());
+    document.addEventListener('visibilitychange', follow);
+    return () => document.removeEventListener('visibilitychange', follow);
+  }, []);
 
   // The kiosk's own player: Spotify Soloist, which the Pi's service runs for the active person. While it is signed in it
   // reports the account's playback, whichever device plays, the moment it changes.
@@ -575,6 +692,58 @@ export function useSpotifyPlayer(): UseSpotifyPlayer {
     },
     [refreshPlayback, checkRetryWindow, problemForApi]
   );
+
+  // Seek and volume come from sliders, which give a value for every step of a drag. Through the Web API each is sent at
+  // most every DRAG_SEND_MS, one at a time and always the last, and the state is read once after the drag, not after
+  // every step (that was well over 100 requests a second while dragging).
+  const refreshRef = useRef(refreshPlayback);
+  useLayoutEffect(() => {
+    refreshRef.current = refreshPlayback;
+  });
+  const settleTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const dragSendersRef = useRef<{ seek: LatestSender<number>; volume: LatestSender<number> } | null>(null);
+  if (!dragSendersRef.current) {
+    const sendDrag = (command: () => Promise<unknown>) => async () => {
+      try {
+        checkSpotifyRetryWindow();
+        await command();
+        setActionError(null);
+        return true;
+      } catch (error) {
+        if (error instanceof SpotifyApiError) recordSpotifyRetryAfter(error);
+        setActionError(apiProblem(error));
+        return false;
+      }
+    };
+    const settle = () => {
+      clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = setTimeout(() => {
+        refreshRef.current().catch(() => {});
+      }, DRAG_SETTLE_READ_MS);
+    };
+    dragSendersRef.current = {
+      seek: createLatestSender((position: number) => sendDrag(() => spotify.seek(position))(), DRAG_SEND_MS, settle),
+      volume: createLatestSender(
+        (percent: number) => sendDrag(() => spotify.setVolume(percent))(),
+        DRAG_SEND_MS,
+        settle
+      )
+    };
+  }
+  useEffect(
+    () => () => {
+      clearTimeout(settleTimerRef.current);
+      dragSendersRef.current?.seek.cancel();
+      dragSendersRef.current?.volume.cancel();
+    },
+    []
+  );
+  const dragSenders = dragSendersRef.current;
+  const sendDragged = (sender: LatestSender<number>, value: number) => {
+    // A newer step is on its way: the read after the drag waits for it.
+    clearTimeout(settleTimerRef.current);
+    return sender.push(value);
+  };
 
   // The kiosk's player is the one to drive unless another device was picked under Speakers. Soloist's commands act on
   // whichever device is active, so they only go to it while it reports itself active; otherwise commands go to the
@@ -855,16 +1024,23 @@ export function useSpotifyPlayer(): UseSpotifyPlayer {
         player => player.previousTrack(),
         () => spotify.previous()
       ),
-    seek: (position: number) =>
-      transport(
-        player => player.seek(Math.round(position)),
-        () => spotify.seek(Math.round(position))
-      ),
-    setVolume: (volume: number) =>
-      transport(
-        player => player.setVolume(volume * 100),
-        () => spotify.setVolume(Math.round(volume * 100))
-      ),
+    seek: async (position: number) => {
+      const ms = Math.round(position);
+      const sent = await runPlayerCommand(player => player.seek(ms));
+      if (sent !== null) return sent;
+      // Shown at once; Spotify's state lags the seek.
+      setPlayback(current => current && { ...current, progress_ms: ms });
+      return sendDragged(dragSenders.seek, ms);
+    },
+    setVolume: async (volume: number) => {
+      const sent = await runPlayerCommand(player => player.setVolume(volume * 100));
+      if (sent !== null) return sent;
+      const percent = Math.round(volume * 100);
+      setPlayback(current =>
+        current?.device ? { ...current, device: { ...current.device, volume_percent: percent } } : current
+      );
+      return sendDragged(dragSenders.volume, percent);
+    },
     toggleShuffle: () => {
       const on = !playbackState?.shuffle_state;
       return runSetting(() => spotify.setShuffle(on), { shuffle: on });
@@ -876,7 +1052,9 @@ export function useSpotifyPlayer(): UseSpotifyPlayer {
     transferPlayback,
     handOff,
     playMusic,
-    refreshPlayback,
+    refreshPlayback: async () => {
+      await refreshPlayback();
+    },
     setSlowPolling,
     retryPlayback,
     reconnectPlayer: () => {

@@ -69,7 +69,10 @@ export default function AlbumArtPlayer({
   const title = item.name || item.title || t('player.nothing_playing');
   const artist = item.artists ? item.artists.map(a => a.name).join(', ') : item.artist || '';
   const albumArt = item.album?.images?.[0]?.url || item.albumArt;
-  const progressMs = hasTrack ? (playback?.progress_ms ?? playback?.position ?? 0) : 0;
+  // While the seek slider is held, it shows where it is dragged, whatever the playback says meanwhile.
+  const [draggedMs, setDraggedMs] = useState<number | null>(null);
+  const reportedMs = hasTrack ? (playback?.progress_ms ?? playback?.position ?? 0) : 0;
+  const progressMs = draggedMs ?? reportedMs;
   const durationMs = hasTrack ? item.duration_ms || playback?.duration || 0 : 0;
   const progressPercent = durationMs > 0 ? Math.min(100, Math.max(0, (progressMs / durationMs) * 100)) : 0;
 
@@ -137,7 +140,16 @@ export default function AlbumArtPlayer({
             min="0"
             max={durationMs || 1}
             value={Math.min(progressMs, durationMs)}
-            onChange={e => onSeek(Number(e.target.value))}
+            onChange={e => {
+              const value = Number(e.target.value);
+              setDraggedMs(value);
+              // The player sends these at most every few hundred ms through the Web API (useSpotifyPlayer).
+              onSeek(value);
+            }}
+            onPointerUp={() => setDraggedMs(null)}
+            onPointerCancel={() => setDraggedMs(null)}
+            onKeyUp={() => setDraggedMs(null)}
+            onBlur={() => setDraggedMs(null)}
             aria-label={t('player.position')}
             aria-valuetext={
               durationMs > 0

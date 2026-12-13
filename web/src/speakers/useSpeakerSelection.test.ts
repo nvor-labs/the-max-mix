@@ -6,7 +6,7 @@ import { deferred } from '../test/deferred';
 import type { SpotifyDevice } from '../types';
 import { recordSpotifyRetryAfter, resetSpotifyRateLimit, SpotifyApiError } from '../spotify/http';
 import type { PiSonosGroup } from '../sonos/kiosk';
-import { DEVICES_POLL_MS, useSpeakerSelection } from './useSpeakerSelection';
+import { DEVICES_POLL_FOR_MS, DEVICES_POLL_MS, useSpeakerSelection } from './useSpeakerSelection';
 import type { SpeakerSelectionOptions } from './useSpeakerSelection';
 
 const pi = vi.hoisted(() => ({
@@ -268,6 +268,25 @@ describe('useSpeakerSelection keeping the lists fresh', () => {
     rerender(options({ open: false }));
     await act(() => vi.advanceTimersByTimeAsync(DEVICES_POLL_MS * 3));
     expect(devicesRead()).toBe(2);
+  });
+
+  it('polls only while someone can see the view, and for a minute at a time', async () => {
+    const { rerender } = renderHook((props: Partial<SpeakerSelectionOptions>) => useSpeakerSelection(options(props)), {
+      initialProps: { visible: false }
+    });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    // Opened, it reads once; on a sleeping screen or another tab, no more.
+    expect(devicesRead()).toBe(1);
+    await act(() => vi.advanceTimersByTimeAsync(DEVICES_POLL_MS * 3));
+    expect(devicesRead()).toBe(1);
+    rerender({ visible: true });
+    await act(() => vi.advanceTimersByTimeAsync(DEVICES_POLL_FOR_MS + DEVICES_POLL_MS * 3));
+    expect(devicesRead()).toBe(1 + DEVICES_POLL_FOR_MS / DEVICES_POLL_MS);
+    // Seen again (the screen woke), it polls for another minute.
+    rerender({ visible: false });
+    rerender({ visible: true });
+    await act(() => vi.advanceTimersByTimeAsync(DEVICES_POLL_MS));
+    expect(devicesRead()).toBe(2 + DEVICES_POLL_FOR_MS / DEVICES_POLL_MS);
   });
 
   it('does not poll while Spotify has asked the app to wait', async () => {

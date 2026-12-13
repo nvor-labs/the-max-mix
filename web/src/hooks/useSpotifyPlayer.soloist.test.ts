@@ -317,7 +317,7 @@ describe('useSpotifyPlayer is driven by the kiosk player', () => {
     expect(result.current.queueVersion).toBe(first + 2);
   });
 
-  it('reads playback from Spotify every 4 seconds until Soloist is signed in, then not at all', async () => {
+  it('reads playback from Spotify once a minute while Soloist waits to be picked on a phone, then not at all', async () => {
     vi.useFakeTimers();
     const { result } = renderHook(() => useSpotifyPlayer());
     await advance(0);
@@ -328,8 +328,11 @@ describe('useSpotifyPlayer is driven by the kiosk player', () => {
       socket.receive({ type: 'bridge', connected: true });
       socket.receive({ ...authState(true), logged_in: false });
     });
-    await advance(8000);
-    expect(playbackCalls()).toBe(3);
+    await advance(60_000);
+    expect(result.current.problem?.recovery).toBe('pick-on-phone');
+    const waiting = playbackCalls();
+    await advance(120_000);
+    expect(playbackCalls()).toBe(waiting + 2);
     act(() => socket.receive(authState(true)));
     await advance(0);
     expect(result.current.browserDeviceId).toBe('soloist-1');
@@ -795,18 +798,80 @@ describe('useSpotifyPlayer polling in remote mode', () => {
     mocks.settings.getPlaybackMode.mockReturnValue('remote');
   });
 
-  it('reads playback every 4 seconds and never connects to Soloist', async () => {
+  it('reads playback as the song ends, at most every 20 s while it plays, and never connects to Soloist', async () => {
     vi.useFakeTimers();
+    // 11 s left of the song: the next read is a second after it ends.
+    mocks.api.getPlaybackState.mockResolvedValue({ ...webState('d'), progress_ms: 189_000 });
     renderHook(() => useSpotifyPlayer());
     await advance(0);
     expect(playbackCalls()).toBe(1);
-    await advance(3999);
+    await advance(11_999);
     expect(playbackCalls()).toBe(1);
     await advance(1);
     expect(playbackCalls()).toBe(2);
-    await advance(8000);
+    // The next song has long to go: 20 s.
+    mocks.api.getPlaybackState.mockResolvedValue(webState('d'));
+    await advance(11_999);
+    expect(playbackCalls()).toBe(2);
+    await advance(1);
+    expect(playbackCalls()).toBe(3);
+    await advance(19_999);
+    expect(playbackCalls()).toBe(3);
+    await advance(1);
     expect(playbackCalls()).toBe(4);
     expect(fakeSocketCount()).toBe(0);
+  });
+
+  it('reads every 30 s while paused, and once a minute after two minutes untouched until the screen is touched', async () => {
+    vi.useFakeTimers();
+    mocks.api.getPlaybackState.mockResolvedValue(webState('d', false));
+    renderHook(() => useSpotifyPlayer());
+    await advance(0);
+    await advance(29_999);
+    expect(playbackCalls()).toBe(1);
+    await advance(1);
+    expect(playbackCalls()).toBe(2);
+    // Read at 0, 30, 60 and 90 s; untouched for two minutes from 120 s, the next is a minute after the last.
+    await advance(90_000);
+    expect(playbackCalls()).toBe(4);
+    await advance(29_999);
+    expect(playbackCalls()).toBe(4);
+    await advance(1);
+    expect(playbackCalls()).toBe(5);
+    // A touch after a while untouched reads at once, and the reads are 30 s apart again.
+    await advance(10_000);
+    act(() => {
+      window.dispatchEvent(new Event('pointerdown'));
+    });
+    await advance(0);
+    expect(playbackCalls()).toBe(6);
+    await advance(30_000);
+    expect(playbackCalls()).toBe(7);
+  });
+
+  it('reads nothing while the page is hidden, and once when it comes back, however many wake events come', async () => {
+    vi.useFakeTimers();
+    renderHook(() => useSpotifyPlayer());
+    await advance(0);
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await advance(10 * 60_000);
+    expect(playbackCalls()).toBe(1);
+    visibility.mockRestore();
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(new Event('online'));
+    });
+    await advance(0);
+    expect(playbackCalls()).toBe(2);
+    // Ten minutes untouched: the next a minute later.
+    await advance(59_999);
+    expect(playbackCalls()).toBe(2);
+    await advance(1);
+    expect(playbackCalls()).toBe(3);
   });
 
   it('backs off exponentially after failures and honours Retry-After', async () => {

@@ -49,7 +49,7 @@ describe('useSpotifyPlayer', () => {
     expect(result.current.playbackMode).toBe('remote');
   });
 
-  it('reads playback every 4 s, and only every 45 s while slow polling is on', async () => {
+  it('reads playback every 20 s while a song of unknown length plays, and once a minute while slow polling is on', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     try {
       mocks.api.getPlaybackState.mockResolvedValue(playing);
@@ -58,32 +58,34 @@ describe('useSpotifyPlayer', () => {
       const reads = () => mocks.api.getPlaybackState.mock.calls.length;
       const first = reads();
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(4000);
+        await vi.advanceTimersByTimeAsync(20_000);
       });
       expect(reads()).toBe(first + 1);
 
-      // Turning it on reads once at once, then waits.
+      // Turning it on does not read at once: the next read is a minute after the last.
       act(() => {
         result.current.setSlowPolling(true);
       });
       await act(async () => {});
       const slow = reads();
+      expect(slow).toBe(first + 1);
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(44_000);
+        await vi.advanceTimersByTimeAsync(59_999);
       });
       expect(reads()).toBe(slow);
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(1000);
+        await vi.advanceTimersByTimeAsync(1);
       });
       expect(reads()).toBe(slow + 1);
 
+      // Turning it off again reads once the 20 s are due.
       act(() => {
         result.current.setSlowPolling(false);
       });
       await act(async () => {});
       const quick = reads();
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(4000);
+        await vi.advanceTimersByTimeAsync(20_000);
       });
       expect(reads()).toBe(quick + 1);
     } finally {
@@ -105,10 +107,10 @@ describe('useSpotifyPlayer', () => {
       vi.unstubAllGlobals();
     });
 
-    it('stops at once when Spotify says the quota is exceeded, and does not start again', async () => {
+    it('stops at once when Spotify says the quota is exceeded, and tries once more after 15 minutes', async () => {
       renderHook(() => useSpotifyPlayer());
       await advance(0);
-      await advance(4000);
+      await advance(20_000);
       const before = reads();
       expect(before).toBeGreaterThan(1);
 
@@ -127,6 +129,10 @@ describe('useSpotifyPlayer', () => {
       });
       await advance(0);
       expect(reads()).toBe(stopped);
+
+      // Fifteen minutes after the quota was found used up, Spotify is asked once more.
+      await advance(5 * 60_000);
+      expect(reads()).toBe(stopped + 1);
     });
 
     it('reads once, not every few seconds, while polling is turned off, and resumes when it is turned on', async () => {
@@ -139,7 +145,7 @@ describe('useSpotifyPlayer', () => {
       act(() => setPollSpotify(true));
       await advance(0);
       const resumed = reads();
-      await advance(4000);
+      await advance(20_000);
       expect(reads()).toBe(resumed + 1);
     });
   });
@@ -421,6 +427,50 @@ describe('useSpotifyPlayer', () => {
     expect(mocks.api.previous).toHaveBeenCalledTimes(1);
     expect(mocks.api.seek).toHaveBeenCalledWith(1235);
     expect(mocks.api.setVolume).toHaveBeenCalledWith(46);
+  });
+
+  it('sends a dragged seek or volume at most every 300 ms, one at a time, and reads the state once after', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      mocks.api.getPlaybackState.mockResolvedValue({ device: { id: 'd', volume_percent: 50 } });
+      const { result } = renderHook(() => useSpotifyPlayer());
+      await act(async () => {});
+      const reads = mocks.api.getPlaybackState.mock.calls.length;
+      // A seek that takes 500 ms to answer: nothing else is sent meanwhile.
+      mocks.api.seek.mockImplementation(() => new Promise(resolve => setTimeout(resolve, 500)));
+      const done: Promise<boolean>[] = [];
+      // 50 steps of a drag, 10 ms apart.
+      for (let step = 0; step < 50; step++) {
+        act(() => {
+          done.push(result.current.seek(step * 1000));
+        });
+        // eslint-disable-next-line no-await-in-loop -- each step comes after the one before
+        await act(() => vi.advanceTimersByTimeAsync(10));
+      }
+      // The progress shows the last step at once.
+      expect(result.current.playbackState?.progress_ms).toBe(49_000);
+      await act(() => vi.advanceTimersByTimeAsync(2000));
+      expect(await Promise.all(done)).toEqual(Array.from({ length: 50 }, () => true));
+      // The first at once, the next when it has been answered; the last step is always sent.
+      expect(mocks.api.seek.mock.calls).toEqual([[0], [49_000]]);
+      expect(mocks.api.getPlaybackState.mock.calls).toHaveLength(reads + 1);
+
+      for (const volume of [0.1, 0.2, 0.3]) {
+        act(() => {
+          void result.current.setVolume(volume);
+        });
+      }
+      await act(async () => {});
+      expect(result.current.playbackState?.device?.volume_percent).toBe(30);
+      await act(() => vi.advanceTimersByTimeAsync(299));
+      expect(mocks.api.setVolume.mock.calls).toEqual([[10]]);
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(mocks.api.setVolume.mock.calls).toEqual([[10], [30]]);
+      await act(() => vi.advanceTimersByTimeAsync(2000));
+      expect(mocks.api.getPlaybackState.mock.calls).toHaveLength(reads + 2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   describe('shuffle and repeat', () => {
