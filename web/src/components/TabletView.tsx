@@ -3,6 +3,7 @@ import type { CSSProperties } from 'react';
 import type { StoredBikes } from 'countdown-api';
 import { crossfade } from '../utils/crossfade';
 import { useSpotifyPlayer } from '../hooks/useSpotifyPlayer';
+import type { PlaybackProblem } from '../hooks/useSpotifyPlayer';
 import { useAlongVolume } from '../hooks/useAlongVolume';
 import { useSonosPlayer } from '../hooks/useSonosPlayer';
 import { useTimezone } from '../hooks/useTimezone';
@@ -104,10 +105,17 @@ const currentMinute = () => Math.floor(Date.now() / 60_000);
 
 // While the kiosk's player is active and lists its queue itself the Web API is not asked at all; while it is active
 // without a list, the queue is re-read when it says the queue changed, and this is only a safety net.
-const QUEUE_POLL_MS = 10_000;
+const PLAYER_QUEUE_POLL_MS = 20_000;
+// While another device plays, Soloist passes on its song changes but not its queue, so the Web API's is read at each new
+// song, when the queue is opened, and otherwise this seldom: a change made in the middle of a song on that device shows
+// within this.
+const QUEUE_POLL_MS = 30_000;
 /** How long the Speakers view stays after a choice is saved, before the panel goes back to the lyrics or queue. */
 const SPEAKERS_SAVED_SHOWN_MS = 5000;
-const PLAYER_QUEUE_POLL_MS = 20_000;
+/** The problems of the kiosk's player itself: until it is ready, they are what the player says. */
+const SOLOIST_RECOVERIES = new Set<PlaybackProblem['recovery']>(['soloist-key', 'pick-on-phone', 'reconnect']);
+
+const isPageHidden = () => document.visibilityState === 'hidden';
 
 /** Writes `message` to the debug log each time it changes to a new, non-empty value. */
 function useLogChanges(message: string | null | undefined, source: string) {
@@ -137,12 +145,9 @@ function lyricsAvailability({ status, lyrics }: LyricsLookup): LyricsAvailabilit
 
 export default function TabletView() {
   const {
-    isReady,
     playbackState,
     isAuthenticated,
-    isLoading,
     isConnecting,
-    playbackMode,
     browserDeviceId,
     isPlayerActive,
     queueVersion,
@@ -162,8 +167,7 @@ export default function TabletView() {
     cycleRepeat,
     transferPlayback,
     handOff,
-    playMusic: playMusicOnSpotify,
-    setSlowPolling
+    playMusic: playMusicOnSpotify
   } = useSpotifyPlayer();
   const sonos = useSonosPlayer();
   const followingSonos = sonos.active;
@@ -171,8 +175,10 @@ export default function TabletView() {
   const shownPlayback = followingSonos ? sonos.playback : playbackState;
   const error = playerError;
   const isOffline = useIsOffline(playerError);
-  // While a Sonos plays, Spotify's queue is not what plays next; the Sonos says its next song itself.
-  const canPollQueue = isAuthenticated && !followingSonos;
+  // While a Sonos plays, Spotify's queue is not what plays next; the Sonos says its next song itself. Without the kiosk's
+  // player nothing plays here, and nothing is read.
+  const soloistReady = browserDeviceId !== null;
+  const canPollQueue = isAuthenticated && soloistReady && !followingSonos;
   // While the kiosk's player (Soloist) is signed in and the active device, it lists the whole queue itself, at every
   // change; the Web API is only polled without that list. Soloist's queue is its own, not the playing device's, so while
   // another device plays the Web API's is used.
@@ -185,6 +191,13 @@ export default function TabletView() {
   const [queue, setQueue] = useState<Track[]>([]);
   const [queueStatus, setQueueStatus] = useState<QueueStatus>(canPollQueue ? 'loading' : 'idle');
   const [queueRequestVersion, setQueueRequestVersion] = useState(0);
+  // A hidden page shows no queue, so it is not read meanwhile.
+  const [pageHidden, setPageHidden] = useState(isPageHidden);
+  useEffect(() => {
+    const follow = () => setPageHidden(isPageHidden());
+    document.addEventListener('visibilitychange', follow);
+    return () => document.removeEventListener('visibilitychange', follow);
+  }, []);
   const [isRefreshingPlayback, setIsRefreshingPlayback] = useState(false);
   // True while a tapped queue song is being skipped to, so a second tap cannot start another jump.
   const [isJumping, setIsJumping] = useState(false);
@@ -425,13 +438,11 @@ export default function TabletView() {
     backlit: hasBacklight,
     dimTapThrough
   });
-  // A dimmed or sleeping screen has no one watching it, so Spotify is asked about it less often (see IDLE_POLL_MS).
-  // While a Sonos plays, Spotify is only watched in case it starts playing somewhere else, so it is asked less often too.
+  // A sleeping screen has no one watching it, so the Sonos is asked about less often.
   const setSonosSlowPolling = sonos.setSlowPolling;
   useEffect(() => {
-    setSlowPolling(sleep.asleep || sleep.dimmed || followingSonos);
     setSonosSlowPolling(sleep.asleep);
-  }, [sleep.asleep, sleep.dimmed, followingSonos, setSlowPolling, setSonosSlowPolling]);
+  }, [sleep.asleep, setSonosSlowPolling]);
   // The backlight follows the setting, faded down while the screen is dimmed (further in quiet hours). Asleep,
   // the Pi turns the output off, and waking sets the backlight again, at once.
   let backlight = brightness;
@@ -498,9 +509,8 @@ export default function TabletView() {
   }
 
   useEffect(() => {
-    // The queue is not shown while the screen sleeps; waking it reads the queue again at once.
-    // Wait for the first playback read so its track and playing state do not immediately restart queue polling.
-    if (quotaExceeded || !canPollQueue || hasKioskQueue || isLoading || sleep.asleep) return;
+    // The queue is not shown while the screen sleeps or the page is hidden; waking it reads the queue again at once.
+    if (quotaExceeded || pageHidden || hasKioskQueue || !canPollQueue || sleep.asleep) return;
     let cancelled = false;
     // Read through a function: TypeScript narrows the flag to `false` and cannot see the cleanup flip it mid-await.
     const isCancelled = () => cancelled;
@@ -543,8 +553,8 @@ export default function TabletView() {
     currentTrack?.id,
     canPollQueue,
     hasKioskQueue,
-    isLoading,
     sleep.asleep,
+    pageHidden,
     quotaExceeded,
     pollEnabled,
     isPlayerActive,
@@ -624,7 +634,7 @@ export default function TabletView() {
     }
   };
   const problem = playerProblem;
-  const needsConnection = !isLoading && (!isAuthenticated || problem?.recovery === 'sign-in');
+  const needsConnection = !isAuthenticated || problem?.recovery === 'sign-in';
   const restricted = Boolean(playbackState?.device?.is_restricted);
   let notice: PlaybackNoticeState | null = null;
   if (isOffline) notice = { kind: 'offline' };
@@ -633,8 +643,11 @@ export default function TabletView() {
     // Spotify has let go of the music, so its own problems (no player, a restricted device) are not this screen's.
     if (sonos.error) notice = { kind: 'problem', problem: { message: sonos.error, recovery: 'refresh' } };
   } else if (restricted) notice = { kind: 'restricted' };
-  else if (problem?.recovery === 'sign-in') notice = { kind: 'problem', problem };
-  else if (quotaExceeded) {
+  // Without the kiosk's player nothing plays here, so what it lacks (its key, a pick on the phone, a start) comes before
+  // anything the Web API says.
+  else if (problem?.recovery === 'sign-in' || (!soloistReady && problem && SOLOIST_RECOVERIES.has(problem.recovery))) {
+    notice = { kind: 'problem', problem };
+  } else if (quotaExceeded) {
     notice = { kind: 'problem', problem: { message: translate('spotify_tab.quota', language), recovery: 'quota' } };
   } else if (waitingForSpotify) {
     notice = {
@@ -644,21 +657,16 @@ export default function TabletView() {
   } else if (problem) {
     const recovery = problem.recovery === 'wait' ? 'refresh' : problem.recovery;
     notice = { kind: 'problem', problem: { ...problem, recovery } };
-  } else if (isLoading || (!isReady && isConnecting)) notice = { kind: 'connecting' };
-  else if (!isReady && !browserDeviceId) notice = { kind: 'no-device' };
+  } else if (isConnecting) notice = { kind: 'connecting' };
   else if (!currentTrack) notice = { kind: 'idle' };
   // Only trouble needing the user's attention is said, in the player and in the warning list; idle and connecting states
   // are the player's own.
   let playerNotice: PlayerNotice | null = null;
   if (!needsConnection && notice?.kind === 'problem') playerNotice = notice;
   else if (!needsConnection && notice?.kind === 'restricted') playerNotice = { kind: 'restricted' };
+  // The controls need the kiosk's player: without it the page follows nothing, and nothing could play here.
   const spotifyControlsEnabled =
-    isAuthenticated &&
-    !isOffline &&
-    (isReady || Boolean(browserDeviceId)) &&
-    !restricted &&
-    (!waitingForSpotify || isPlayerActive) &&
-    !isLoading;
+    isAuthenticated && !isOffline && soloistReady && !restricted && (!waitingForSpotify || isPlayerActive);
   const controlsEnabled = followingSonos
     ? isAuthenticated && !isOffline && Boolean(sonos.playback)
     : spotifyControlsEnabled;
@@ -672,6 +680,14 @@ export default function TabletView() {
   const lyrics = useLyrics(currentTrack, !needsConnection);
   const panel = usePanelView(lyricsAvailability(lyrics), shownPlayback?.is_playing === true, trackKey);
   const lyricsShown = panel.view === 'lyrics';
+  // Opening the queue reads it at once, as the timer behind it is slow while another device plays (adjusted during
+  // render, not in an effect).
+  const queueShown = panel.view === 'queue';
+  const [wasQueueShown, setWasQueueShown] = useState(queueShown);
+  if (wasQueueShown !== queueShown) {
+    setWasQueueShown(queueShown);
+    if (queueShown) setQueueRequestVersion(version => version + 1);
+  }
   // Tapping Lyrics while the lyrics show starts sync mode for the song playing; it ends with a tap on a line, another tap
   // on Lyrics, another view or another song.
   const [syncingTrack, setSyncingTrack] = useState<string | null>(null);
@@ -780,7 +796,8 @@ export default function TabletView() {
   };
 
   // A playback problem is listed under the tab bar's warning, and one with a fix is said in the player too, in the
-  // speaker's place. Waiting or a used-up quota has nothing to tap, so the speaker stays.
+  // speaker's place, as is anything the kiosk's player lacks (a pick on the phone has nothing to tap here, but nothing
+  // plays until it is done). Waiting or a used-up quota has nothing to tap, so the speaker stays.
   const playbackProblem =
     playerNotice &&
     describePlayback(playerNotice, (id, args) => translate(id, language, args), {
@@ -791,6 +808,11 @@ export default function TabletView() {
       onSoloistKey: addSoloistKey
     });
   useReportProblem('playback', playbackProblem && { ...playbackProblem, busy: isRefreshingPlayback });
+  const problemInPlayer =
+    playbackProblem &&
+    (playbackProblem.action !== undefined ||
+      (!soloistReady && playerNotice?.kind === 'problem' && SOLOIST_RECOVERIES.has(playerNotice.problem.recovery))) &&
+    playbackProblem;
   // No internet goes under the warning with the rest; only the kiosk has Wi-Fi settings.
   useReportProblem(
     'offline',
@@ -851,9 +873,7 @@ export default function TabletView() {
                     speakerLabel={playingOnLabel(speakers.playingOn, language)}
                     speakersOpen={speakersShown}
                     onOpenSpeakers={chooseSpeaker}
-                    problem={
-                      playbackProblem?.action && <PlayerProblem problem={playbackProblem} busy={isRefreshingPlayback} />
-                    }
+                    problem={problemInPlayer && <PlayerProblem problem={problemInPlayer} busy={isRefreshingPlayback} />}
                   />
                 )}
               </section>
@@ -1062,7 +1082,6 @@ export default function TabletView() {
             ['Connection', isOffline ? 'Offline' : 'Online'],
             ['Kiosk', onKiosk ? 'Yes' : 'No'],
             ['Signed in', isAuthenticated ? 'Yes' : 'No'],
-            ['Playback mode', playbackMode],
             ['Playing on', speakers.playingLabel ?? playbackState?.device?.name ?? 'Nothing'],
             ['Kiosk player', browserDeviceId ? `Ready (${browserDeviceId})` : 'Not connected'],
             ['Kiosk player active', isPlayerActive ? 'Yes' : 'No'],

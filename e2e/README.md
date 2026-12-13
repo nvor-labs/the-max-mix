@@ -42,8 +42,9 @@ file or a unit test named here does not exist, or a spec file is missing. Unit t
 | Layout (`@layout`)                       |                        | `components/PanelNav.test.tsx`, `hooks/usePanelView.test.ts`                                                                                                                                                                                                                                                                                                                                                                          | `components/AlbumArtPlayer.visual.test.tsx`, `components/SettingsPanel.visual.test.tsx`, `components/SpeakersView.visual.test.tsx`, `components/dashboard/TabBar.visual.test.tsx` |
 
 Each spec file is one `test.describe('<Feature>', { tag: '@feature' }, …)`, so the report reads _Feature › what it
-checks_. `fake-spotify.ts` is the shared fake account (and counts its playback reads); `fake-soloist.ts` fakes the
-kiosk's own player, Spotify Soloist, behind the Pi service's `/soloist` WebSocket (tests make it drop); `settings.ts`
+checks_. `fake-spotify.ts` is the shared fake account (and counts its playback reads), with the kiosk's own player,
+Spotify Soloist, set up and passing the account's playback on behind the Pi service's `/soloist` WebSocket
+(`fake-soloist.ts`), as the app plays nothing without it; Soloist is the active device once the account plays on it; `settings.ts`
 opens Settings on a section; `spotify-tab.ts` opens the app (which starts on the Dashboard) on the Spotify tab;
 `clock.ts` moves a faked clock where a journey has to skip a wait. `fake-countdown.ts`'s `fakeSetup` is the setup
 both the kiosk and its owner's phone follow: `fake-phone.ts` serves a second page the phone's half of the wizard

@@ -22,7 +22,6 @@ const mocks = await vi.hoisted(async () => {
 });
 vi.mock('../spotify/api', () => mocks.api);
 vi.mock('../spotify/auth', () => mocks.auth);
-vi.mock('../spotify/settings', () => mocks.settings);
 
 /** How Spotify lists the kiosk's Soloist. */
 const SOLOIST = { id: 'soloist-1', name: RECORDED_DEVICE_NAME };
@@ -65,10 +64,9 @@ function joinSoloist(isActive: boolean) {
   return socket;
 }
 
-/** The hook with the kiosk's player ready as `soloist-1`, active or not, after Spotify's first answer came. */
+/** The hook with the kiosk's player ready as `soloist-1`, active or not. */
 async function ready(isActive = false) {
   const hook = renderHook(() => useSpotifyPlayer());
-  await waitFor(() => expect(playbackCalls()).toBe(1));
   await act(async () => {});
   const socket = joinSoloist(isActive);
   await waitFor(() => expect(hook.result.current.browserDeviceId).toBe('soloist-1'));
@@ -119,8 +117,11 @@ describe('useSpotifyPlayer with the kiosk player', () => {
 
   it('warns when the kiosk player goes, and clears that once it is back', async () => {
     const { result, socket } = await ready();
+    expect(result.current.playbackState?.item?.name).toBe('Henda mot himmelen');
     act(() => socket.receive({ type: 'bridge', connected: false }));
     expect(result.current.browserDeviceId).toBeNull();
+    // Nothing follows the playback without it, so what it last said goes too.
+    expect(result.current.playbackState).toBeNull();
     expect(result.current.error).toMatch(/tablet player disconnected/i);
     expect(result.current.problem?.recovery).toBe('reconnect');
     act(() => socket.receive({ type: 'bridge', connected: true }));
@@ -219,14 +220,7 @@ describe('useSpotifyPlayer with the kiosk player', () => {
     expect(socket.isClosed).toBe(true);
   });
 
-  it('does not connect in remote playback mode or when signed out', async () => {
-    mocks.settings.getPlaybackMode.mockReturnValue('remote');
-    const remote = renderHook(() => useSpotifyPlayer());
-    await waitFor(() => expect(remote.result.current.isReady).toBe(true));
-    expect(remote.result.current.isConnecting).toBe(false);
-    remote.unmount();
-
-    mocks.settings.getPlaybackMode.mockReturnValue('browser');
+  it('does not connect when signed out', () => {
     mocks.auth.isSignedIn.mockReturnValue(false);
     renderHook(() => useSpotifyPlayer()).unmount();
     expect(fakeSocketCount()).toBe(0);
@@ -317,28 +311,20 @@ describe('useSpotifyPlayer is driven by the kiosk player', () => {
     expect(result.current.queueVersion).toBe(first + 2);
   });
 
-  it('reads playback from Spotify once a minute while Soloist waits to be picked on a phone, then not at all', async () => {
-    vi.useFakeTimers();
-    const { result } = renderHook(() => useSpotifyPlayer());
-    await advance(0);
-    const socket = latestFakeSocket();
-    answerAsSoloist(socket, true);
-    act(() => {
-      socket.open();
-      socket.receive({ type: 'bridge', connected: true });
-      socket.receive({ ...authState(true), logged_in: false });
-    });
-    await advance(60_000);
+  it('reads nothing from Spotify while Soloist waits to be picked on a phone, and shows no playback meanwhile', async () => {
+    const { result, socket } = await readyWithFakeTimers(true);
+    expect(result.current.playbackState?.item).toBeDefined();
+    act(() => socket.receive({ ...authState(true), logged_in: false }));
+    await advance(10 * 60_000);
     expect(result.current.problem?.recovery).toBe('pick-on-phone');
-    const waiting = playbackCalls();
-    await advance(120_000);
-    expect(playbackCalls()).toBe(waiting + 2);
+    expect(result.current.playbackState).toBeNull();
+    expect(playbackCalls()).toBe(0);
     act(() => socket.receive(authState(true)));
     await advance(0);
     expect(result.current.browserDeviceId).toBe('soloist-1');
-    const settled = playbackCalls();
-    await advance(120_000);
-    expect(playbackCalls()).toBe(settled);
+    expect(result.current.problem).toBeNull();
+    await advance(10 * 60_000);
+    expect(playbackCalls()).toBe(0);
   });
 
   it('reads nothing while another device plays, apart from asking once which device took over', async () => {
@@ -371,11 +357,10 @@ describe('useSpotifyPlayer is driven by the kiosk player', () => {
   });
 
   it('asks which device plays once Soloist is ready while another device is active', async () => {
-    // Spotify's first answer, on loading, came before anything played.
-    mocks.api.getPlaybackState.mockResolvedValueOnce(null).mockResolvedValue(webState('phone'));
+    mocks.api.getPlaybackState.mockResolvedValue(webState('phone'));
     const { result } = await readyWithFakeTimers(false);
     await advance(0);
-    expect(playbackCalls()).toBe(2);
+    expect(playbackCalls()).toBe(1);
     expect(result.current.playbackState?.device?.id).toBe('phone');
     expect(result.current.playbackState?.item?.name).toBe('Henda mot himmelen');
   });
@@ -740,7 +725,11 @@ describe('useSpotifyPlayer keeps the Play button usable', () => {
   it('drops the stale resuming restriction when Soloist pauses, and keeps the others', async () => {
     mocks.api.getPlaybackState.mockResolvedValue(playingWithRestrictions);
     const { result, socket } = await ready(true);
-    await waitFor(() => expect(result.current.playbackState?.actions?.disallows?.skipping_prev).toBe(true));
+    // Spotify's restrictions come with a read of its own, as after a command sent to it.
+    await act(async () => {
+      await result.current.refreshPlayback();
+    });
+    expect(result.current.playbackState?.actions?.disallows?.skipping_prev).toBe(true);
     act(() => socket.receive({ type: 'playback_changed', status: 'paused' }));
     expect(result.current.playbackState?.is_playing).toBe(false);
     expect(result.current.playbackState?.actions?.disallows).toEqual({ skipping_prev: true });
@@ -790,128 +779,5 @@ describe('useSpotifyPlayer recovers after the page was in the background', () =>
     await act(async () => {});
     expect(playbackCalls()).toBe(reads);
     expect(socket.sent).toHaveLength(asked);
-  });
-});
-
-describe('useSpotifyPlayer polling in remote mode', () => {
-  beforeEach(() => {
-    mocks.settings.getPlaybackMode.mockReturnValue('remote');
-  });
-
-  it('reads playback as the song ends, at most every 20 s while it plays, and never connects to Soloist', async () => {
-    vi.useFakeTimers();
-    // 11 s left of the song: the next read is a second after it ends.
-    mocks.api.getPlaybackState.mockResolvedValue({ ...webState('d'), progress_ms: 189_000 });
-    renderHook(() => useSpotifyPlayer());
-    await advance(0);
-    expect(playbackCalls()).toBe(1);
-    await advance(11_999);
-    expect(playbackCalls()).toBe(1);
-    await advance(1);
-    expect(playbackCalls()).toBe(2);
-    // The next song has long to go: 20 s.
-    mocks.api.getPlaybackState.mockResolvedValue(webState('d'));
-    await advance(11_999);
-    expect(playbackCalls()).toBe(2);
-    await advance(1);
-    expect(playbackCalls()).toBe(3);
-    await advance(19_999);
-    expect(playbackCalls()).toBe(3);
-    await advance(1);
-    expect(playbackCalls()).toBe(4);
-    expect(fakeSocketCount()).toBe(0);
-  });
-
-  it('reads every 30 s while paused, and once a minute after two minutes untouched until the screen is touched', async () => {
-    vi.useFakeTimers();
-    mocks.api.getPlaybackState.mockResolvedValue(webState('d', false));
-    renderHook(() => useSpotifyPlayer());
-    await advance(0);
-    await advance(29_999);
-    expect(playbackCalls()).toBe(1);
-    await advance(1);
-    expect(playbackCalls()).toBe(2);
-    // Read at 0, 30, 60 and 90 s; untouched for two minutes from 120 s, the next is a minute after the last.
-    await advance(90_000);
-    expect(playbackCalls()).toBe(4);
-    await advance(29_999);
-    expect(playbackCalls()).toBe(4);
-    await advance(1);
-    expect(playbackCalls()).toBe(5);
-    // A touch after a while untouched reads at once, and the reads are 30 s apart again.
-    await advance(10_000);
-    act(() => {
-      window.dispatchEvent(new Event('pointerdown'));
-    });
-    await advance(0);
-    expect(playbackCalls()).toBe(6);
-    await advance(30_000);
-    expect(playbackCalls()).toBe(7);
-  });
-
-  it('reads nothing while the page is hidden, and once when it comes back, however many wake events come', async () => {
-    vi.useFakeTimers();
-    renderHook(() => useSpotifyPlayer());
-    await advance(0);
-    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
-    act(() => {
-      document.dispatchEvent(new Event('visibilitychange'));
-    });
-    await advance(10 * 60_000);
-    expect(playbackCalls()).toBe(1);
-    visibility.mockRestore();
-    act(() => {
-      document.dispatchEvent(new Event('visibilitychange'));
-      window.dispatchEvent(new Event('focus'));
-      window.dispatchEvent(new Event('online'));
-    });
-    await advance(0);
-    expect(playbackCalls()).toBe(2);
-    // Ten minutes untouched: the next a minute later.
-    await advance(59_999);
-    expect(playbackCalls()).toBe(2);
-    await advance(1);
-    expect(playbackCalls()).toBe(3);
-  });
-
-  it('backs off exponentially after failures and honours Retry-After', async () => {
-    vi.useFakeTimers();
-    mocks.api.getPlaybackState
-      .mockRejectedValueOnce(new Error('blip'))
-      .mockImplementationOnce(() => Promise.reject(new SpotifyApiError('Too many requests', 429, 45)))
-      .mockResolvedValue(webState('d'));
-    renderHook(() => useSpotifyPlayer());
-    await advance(0);
-    expect(playbackCalls()).toBe(1);
-    // first failure: 8s delay (4s * 2^1)
-    await advance(7999);
-    expect(playbackCalls()).toBe(1);
-    await advance(1);
-    expect(playbackCalls()).toBe(2);
-    // second failure: max(16s, retryAfter 45s)
-    await advance(44_999);
-    expect(playbackCalls()).toBe(2);
-    await advance(1);
-    expect(playbackCalls()).toBe(3);
-  });
-
-  it('clears the error once a poll succeeds', async () => {
-    vi.useFakeTimers();
-    mocks.api.getPlaybackState.mockRejectedValueOnce(new Error('blip')).mockResolvedValue(webState('d'));
-    const { result } = renderHook(() => useSpotifyPlayer());
-    await advance(0);
-    expect(result.current.error).toBe('blip');
-    await advance(8000);
-    expect(result.current.error).toBeNull();
-  });
-
-  it('stops polling after unmount', async () => {
-    vi.useFakeTimers();
-    const { unmount } = renderHook(() => useSpotifyPlayer());
-    await advance(0);
-    unmount();
-    const calls = playbackCalls();
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(playbackCalls()).toBe(calls);
   });
 });

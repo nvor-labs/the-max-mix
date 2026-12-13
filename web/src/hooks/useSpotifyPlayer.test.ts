@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, waitFor, act } from '@testing-library/react';
+import { renderHook, act } from '@testing-library/react';
 import { deferred } from '../test/deferred';
 import { resetSpotifyMocks } from '../test/spotifyMocks';
-import { fetchSpotify, NETWORK_ERROR_MESSAGE, resetSpotifyRateLimit, SpotifyApiError } from '../spotify/http';
-import { setPollSpotify } from '../spotify/polling';
+import { FakeWebSocket, latestFakeSocket, resetFakeSockets } from '../test/fakeWebSocket';
+import { NETWORK_ERROR_MESSAGE, SpotifyApiError } from '../spotify/http';
 import { useSpotifyPlayer } from './useSpotifyPlayer';
+import type { UseSpotifyPlayer } from './useSpotifyPlayer';
 
 const mocks = await vi.hoisted(async () => {
   const { createSpotifyMocks } = await import('../test/spotifyMocks');
@@ -12,28 +13,59 @@ const mocks = await vi.hoisted(async () => {
 });
 vi.mock('../spotify/api', () => mocks.api);
 vi.mock('../spotify/auth', () => mocks.auth);
-vi.mock('../spotify/settings', () => mocks.settings);
 
 const playing = { is_playing: true, device: { id: 'd' } };
+
+/**
+ * Reads the playback once, as a press of Refresh does. Nothing else reads it here: the kiosk's player, which brings the
+ * playback otherwise, is not connected in these tests, so every command goes to Spotify's Web API, as while another
+ * device plays.
+ */
+const load = (result: { current: UseSpotifyPlayer }) =>
+  act(async () => {
+    await result.current.refreshPlayback();
+  });
 
 describe('useSpotifyPlayer', () => {
   beforeEach(() => {
     resetSpotifyMocks(mocks);
-    // Remote mode: signed in, no player of its own.
-    mocks.settings.getPlaybackMode.mockReturnValue('remote');
+    resetFakeSockets();
+    vi.stubGlobal('WebSocket', FakeWebSocket);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
-  it('starts in a loading state', () => {
-    mocks.api.getPlaybackState.mockReturnValue(new Promise(() => {}));
+  it('reads nothing from the Web API while the kiosk player is not ready, and says what is wrong instead', async () => {
+    vi.useFakeTimers();
+    mocks.api.getPlaybackState.mockResolvedValue(playing);
     const { result } = renderHook(() => useSpotifyPlayer());
-    expect(result.current.isLoading).toBe(true);
     expect(result.current.isAuthenticated).toBe(true);
+    expect(result.current.isConnecting).toBe(true);
+    // The service is there, but Soloist is not.
+    act(() => {
+      latestFakeSocket().open();
+      latestFakeSocket().receive({ type: 'bridge', connected: false });
+    });
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(result.current.problem?.recovery).toBe('reconnect');
+    expect(result.current.isConnecting).toBe(false);
+    // The page coming back, being touched or going online reads nothing either.
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(new Event('online'));
+    });
+    await act(() => vi.advanceTimersByTimeAsync(10 * 60_000));
+    expect(mocks.api.getPlaybackState).not.toHaveBeenCalled();
+    expect(result.current.playbackState).toBeNull();
   });
 
   it('starts a chosen playlist on the device that is playing when this page has no player', async () => {
     mocks.api.getPlaybackState.mockResolvedValue(playing);
     const { result } = renderHook(() => useSpotifyPlayer());
-    await waitFor(() => expect(result.current.isReady).toBe(true));
+    await load(result);
     const choice = { uri: 'spotify:playlist:p', name: 'Road trip' };
     await act(async () => {
       expect(await result.current.playMusic(choice)).toBe(true);
@@ -41,121 +73,12 @@ describe('useSpotifyPlayer', () => {
     expect(mocks.api.playChoice).toHaveBeenCalledWith(choice, 'd');
   });
 
-  it('reads the configuration from the settings and the stored login', async () => {
-    mocks.api.getPlaybackState.mockResolvedValue(playing);
-    const { result } = renderHook(() => useSpotifyPlayer());
-    await waitFor(() => expect(result.current.isReady).toBe(true));
-    expect(result.current.isAuthenticated).toBe(true);
-    expect(result.current.playbackMode).toBe('remote');
-  });
-
-  it('reads playback every 20 s while a song of unknown length plays, and once a minute while slow polling is on', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-    try {
-      mocks.api.getPlaybackState.mockResolvedValue(playing);
-      const { result } = renderHook(() => useSpotifyPlayer());
-      await act(async () => {});
-      const reads = () => mocks.api.getPlaybackState.mock.calls.length;
-      const first = reads();
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(20_000);
-      });
-      expect(reads()).toBe(first + 1);
-
-      // Turning it on does not read at once: the next read is a minute after the last.
-      act(() => {
-        result.current.setSlowPolling(true);
-      });
-      await act(async () => {});
-      const slow = reads();
-      expect(slow).toBe(first + 1);
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(59_999);
-      });
-      expect(reads()).toBe(slow);
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1);
-      });
-      expect(reads()).toBe(slow + 1);
-
-      // Turning it off again reads once the 20 s are due.
-      act(() => {
-        result.current.setSlowPolling(false);
-      });
-      await act(async () => {});
-      const quick = reads();
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(20_000);
-      });
-      expect(reads()).toBe(quick + 1);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  describe('polling', () => {
-    const reads = () => mocks.api.getPlaybackState.mock.calls.length;
-    const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
-    beforeEach(() => {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-      mocks.api.getPlaybackState.mockResolvedValue(playing);
-    });
-    afterEach(() => {
-      vi.useRealTimers();
-      setPollSpotify(true);
-      resetSpotifyRateLimit();
-      vi.unstubAllGlobals();
-    });
-
-    it('stops at once when Spotify says the quota is exceeded, and tries once more after 15 minutes', async () => {
-      renderHook(() => useSpotifyPlayer());
-      await advance(0);
-      await advance(20_000);
-      const before = reads();
-      expect(before).toBeGreaterThan(1);
-
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue(Response.json({ error: { reason: 'QUOTA_EXCEEDED' } }, { status: 429 }))
-      );
-      await act(() => fetchSpotify('https://api.spotify.com/v1/me/player', {}));
-      const stopped = reads();
-      await advance(10 * 60_000);
-      expect(reads()).toBe(stopped);
-
-      // A return to the page does not read either.
-      act(() => {
-        window.dispatchEvent(new Event('focus'));
-      });
-      await advance(0);
-      expect(reads()).toBe(stopped);
-
-      // Fifteen minutes after the quota was found used up, Spotify is asked once more.
-      await advance(5 * 60_000);
-      expect(reads()).toBe(stopped + 1);
-    });
-
-    it('reads once, not every few seconds, while polling is turned off, and resumes when it is turned on', async () => {
-      setPollSpotify(false);
-      renderHook(() => useSpotifyPlayer());
-      await advance(0);
-      expect(reads()).toBe(1);
-      await advance(60_000);
-      expect(reads()).toBe(1);
-      act(() => setPollSpotify(true));
-      await advance(0);
-      const resumed = reads();
-      await advance(20_000);
-      expect(reads()).toBe(resumed + 1);
-    });
-  });
-
   it('does not fetch playback when signed out', async () => {
     mocks.auth.isSignedIn.mockReturnValue(false);
     const { result } = renderHook(() => useSpotifyPlayer());
     await act(async () => {});
-    expect(result.current.isLoading).toBe(false);
     expect(result.current.isAuthenticated).toBe(false);
+    expect(result.current.isConnecting).toBe(false);
     expect(mocks.api.getPlaybackState).not.toHaveBeenCalled();
   });
 
@@ -163,7 +86,10 @@ describe('useSpotifyPlayer', () => {
     mocks.auth.isSignedIn.mockReturnValueOnce(true).mockReturnValue(false);
     mocks.api.getPlaybackState.mockRejectedValue(new SpotifyApiError('Not logged in', 401));
     const { result } = renderHook(() => useSpotifyPlayer());
-    await waitFor(() => expect(result.current.error).toBe('Not logged in'));
+    await act(async () => {
+      await result.current.retryPlayback();
+    });
+    expect(result.current.error).toBe('Not logged in');
     expect(result.current.isAuthenticated).toBe(false);
     expect(result.current.playbackState).toBeNull();
   });
@@ -171,7 +97,7 @@ describe('useSpotifyPlayer', () => {
   it('togglePlay pauses when playing and refreshes playback', async () => {
     mocks.api.getPlaybackState.mockResolvedValue(playing);
     const { result } = renderHook(() => useSpotifyPlayer());
-    await waitFor(() => expect(result.current.isReady).toBe(true));
+    await load(result);
 
     let ok;
     await act(async () => {
@@ -186,7 +112,7 @@ describe('useSpotifyPlayer', () => {
     let finishCommand = () => {};
     mocks.api.pause.mockImplementation(() => new Promise(resolve => (finishCommand = () => resolve(undefined))));
     const { result } = renderHook(() => useSpotifyPlayer());
-    await waitFor(() => expect(result.current.isReady).toBe(true));
+    await load(result);
 
     let pending: Promise<boolean> | undefined;
     act(() => {
@@ -229,7 +155,7 @@ describe('useSpotifyPlayer', () => {
         Promise.resolve({ is_playing: isPlaying, device: { id: 'd' } })
       );
       const { result } = renderHook(() => useSpotifyPlayer());
-      await waitFor(() => expect(result.current.isReady).toBe(true));
+      await load(result);
       await act(async () => {
         await result.current.togglePlay();
       });
@@ -264,7 +190,7 @@ describe('useSpotifyPlayer', () => {
     mocks.api.getPlaybackState.mockResolvedValue(playing);
     mocks.api.pause.mockRejectedValue(new Error('Spotify denied this action.'));
     const { result } = renderHook(() => useSpotifyPlayer());
-    await waitFor(() => expect(result.current.isReady).toBe(true));
+    await load(result);
 
     let ok;
     await act(async () => {
@@ -285,7 +211,7 @@ describe('useSpotifyPlayer', () => {
     mocks.api.getPlaybackState.mockResolvedValue({ is_playing: false, device: { id: 'd' } });
     mocks.api.next.mockRejectedValue(new Error('No active device'));
     const { result } = renderHook(() => useSpotifyPlayer());
-    await waitFor(() => expect(result.current.isReady).toBe(true));
+    await load(result);
 
     let ok;
     await act(async () => {
@@ -301,7 +227,7 @@ describe('useSpotifyPlayer', () => {
     mocks.api.getPlaybackState.mockResolvedValue(playing);
     mocks.api.next.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('No active device'));
     const { result } = renderHook(() => useSpotifyPlayer());
-    await waitFor(() => expect(result.current.isReady).toBe(true));
+    await load(result);
     let ok;
     await act(async () => {
       ok = await result.current.skipAhead(3);
@@ -328,7 +254,7 @@ describe('useSpotifyPlayer', () => {
     mocks.api.getPlaybackState.mockResolvedValue(playing);
     mocks.api.next.mockRejectedValue(new SpotifyApiError('Playback rejected', status));
     const { result } = renderHook(() => useSpotifyPlayer());
-    await waitFor(() => expect(result.current.isReady).toBe(true));
+    await load(result);
     await act(async () => {
       await result.current.nextTrack();
     });
@@ -339,7 +265,7 @@ describe('useSpotifyPlayer', () => {
     mocks.api.getPlaybackState.mockResolvedValue(playing);
     mocks.api.next.mockRejectedValueOnce(new Error('Reply lost'));
     const { result } = renderHook(() => useSpotifyPlayer());
-    await waitFor(() => expect(result.current.isReady).toBe(true));
+    await load(result);
     await act(async () => {
       await result.current.nextTrack();
     });
@@ -356,7 +282,10 @@ describe('useSpotifyPlayer', () => {
   it('keeps refresh failures explicit and recovers on a successful retry', async () => {
     mocks.api.getPlaybackState.mockRejectedValueOnce(new Error('Connection down')).mockResolvedValue(playing);
     const { result } = renderHook(() => useSpotifyPlayer());
-    await waitFor(() => expect(result.current.error).toBe('Connection down'));
+    await act(async () => {
+      expect(await result.current.retryPlayback()).toBe(false);
+    });
+    expect(result.current.error).toBe('Connection down');
     mocks.api.getPlaybackState.mockRejectedValueOnce(new Error('Still down'));
     await act(async () => {
       expect(await result.current.retryPlayback()).toBe(false);
@@ -372,7 +301,7 @@ describe('useSpotifyPlayer', () => {
     mocks.api.getPlaybackState.mockResolvedValue(playing);
     mocks.api.next.mockRejectedValue(new SpotifyApiError(NETWORK_ERROR_MESSAGE));
     const { result } = renderHook(() => useSpotifyPlayer());
-    await waitFor(() => expect(result.current.isReady).toBe(true));
+    await load(result);
     await act(async () => {
       await result.current.nextTrack();
     });
@@ -389,7 +318,7 @@ describe('useSpotifyPlayer', () => {
       mocks.api.getPlaybackState.mockResolvedValue(playing);
       mocks.api.next.mockRejectedValueOnce(new SpotifyApiError('Slow down', 429, 30));
       const { result } = renderHook(() => useSpotifyPlayer());
-      await waitFor(() => expect(result.current.isReady).toBe(true));
+      await load(result);
       await act(async () => {
         await result.current.nextTrack();
       });
@@ -417,7 +346,7 @@ describe('useSpotifyPlayer', () => {
   it('sends previous, rounds seek and converts volume to a percentage', async () => {
     mocks.api.getPlaybackState.mockResolvedValue({ device: { id: 'd' } });
     const { result } = renderHook(() => useSpotifyPlayer());
-    await waitFor(() => expect(result.current.isReady).toBe(true));
+    await load(result);
 
     await act(async () => {
       await result.current.previousTrack();
@@ -434,7 +363,7 @@ describe('useSpotifyPlayer', () => {
     try {
       mocks.api.getPlaybackState.mockResolvedValue({ device: { id: 'd', volume_percent: 50 } });
       const { result } = renderHook(() => useSpotifyPlayer());
-      await act(async () => {});
+      await load(result);
       const reads = mocks.api.getPlaybackState.mock.calls.length;
       // A seek that takes 500 ms to answer: nothing else is sent meanwhile.
       mocks.api.seek.mockImplementation(() => new Promise(resolve => setTimeout(resolve, 500)));
@@ -479,7 +408,7 @@ describe('useSpotifyPlayer', () => {
       mocks.api.getPlaybackState.mockReset();
       mocks.api.getPlaybackState.mockResolvedValue(before);
       const hook = renderHook(() => useSpotifyPlayer());
-      await waitFor(() => expect(hook.result.current.isReady).toBe(true));
+      await load(hook.result);
       return hook;
     };
 
@@ -561,7 +490,7 @@ describe('useSpotifyPlayer', () => {
     mocks.api.getPlaybackState.mockResolvedValueOnce({ device: { id: 'd' } });
     mocks.api.setShuffle.mockRejectedValue(new SpotifyApiError('Refused', 403));
     const { result } = renderHook(() => useSpotifyPlayer());
-    await waitFor(() => expect(result.current.isReady).toBe(true));
+    await load(result);
 
     await act(async () => {
       expect(await result.current.toggleShuffle()).toBe(false);
@@ -574,7 +503,7 @@ describe('useSpotifyPlayer', () => {
     mocks.api.setShuffle.mockRejectedValue(new SpotifyApiError('Refused', 403));
     mocks.api.setRepeat.mockRejectedValue(new SpotifyApiError('Refused', 403));
     const { result } = renderHook(() => useSpotifyPlayer());
-    await waitFor(() => expect(result.current.isReady).toBe(true));
+    await load(result);
 
     await act(async () => {
       expect(await result.current.toggleShuffle()).toBe(false);
@@ -586,7 +515,7 @@ describe('useSpotifyPlayer', () => {
   it('hands off to playback started elsewhere (a Sonos): clears an error and reads playback again', async () => {
     mocks.api.getPlaybackState.mockResolvedValue(playing);
     const { result } = renderHook(() => useSpotifyPlayer());
-    await waitFor(() => expect(result.current.isReady).toBe(true));
+    await load(result);
     mocks.api.pause.mockRejectedValueOnce(new SpotifyApiError('No active device', 404));
     await act(async () => {
       await result.current.togglePlay();
@@ -603,7 +532,7 @@ describe('useSpotifyPlayer', () => {
   it('hands off even when reading playback fails', async () => {
     mocks.api.getPlaybackState.mockResolvedValue(playing);
     const { result } = renderHook(() => useSpotifyPlayer());
-    await waitFor(() => expect(result.current.isReady).toBe(true));
+    await load(result);
     mocks.api.getPlaybackState.mockRejectedValueOnce(new Error('offline'));
     await act(async () => {
       await expect(result.current.handOff()).resolves.toBeUndefined();
@@ -614,7 +543,7 @@ describe('useSpotifyPlayer', () => {
     mocks.api.getPlaybackState.mockResolvedValue({ device: { id: 'd' } });
     mocks.api.transferPlayback.mockRejectedValue(new Error('Transfer failed'));
     const { result } = renderHook(() => useSpotifyPlayer());
-    await waitFor(() => expect(result.current.isReady).toBe(true));
+    await load(result);
 
     await act(async () => {
       await expect(result.current.transferPlayback('abc')).rejects.toThrow('Transfer failed');

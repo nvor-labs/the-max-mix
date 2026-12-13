@@ -1,6 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
 import { airPlayOutput, fakeKioskOutputs } from './fake-kiosk.ts';
-import { fakeSoloist } from './fake-soloist.ts';
 import { fakeSpotify, PIXEL } from './fake-spotify.ts';
 import { openSpotifyTab } from './spotify-tab.ts';
 
@@ -20,7 +19,6 @@ test.describe('Speakers', { tag: '@speakers' }, () => {
     }) => {
       const api = await fakeSpotify(page);
       const pi = await fakeKioskOutputs(page, [airPlayOutput('Kitchen', 60), airPlayOutput('Lounge', 20)], ['Den']);
-      await fakeSoloist(page, api);
       await openSpotifyTab(page);
       await nav(page).getByRole('button', { name: 'Speakers' }).click();
       const view = page.getByRole('region', { name: 'Speakers' });

@@ -1,6 +1,6 @@
 // Optional logging of every HTTP call the page makes, for the debug console: each request, and its response or failure.
 // Off by default, and switched in the console. It wraps `fetch` once at start-up and looks at the setting on every call.
-// Calls fall into groups (the playback poll, the queue, the kiosk's heartbeat, …) and each group can be muted in the
+// Calls fall into groups (the playback state, the queue, the kiosk's heartbeat, …) and each group can be muted in the
 // console, so the chatty ones do not fill the log.
 // Sensitive values never reach the log: the headers that carry credentials and the query values that look like them are
 // replaced. Only the response headers the browser lets the page read are shown (CORS hides the rest). Storage can be
@@ -48,7 +48,7 @@ const isSpotify = (url: URL) => url.hostname === 'api.spotify.com' || url.hostna
 export const HTTP_GROUPS: readonly HttpGroup[] = [
   {
     id: 'spotify-playback',
-    label: 'Spotify playback state (read every few seconds)',
+    label: 'Spotify playback state (read after a command)',
     matches: (url, method) => url.hostname === 'api.spotify.com' && url.pathname === '/v1/me/player' && method === 'GET'
   },
   {

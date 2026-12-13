@@ -30,11 +30,10 @@ resolution, shape or way round, so long as it is tablet-sized; phone and desktop
   using Spotify's real APIs. Device restrictions and API failures are shown.
   Previous restarts the song when it is more than 5 seconds in, and goes to the
   song before it only within the first 5 seconds.
-- **Browser mode** (on the kiosk) plays through the kiosk's own Spotify Connect
-  player, Spotify Soloist, which the Pi runs for the active person under the kiosk's own name
-  (`kiosk_name`, or "The Max Mix 4" on host `the-max-mix-4`).
-  Select it in the speakers drawer before playing; opening the UI does not steal playback.
-- **Remote mode** (anywhere else) controls an existing Spotify Connect device.
+- The kiosk plays through its own Spotify Connect player, Spotify Soloist, which the Pi runs for the active person
+  under the kiosk's own name (`kiosk_name`, or "The Max Mix 4" on host `the-max-mix-4`). Select it in the speakers
+  drawer before playing; opening the UI does not steal playback. Without a working Soloist nothing plays and the
+  player says what is missing (see [How playback is controlled](#how-playback-is-controlled)).
 
 Spotify Premium and access to a Spotify developer app are required for real
 playback. Playing on the kiosk itself also needs a Soloist API key: the kiosk has
@@ -65,14 +64,18 @@ outside the drawer, the close button or Escape closes it.
 
 ### How playback is controlled
 
-In browser mode (the default on the kiosk) the kiosk is the speaker: the Pi runs Spotify Soloist, a headless Spotify
-Connect player, for the active person, and the page drives it through the Pi service's `/soloist` WebSocket. Soloist
-reports every change as an event, so while it is the active device there is no polling: the play/pause button, progress
-and track follow the events at once. A slow safety-net refresh from the Web API catches anything missed. Soloist's
-commands act on whichever device is active, so the page only sends them while Soloist itself is the active device. The
-first Play press makes it the active device (pressing, not loading the page, so it never takes over what is playing
-elsewhere). If you pick another device in the speakers drawer, the page is that device's remote and polls the Web API
-until you pick This tablet again.
+The kiosk is the speaker: the Pi runs Spotify Soloist, a headless Spotify Connect player, for the active person, and
+the page drives it through the Pi service's `/soloist` WebSocket. While it is signed in, Soloist reports every change
+of the account's playback as an event, whichever device plays, so the playback is never polled: the play/pause button,
+progress and track follow the events at once. Soloist's commands act on whichever device is active, so the page only
+sends them while Soloist itself is the active device. The first Play press makes it the active device (pressing, not
+loading the page, so it never takes over what is playing elsewhere). If you pick another device in the speakers drawer,
+the page is that device's remote: its commands go through the Web API, and Soloist's events still show what plays.
+
+The app needs a working Soloist. Until it is ready the page reads nothing from Spotify's Web API, the controls are off,
+and the player says what is wrong: **Soloist key needed** (Add key opens the wizard, which shows the code for the
+owner's phone), **Pick … in Spotify on your phone** (Soloist runs but nobody has signed it in), or **Tablet player
+disconnected** (Soloist did not start or went away; Reconnect player tries again).
 If Spotify provides a retry deadline, Web API playback, queue and device requests all wait for it. Status reads
 resume after the wait; failed controls are not automatically sent again. Commands to the kiosk's own player remain
 independent of this Web API cooldown.
@@ -160,16 +163,16 @@ a signed-in web-player cookie (`sp_dc`) and a server to call it, and is against 
 ### Debug console
 
 On any tab, hold the clock in the top right for two seconds, tap Debug console on Settings > About, or press Ctrl+Shift+D with a keyboard to open the debug console.
-It shows the app's state (version, connection, sign-in, playback mode, audio route, the kiosk player's device and the
+It shows the app's state (version, connection, sign-in, audio route, the kiosk player's device and the
 active device) and a log of recent problems, kiosk player events and console errors,
 newest first. The playback banner's Details button opens it too. The log lives in memory, keeps the last 200 entries, and is cleared by a reload.
 
 Two switches at the top of the log (remembered across reloads) log every HTTP call the page makes: **Log every HTTP call
 and response** writes a line for each request and for its response or failure, and **Include headers** adds their headers.
 Credentials are replaced with `[redacted]` (the `Authorization` and cookie headers, and query values such as `code` or
-tokens), and only the response headers the browser lets the page read are shown. Leave them off normally: the polling
-makes a call every few seconds, which fills the 200-entry log quickly. While logging is on, **Calls to log** lists the
-kinds of call (the Spotify playback poll, the queue, Spotify commands and sign-in, the kiosk's speaker list and
+tokens), and only the response headers the browser lets the page read are shown. Leave them off normally: the kiosk's
+heartbeat and speaker list make calls often, which fills the 200-entry log quickly. While logging is on, **Calls to
+log** lists the kinds of call (the Spotify playback state, the queue, Spotify commands and sign-in, the kiosk's speaker list and
 heartbeat, lyrics, other kiosk calls, everything else); untick a kind to mute it. The choice is remembered across reloads.
 
 ## Releases
@@ -252,10 +255,6 @@ trade-offs:
 - Anyone with access to the kiosk's browser profile has the Spotify login. See [SECURITY.md](SECURITY.md).
 
 A login saved for a different client ID is ignored. Access tokens are short-lived and not stored.
-
-Choose remote mode if the Pi should only control another player or if its
-browser cannot stream Spotify audio. Remote mode follows the active device's real
-playback state and controls, not the browser player's local state.
 
 ## Sonos
 
@@ -350,20 +349,20 @@ the kiosk service (`ws://127.0.0.1:7341/power/update`); connecting starts `kiosk
 its journal (`journalctl -u kiosk-update`) as the lines are written, which goes to the debug console. RAUC's
 `Update progress: N%` lines drive a bar in About instead.
 
-While the kiosk's own player (Soloist) is not ready, the app reads playback from Spotify's Web API on a timer that
-depends on what is going on: just after the playing song should end (every 3 to 20 seconds while playing), every 30
-seconds while paused, and once a minute while the screen is dimmed or asleep, nobody has touched it for 2 minutes, it
-follows a Sonos, or it waits for the Soloist key or for a pick on the phone. Nothing is read while the page is hidden,
-and the page coming back (visible, focused or online again) makes one read. Music started on a phone can therefore take
-up to a minute to show. Seek and volume drags send at most one command every 300 ms and one read after the drag. The
+The app never polls the playback state from Spotify's Web API: the kiosk's own player (Soloist) brings it, and without
+a ready Soloist nothing is read (polling it as a fallback once used up the app's whole Web API quota). The playback is
+read once after a command sent through the Web API, and once when another device takes over from the kiosk, to learn
+which. The queue comes from Soloist while the kiosk plays; while another device plays, Soloist does not pass its queue
+on, so the Web API's is read at each new song, when the queue is opened, and every 30 seconds while something plays
+(a change made in the middle of a song on that device can take that long to show), never while the screen sleeps or
+the page is hidden. Seek and volume drags send at most one command every 300 ms and one read after the drag. The
 Speakers panel reads the device list only while it can be seen, and for a minute at a time.
 
 When Spotify answers a 429 with the reason `QUOTA_EXCEEDED` (the quota, which waiting does not lift), the app stops reading
-Spotify by itself at once: no polling, and no read when the page comes back to the front. A banner says so, and the buttons
-still work. It tries again once after 15 minutes, then after an hour, then every 4 hours while the quota is still used
-up, and starts over once a reply works. This is remembered across reloads. **Poll Spotify for updates** in
-Settings turns the timer off by choice: playback is then read when the page opens, after each button press and when the
-page returns to the front, not every few seconds.
+Spotify by itself at once. A banner says so, and the buttons still work. It tries again once after 15 minutes, then
+after an hour, then every 4 hours while the quota is still used up, and starts over once a reply works. This is
+remembered across reloads. **Poll Spotify for updates** in the debug console turns the queue's timer off by choice: the
+queue is then read at each new song, when it is opened and after a button press.
 
 Spotify's browser API does not let the page read `Retry-After`, so after a 429 with no readable wait the app assumes one:
 30 seconds, doubling with every 429 in a row up to 5 minutes. The streak drops by one step for every 10 minutes without
