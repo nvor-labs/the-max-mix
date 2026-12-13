@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
-import Modal from './Modal';
+import { render, renderHook, screen, fireEvent } from '@testing-library/react';
+import Modal, { TabShownContext, useIsAnySheetOpen } from './Modal';
 
 describe('Modal', () => {
   it('opens a named native dialog and closes it on unmount, including in Strict Mode', () => {
@@ -54,5 +54,35 @@ describe('Modal', () => {
     fireEvent.click(dialog, { clientX: 50, clientY: 150 });
     fireEvent.click(dialog, { clientX: 150, clientY: 350 });
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('says a sheet is open from when it opens until it closes, in Strict Mode too', () => {
+    const { result } = renderHook(() => useIsAnySheetOpen());
+    expect(result.current).toBe(false);
+    const { unmount } = render(
+      <StrictMode>
+        <Modal labelledBy="title" onClose={vi.fn()} className="app-modal-panel">
+          <h2 id="title">Settings</h2>
+        </Modal>
+      </StrictMode>
+    );
+    expect(result.current).toBe(true);
+    unmount();
+    expect(result.current).toBe(false);
+  });
+
+  it('asks its owner to close it once its tab is hidden, so it never leaves the screen frozen', () => {
+    const onClose = vi.fn();
+    const sheet = (shown: boolean) => (
+      <TabShownContext value={shown}>
+        <Modal labelledBy="title" onClose={onClose} className="app-modal-panel">
+          <h2 id="title">Problems</h2>
+        </Modal>
+      </TabShownContext>
+    );
+    const { rerender } = render(sheet(true));
+    expect(onClose).not.toHaveBeenCalled();
+    rerender(sheet(false));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
