@@ -58,8 +58,7 @@ jobs:
     with:
       channel: check
       sign: false
-    # The bundle job asks for id-token: write, which a signed build (release.yml) logs in to OpenBao with, so its caller
-    # has to grant it too. A check build never uses it: it reads no signing key.
+    # The bundle job takes its caller's permissions. A check build reads no signing key and publishes nothing, so it
+    # gets neither id-token nor contents: write.
     permissions:
       contents: read
-      id-token: write
