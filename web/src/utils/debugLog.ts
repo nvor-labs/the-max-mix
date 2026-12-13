@@ -89,8 +89,16 @@ export function captureBrowserErrors(): void {
   window.addEventListener('unhandledrejection', event => {
     debugLog('error', 'promise', describe(event.reason));
   });
-  // The Content-Security-Policy-Report-Only header the web server sends reports here, so a host it is missing shows up on the kiosk.
+  // The Content-Security-Policy-Report-Only header the web server sends reports here, so a host it is missing shows up on
+  // the kiosk (and, through kioskWatch.ts, in the Pi's journal).
   document.addEventListener('securitypolicyviolation', event => {
-    debugLog('warn', 'csp', `${event.effectiveDirective} would block ${event.blockedURI || 'inline code'}`);
+    debugLog('warn', 'csp', describeViolation(event));
   });
+}
+
+/** A CSP violation in one line: whether it was only reported, what it would block or blocked, and where from. */
+function describeViolation(event: SecurityPolicyViolationEvent): string {
+  const verb = event.disposition === 'enforce' ? 'blocked' : 'would block';
+  const where = event.sourceFile ? ` at ${event.sourceFile}:${event.lineNumber}` : '';
+  return `${event.disposition}: ${event.effectiveDirective} ${verb} ${event.blockedURI || 'inline code'}${where}`;
 }

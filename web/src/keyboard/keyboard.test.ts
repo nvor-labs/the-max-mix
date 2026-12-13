@@ -1,5 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { deleteBackward, insertText, isTextField, KEYBOARD_HEIGHT, keyboardHeight, keyLabel, start } from './keyboard';
+import {
+  adoptStyle,
+  deleteBackward,
+  insertText,
+  isTextField,
+  KEYBOARD_HEIGHT,
+  keyboardHeight,
+  keyLabel,
+  start
+} from './keyboard';
 
 // jsdom has no editing commands. Chromium does, and then the fallback that sets the value is not used.
 function mockEditing(isSupported: boolean) {
@@ -226,5 +235,37 @@ describe('start', () => {
     field.focus();
     expect(mount.lastElementChild?.shadowRoot?.querySelector('.board')).not.toBeNull();
     mount.remove();
+  });
+});
+
+describe('adoptStyle', () => {
+  it('gives the shadow root a constructed style sheet, which needs no inline style in the Content-Security-Policy', () => {
+    const replaceSync = vi.fn();
+    class FakeSheet {
+      replaceSync(css: string): void {
+        replaceSync(css);
+      }
+    }
+    const root = {
+      adoptedStyleSheets: [] as unknown[],
+      append: vi.fn(),
+      ownerDocument: { defaultView: { CSSStyleSheet: FakeSheet } }
+    };
+    adoptStyle(root as unknown as ShadowRoot, '.board { color: red; }');
+    expect(replaceSync).toHaveBeenCalledWith('.board { color: red; }');
+    expect(root.adoptedStyleSheets).toEqual([expect.any(FakeSheet)]);
+    expect(root.append).not.toHaveBeenCalled();
+  });
+
+  it('falls back to a <style> where constructed style sheets are missing', () => {
+    const style = { textContent: '' };
+    const root = {
+      append: vi.fn(),
+      ownerDocument: { defaultView: {}, createElement: vi.fn(() => style) }
+    };
+    adoptStyle(root as unknown as ShadowRoot, '.board { color: red; }');
+    expect(root.ownerDocument.createElement).toHaveBeenCalledWith('style');
+    expect(style).toEqual({ textContent: '.board { color: red; }' });
+    expect(root.append).toHaveBeenCalledWith(style);
   });
 });

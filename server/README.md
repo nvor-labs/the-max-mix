@@ -224,8 +224,29 @@ With `?kiosk=1` the app sends `POST /heartbeat` every 20 seconds while it shows 
 minutes (a crashed tab, a hung page, or an app that went blank), the service stops Chromium and kiosk-session starts it
 again. It only acts after this service has had a heartbeat, and gives every new Chromium the full 3 minutes; each restart without a heartbeat in between
 doubles the wait (up to an hour), so a page that cannot load is not restarted in a loop. The app also sends its errors
-to `POST /log` (at most 30 lines a minute reach the journal). Both are in the journal:
-`journalctl _SYSTEMD_USER_UNIT=kiosk-server.service` (as root), lines starting `app` or `No heartbeat`.
+to `POST /log` (at most 30 lines a minute reach the journal), and its Content-Security-Policy violations with them.
+Both are in the journal: `journalctl _SYSTEMD_USER_UNIT=kiosk-server.service` (as root), lines starting `app` or
+`No heartbeat`.
+
+## Content-Security-Policy reports
+
+The app goes out with a Content-Security-Policy (`server/src/app-files.ts`), report-only for now, whose `report-uri`
+and `report-to` (with `Reporting-Endpoints`) send every violation to `POST /csp-report` (`server/src/csp-report.ts`).
+It takes report-uri's `application/csp-report` and the Reporting API's `application/reports+json` (a batch), reads at
+most 16 KiB, and writes one line per violation, at most 30 a minute: `csp warn: report: img-src would block
+https://example.com at http://127.0.0.1:7341/assets/index-1a2b3c.js:12` (the disposition, the directive, the blocked
+URL's origin only and the file and line). Chromium sends report-uri's reports with the page's `Origin`; the Reporting
+API's uploads come from the browser's network service, so a missing or `null` `Origin` is taken too, and any other
+origin is refused (403). The page's own `securitypolicyviolation` events (source `csp` in the debug console) also go to
+`POST /log`, which catches the ones before the report endpoint is known. To check a Pi before the policy is enforced:
+
+```sh
+journalctl _SYSTEMD_USER_UNIT=kiosk-server.service | grep csp
+```
+
+The policy names the countdown-server API that the release's `config.json` names (`countdownApi`), read once when the
+first file is served, as beta and stable run the same code against different servers; with no readable config it names
+both.
 
 The kiosk's programs (kiosk-server, kiosk-health, kiosk-update) write their warnings and errors, the app's among them,
 at warning and err priority in the journal (`journal.ts` puts journald's `<4>` and `<3>` prefixes on `console.warn`
@@ -262,6 +283,7 @@ kiosk) and every 15 minutes (`web/src/countdown/health.ts`). This service makes 
 | `POST /display/brightness`             | Sets the backlight to `{"percent": 1-100, "fade"?: true}` (404: the screen has none)                         |
 | `POST /heartbeat`                      | The app is alive (the watchdog, below)                                                                       |
 | `POST /log`                            | An app error, written to the journal                                                                         |
+| `POST /csp-report`                     | CSP violations from Chromium, one journal line each ([CSP reports](#content-security-policy-reports))        |
 | `GET /health/report`                   | The health report: `{"version", "update_failure"}` (the app's origin only)                                   |
 | `POST /health/report/ack`              | `{"at"}`: the report carrying the failure of that time was taken, so it is not sent again                    |
 | `GET /lyrics?title=&artist=&duration=` | Lyrics: `{"source"}` with `"lrc"`, `"plain"` or `"instrumental"` (404, 502)                                  |

@@ -85,6 +85,8 @@
 //                           restart) and stream its journal, RAUC's progress among it (update-socket.ts, update.ts)
 //   GET  /update/status     what the Pi runs and has installed, with no look at the channel (image-update.ts status):
 //                           {"channel", "current", "installed", "failed", "busy", "offeredAt"}
+//   POST /csp-report        the app's Content-Security-Policy violations, from Chromium (csp-report.ts): one journal
+//                           line each, at most 30 a minute (204; 415 for another media type; 403 from another origin)
 //   GET  /health            {"heartbeatAgeMs"}: how long ago the app last sent a heartbeat, or null; for kiosk-health
 //   GET  /health/report     the kiosk's health report (health-report.ts; countdown-api's KioskHealthReport):
 //                           {"version", "update_failure"}, with a failure until a taken report carried it
@@ -119,7 +121,7 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { perform } from './actions.ts';
 import type { Action } from './actions.ts';
-import { APP_HEADERS, appFiles } from './app-files.ts';
+import { appFiles } from './app-files.ts';
 import type { AppFile } from './app-files.ts';
 import { FADE_MS, setBrightness, validBrightness, isFadeAsked } from './backlight.ts';
 import { BluetoothMonitor, UNAVAILABLE as BLUETOOTH_UNAVAILABLE } from './bluetooth-monitor.ts';
@@ -129,6 +131,7 @@ import type { BluetoothDevice, ConnectResult as BluetoothConnectResult } from '.
 import { Camera } from './camera.ts';
 import type { CameraMode, Viewer } from './camera.ts';
 import { isAnsweringPing } from './classic-ping.ts';
+import { describeViolation, isReportType, parseCspReport } from './csp-report.ts';
 import { handoverFile, MAX_HANDOVER, parseHandover } from './handover.ts';
 import type { HandoverStore } from './handover.ts';
 import { readHealthReport, reportedFile, updateJournal } from './health-report.ts';
@@ -235,6 +238,8 @@ export interface Deps {
     ack: (at: string) => Promise<void>;
   };
   log: (entry: AppLog) => void;
+  /** Writes a Content-Security-Policy violation to the journal (POST /csp-report). */
+  cspLog: (entry: AppLog) => void;
   wifi: Wifi;
   /** The app's saved data on its way from the hosted app to the local copy (handover.ts). */
   handover: HandoverStore;
@@ -329,6 +334,36 @@ export interface AppLog {
   message: string;
 }
 
+/** The largest report body read: Chromium batches the Reporting API's reports. */
+const MAX_CSP_REPORT = 16_384;
+
+/**
+ * POST /csp-report: writes each violation to the journal. Chromium sends report-uri's reports with the page's origin
+ * and Sec-Fetch-Site same-origin; the Reporting API's uploads leave the browser's network service, so a missing or
+ * "null" Origin is taken too. Another page's origin is refused, and the journal takes at most 30 lines a minute.
+ */
+async function postCspReport(
+  request: IncomingMessage,
+  response: ServerResponse,
+  origin: string,
+  deps: Deps
+): Promise<void> {
+  const from = request.headers.origin;
+  if (from !== undefined && from !== 'null' && from !== origin && from !== LOCAL_ORIGIN) {
+    response.writeHead(403).end();
+    return;
+  }
+  if (!isReportType(request.headers['content-type'])) {
+    response.writeHead(415).end();
+    return;
+  }
+  const violations = parseCspReport(JSON.parse(await readBody(request, MAX_CSP_REPORT)) as unknown);
+  for (const found of violations) {
+    deps.cspLog({ level: 'warn', source: '', message: describeViolation(found) });
+  }
+  response.writeHead(204).end();
+}
+
 /** The body of POST /log as an entry (cut to a sensible length), or null when it is not one. */
 export function parseAppLog(value: unknown): AppLog | null {
   if (typeof value !== 'object' || value === null) return null;
@@ -356,14 +391,16 @@ export function journalLog(
     if (level === 'warn') console.warn(line);
     else console.error(line);
   },
-  now = monotonicNow
+  now = monotonicNow,
+  /** What each line starts with. */
+  name = 'app'
 ) {
   let windowStart = 0;
   let written = 0;
   let dropped = 0;
   return (entry: AppLog): void => {
     if (now() - windowStart >= 60_000) {
-      if (dropped > 0) write(`app: ${dropped} more log lines were dropped`, 'warn');
+      if (dropped > 0) write(`${name}: ${dropped} more log lines were dropped`, 'warn');
       windowStart = now();
       written = 0;
       dropped = 0;
@@ -374,7 +411,7 @@ export function journalLog(
     }
     written += 1;
     const from = entry.source ? ` (${entry.source})` : '';
-    write(`app ${entry.level}${from}: ${entry.message}`, entry.level);
+    write(`${name} ${entry.level}${from}: ${entry.message}`, entry.level);
   };
 }
 
@@ -934,6 +971,18 @@ async function postRegistry(
   response.writeHead(204).end();
 }
 
+/** The other POSTs: POST /csp-report checks the origin itself, and the rest answer the app's origin only. */
+async function postChecked(
+  request: IncomingMessage,
+  response: ServerResponse,
+  origin: string,
+  deps: Deps
+): Promise<void> {
+  if (request.url === '/csp-report') await postCspReport(request, response, origin, deps);
+  else if (isFromApp(request, origin)) await post(request, response, deps);
+  else response.writeHead(403).end();
+}
+
 /** One of LOCAL_POSTS. */
 function postLocal(request: IncomingMessage, response: ServerResponse, origin: string, deps: Deps): Promise<void> {
   return request.url === '/registry'
@@ -1034,7 +1083,7 @@ async function get(url: string, response: ServerResponse, deps: Deps, isApp: boo
       const file = await deps.app(url);
       if (file) {
         response
-          .writeHead(200, { ...APP_HEADERS, 'Content-Type': file.type, 'Cache-Control': file.cache })
+          .writeHead(200, { ...file.headers, 'Content-Type': file.type, 'Cache-Control': file.cache })
           .end(file.body);
       } else {
         response.writeHead(404).end();
@@ -1227,8 +1276,7 @@ export function handleRequest(origin: string, deps: Deps) {
       } else if (request.method === 'POST' && LOCAL_POSTS.has(request.url ?? '')) {
         await postLocal(request, response, origin, deps);
       } else if (request.method === 'POST') {
-        if (isFromApp(request, origin)) await post(request, response, deps);
-        else response.writeHead(403).end();
+        await postChecked(request, response, origin, deps);
       } else {
         response.writeHead(404).end();
       }
@@ -1356,6 +1404,7 @@ export function serveSpeakers(
     heartbeatAge: () => (lastBeat === null ? null : monotonicNow() - lastBeat),
     updates,
     log: journalLog(),
+    cspLog: journalLog(undefined, monotonicNow, 'csp'),
     healthReport: {
       read: () =>
         readHealthReport({

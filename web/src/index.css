@@ -48,6 +48,16 @@
   }
 }
 
+/* A thin touch scrollbar everywhere (here, not in index.html, as the Content-Security-Policy allows no inline style). */
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgb(255 255 255 / 20%);
+  border-radius: 9999px;
+}
+
 /*
   Colour tokens: dark navy. Every colour in the app comes from these, so components never pick a colour of their own;
   the colour choice below changes --accent.

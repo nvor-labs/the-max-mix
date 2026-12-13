@@ -9,11 +9,12 @@
 import { readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 
-/** A file of the app: its media type, its bytes and how long the browser may keep it. */
+/** A file of the app: its media type, its bytes, how long the browser may keep it and its security headers. */
 export interface AppFile {
   type: string;
   body: Buffer;
   cache: string;
+  headers: Readonly<Record<string, string>>;
 }
 
 const TYPES: Record<string, string> = {
@@ -45,54 +46,96 @@ const REVALIDATE = 'no-cache';
 
 /** This server, where the app is served from and which it calls for everything on the Pi (web/src/utils/kioskService.ts). */
 const KIOSK = '127.0.0.1:7341';
-/** countdown-server's settings site and screens' API, as web/public/config.json names them (web/src/config/runtimeConfig.ts). */
-const COUNTDOWN = ['https://app.countdown.build', 'https://api.countdown.build'];
+/** Where Chromium sends the policy's violation reports (server.ts, POST /csp-report). */
+const CSP_REPORT_URL = `http://${KIOSK}/csp-report`;
+/**
+ * countdown-server's screens' API when the release's config.json names none that can be read: both servers' (the dev
+ * one, countdown.build, that check builds and beta use, and the production one, countdown.run, that stable uses).
+ */
+const COUNTDOWN_APIS = ['https://api.countdown.build', 'https://api.countdown.run'];
 /** Spotify's Web API and the token endpoint the app signs in with (web/src/spotify). */
 const SPOTIFY_API = ['https://api.spotify.com', 'https://accounts.spotify.com'];
-/** Cover art, playlist mosaics and profile pictures, from Spotify's CDNs (and Facebook's, for older linked accounts). */
-const SPOTIFY_IMAGES = [
-  'https://i.scdn.co',
-  'https://mosaic.scdn.co',
-  'https://*.spotifycdn.com',
-  'https://platform-lookaside.fbsbx.com'
-];
-/** NRK's podcast audio (podkast.nrk.no, read by hls.js for HLS) and covers (gfx.nrk.no), via countdown-server's links. */
-const NRK = 'https://*.nrk.no';
+/**
+ * Cover art, playlist mosaics, generated playlist covers and profile pictures, from Spotify's CDNs (and Facebook's, for
+ * older linked accounts).
+ */
+const SPOTIFY_IMAGES = ['https://*.scdn.co', 'https://*.spotifycdn.com', 'https://platform-lookaside.fbsbx.com'];
+/**
+ * NRK's podcast audio, via countdown-server's links: podkast.nrk.no (read by hls.js for HLS, or played as MP3), whose
+ * MP3s redirect to Telenor's CDN, which the policy checks too.
+ */
+const NRK_AUDIO = ['https://*.nrk.no', 'https://nrk-pod-pd.telenorcdn.net'];
+/** NRK's podcast covers. */
+const NRK_IMAGES = 'https://gfx.nrk.no';
 
 /**
- * The Content-Security-Policy for the app: what the app itself loads. The page talks to the voice assistant
- * (127.0.0.1:6055), Home Assistant and the lyrics services only through this server's /voice socket, /lights and
- * /lyrics, so their hosts are not here. Report-only until it has been checked on a Pi: Chromium then blocks nothing and
- * fires `securitypolicyviolation`, which the debug console logs with source "csp" (web/src/utils/debugLog.ts).
+ * The Content-Security-Policy for the app: what the app itself loads, with `countdownApis` the countdown-server API
+ * origins its config.json names (the same code runs on beta and stable, whose config.json alone differs). The page talks
+ * to Home Assistant and the lyrics services only through this server's /lights and /lyrics, so their hosts are not here.
+ * No inline script or style: React's `style` props and MapLibre's go through the CSSOM, which the policy does not cover.
+ * Report-only until it has been checked on a Pi: Chromium then blocks nothing and sends each violation to POST
+ * /csp-report, which writes it to the journal, and fires `securitypolicyviolation`, which the debug console logs with
+ * source "csp" (web/src/utils/debugLog.ts).
  */
-export const CONTENT_SECURITY_POLICY = [
-  "default-src 'self'",
-  // WebAssembly for the QR code reader (zxing-wasm); no eval.
-  "script-src 'self' 'wasm-unsafe-eval'",
-  // index.html's inline <style>.
-  "style-src 'self' 'unsafe-inline'",
-  // Vite inlines small images and fonts as data: URLs; blob: is a recorded clip's preview.
-  `img-src 'self' data: blob: http://${KIOSK} ${SPOTIFY_IMAGES.join(' ')} ${NRK}`,
-  "font-src 'self' data:",
-  // Clips play from object URLs; hls.js feeds podcasts through Media Source (blob:).
-  `media-src 'self' blob: ${NRK}`,
-  // The kiosk server's HTTP, server-sent events and WebSockets (/voice, /soloist), countdown-server, Spotify, NRK's HLS.
-  `connect-src 'self' http://${KIOSK} ws://${KIOSK} ${COUNTDOWN.join(' ')} ${SPOTIFY_API.join(' ')} ${NRK}`,
-  // hls.js parses the stream in a worker made from a blob: URL.
-  "worker-src 'self' blob:",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "frame-ancestors 'none'"
-].join('; ');
+export function contentSecurityPolicy(countdownApis: readonly string[] = COUNTDOWN_APIS): string {
+  const countdown = countdownApis.join(' ');
+  return [
+    "default-src 'none'",
+    // WebAssembly for the QR code reader (zxing-wasm); no eval and no inline script.
+    "script-src 'self' 'wasm-unsafe-eval'",
+    "style-src 'self'",
+    // Vite inlines small images as data: URLs; blob: is a recorded clip's preview; the kiosk server's camera and Sonos
+    // art; dashboard backgrounds from countdown-server.
+    `img-src 'self' http://${KIOSK} data: blob: ${countdown} ${SPOTIFY_IMAGES.join(' ')} ${NRK_IMAGES}`,
+    "font-src 'self'",
+    // Clips play from object URLs; hls.js feeds podcasts through Media Source (blob:); MP3 podcasts play directly.
+    `media-src blob: ${NRK_AUDIO.join(' ')}`,
+    // The kiosk server's HTTP, server-sent events and WebSockets, countdown-server, Spotify, NRK's HLS.
+    `connect-src 'self' http://${KIOSK} ws://${KIOSK} ${countdown} ${SPOTIFY_API.join(' ')} ${NRK_AUDIO.join(' ')}`,
+    // MapLibre's module worker; hls.js's ESM build runs without one.
+    "worker-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+    `report-uri ${CSP_REPORT_URL}`,
+    'report-to csp'
+  ].join('; ');
+}
 
-/** The headers every app file goes out with. */
-export const APP_HEADERS: Readonly<Record<string, string>> = {
-  'X-Content-Type-Options': 'nosniff',
-  'Referrer-Policy': 'strict-origin-when-cross-origin',
-  'X-Frame-Options': 'DENY',
-  'Content-Security-Policy-Report-Only': CONTENT_SECURITY_POLICY
-};
+/** The headers every app file goes out with, for the countdown-server API origins the release's config.json names. */
+export function appHeaders(countdownApis?: readonly string[]): Readonly<Record<string, string>> {
+  return {
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'X-Frame-Options': 'DENY',
+    'Content-Security-Policy-Report-Only': contentSecurityPolicy(countdownApis),
+    'Reporting-Endpoints': `csp="${CSP_REPORT_URL}"`
+  };
+}
+
+/** The origin of config.json's `countdownApi` (web/src/config/runtimeConfig.ts), or null when it names none. */
+export function countdownApiOrigin(config: string): string | null {
+  try {
+    const api = (JSON.parse(config) as { countdownApi?: unknown } | null)?.countdownApi;
+    if (typeof api !== 'string') return null;
+    const url = new URL(api);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The headers for the release in `root`, from its config.json. */
+async function headersFor(root: string): Promise<Readonly<Record<string, string>>> {
+  let origin: string | null = null;
+  try {
+    origin = countdownApiOrigin(await readFile(path.join(root, 'config.json'), 'utf8'));
+  } catch {
+    // No config.json: the policy names both countdown-servers.
+  }
+  return appHeaders(origin ? [origin] : undefined);
+}
 
 /**
  * The file of the app in `folder` that a GET of `url` asks for, or null when there is none (or the URL is not a plain
@@ -101,11 +144,13 @@ export const APP_HEADERS: Readonly<Record<string, string>> = {
  */
 export function appFiles(folder: string, kioskName?: string): (url: string) => Promise<AppFile | null> {
   let root: string | null = null;
+  let headers: Readonly<Record<string, string>> | null = null;
   return async url => {
     // Until the first release is installed there is no folder; it is looked for again on the next request.
     root ??= await resolved(folder);
     const base = root;
     if (!base) return null;
+    headers ??= await headersFor(base);
     const file = fileFor(base, url);
     if (!file) return null;
     try {
@@ -113,7 +158,7 @@ export function appFiles(folder: string, kioskName?: string): (url: string) => P
       const read = await readFile(file);
       const body = relative === 'index.html' && kioskName ? withKioskName(read, kioskName) : read;
       const cache = relative.startsWith(`assets${path.sep}`) ? IMMUTABLE : REVALIDATE;
-      return { type: TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream', body, cache };
+      return { type: TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream', body, cache, headers };
     } catch {
       return null;
     }

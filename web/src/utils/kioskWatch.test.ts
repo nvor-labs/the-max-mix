@@ -45,6 +45,15 @@ describe('startKioskWatch', () => {
     ]);
   });
 
+  it('copies Content-Security-Policy violations too, though they are warnings', () => {
+    stop = startKioskWatch();
+    debugLog('warn', 'csp', 'report: img-src would block https://example.com/x.png');
+    const bodies = fetchMock.mock.calls.map(([, init]) => JSON.parse((init as RequestInit).body as string) as unknown);
+    expect(bodies).toEqual([
+      { level: 'warn', source: 'csp', message: 'report: img-src would block https://example.com/x.png' }
+    ]);
+  });
+
   it('stays quiet when the kiosk service does not answer', async () => {
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
     const warn = vi.spyOn(console, 'warn');
