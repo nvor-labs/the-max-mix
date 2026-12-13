@@ -7,7 +7,7 @@ Only the latest release receives security fixes.
 ## Reporting a vulnerability
 
 Please do not open a public issue. Report it privately through GitHub:
-[Security > Report a vulnerability](https://github.com/nvorkinn/the-max-mix/security/advisories/new).
+[Security > Report a vulnerability](https://github.com/nvor-labs/the-max-mix/security/advisories/new).
 
 Useful details: what you found, the commit or the date you saw it, steps to reproduce, and the impact (for example exposure of a
 Spotify refresh token). You can expect an initial reply within a few days.

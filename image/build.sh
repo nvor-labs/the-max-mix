@@ -589,7 +589,7 @@ card() {
           + ([$screens[0][] | select((.image // "") == $card.image) | .name] | " For: " + join(", ") + ".")
         ),
         icon: $base.icon,
-        website: "https://github.com/nvorkinn/the-max-mix",
+        website: "https://github.com/nvor-labs/the-max-mix",
         url: $card.url,
         extract_size: $extract_size,
         extract_sha256: $card.extract_sha256,

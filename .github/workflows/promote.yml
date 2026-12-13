@@ -16,7 +16,7 @@ name: Promote
 #      unchanged, on a six-partition A/B card (image/build.sh card), one card for each image in image/screens.json (the
 #      plain one, and one for each screen that needs its own config.txt lines). They go on one rolling pre-release,
 #      flash-image, so their links never change:
-#        https://github.com/nvorkinn/the-max-mix/releases/download/flash-image/the-max-mix.rpi-imager-manifest
+#        https://github.com/nvor-labs/the-max-mix/releases/download/flash-image/the-max-mix.rpi-imager-manifest
 #      It is a pre-release so that releases/latest, which stable Pis and the app follow, never points at it.
 # One job does all three, in that order, so that the 1.1 GB bundle and the 1.9 GB of cards go from the runner's disk
 # straight to their releases: passing them to other jobs as artifacts took up to four minutes of a run. The release is

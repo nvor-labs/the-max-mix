@@ -288,7 +288,7 @@ The kiosk is a Raspberry Pi 4 or 5 with a touch screen, running the app in Chrom
 screen can be a DSI panel or an HDMI one, of any size, resolution or aspect ratio, landscape or turned on its side (such
 as the Raspberry Pi Touch Display 2, a 1200x1920 portrait panel); the Pi reads the screen's mode from its EDID at each
 start, and the kiosk's settings can rotate or scale it. With no connection, the app opens its Wi-Fi settings. Flash it with Raspberry Pi Imager from the
-list at `https://github.com/nvorkinn/the-max-mix/releases/download/flash-image/the-max-mix.rpi-imager-manifest` and power
+list at `https://github.com/nvor-labs/the-max-mix/releases/download/flash-image/the-max-mix.rpi-imager-manifest` and power
 on. Imager's device list there names each Pi with each screen it goes with; choosing the screen gives the card that
 screen's own boot settings ([image/README.md](image/README.md#the-pis-own-settings)). A card flashed again starts as a new kiosk: its first boot formats the data partition, which Imager leaves as it was.
 

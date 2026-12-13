@@ -30,7 +30,7 @@ import type { UpdateIO, UpdateState } from './image-update.ts';
 import type { Progress, Rauc, Slot } from './rauc.ts';
 import type { RegistryChannel } from './registry.ts';
 
-const RELEASES = 'https://github.com/nvorkinn/the-max-mix/releases';
+const RELEASES = 'https://github.com/nvor-labs/the-max-mix/releases';
 const STABLE_POINTER = `${RELEASES}/latest/download/bundle.txt`;
 const BETA_POINTER = `${RELEASES}/download/beta/bundle.txt`;
 /** The bundle of v1.0.1, the release after the one the Pi runs. */
