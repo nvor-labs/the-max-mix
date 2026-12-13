@@ -47,7 +47,7 @@ const REVALIDATE = 'no-cache';
 /** This server, where the app is served from and which it calls for everything on the Pi (web/src/utils/kioskService.ts). */
 const KIOSK = '127.0.0.1:7341';
 /** Where Chromium sends the policy's violation reports (server.ts, POST /csp-report). */
-export const CSP_REPORT_URL = `http://${KIOSK}/csp-report`;
+const CSP_REPORT_URL = `http://${KIOSK}/csp-report`;
 /**
  * countdown-server's screens' API when the release's config.json names none that can be read: both servers' (the dev
  * one, countdown.build, that check builds and beta use, and the production one, countdown.run, that stable uses).

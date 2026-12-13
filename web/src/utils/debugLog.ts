@@ -97,7 +97,7 @@ export function captureBrowserErrors(): void {
 }
 
 /** A CSP violation in one line: whether it was only reported, what it would block or blocked, and where from. */
-export function describeViolation(event: SecurityPolicyViolationEvent): string {
+function describeViolation(event: SecurityPolicyViolationEvent): string {
   const verb = event.disposition === 'enforce' ? 'blocked' : 'would block';
   const where = event.sourceFile ? ` at ${event.sourceFile}:${event.lineNumber}` : '';
   return `${event.disposition}: ${event.effectiveDirective} ${verb} ${event.blockedURI || 'inline code'}${where}`;
