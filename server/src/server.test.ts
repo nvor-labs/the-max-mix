@@ -4,6 +4,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Action } from './actions.ts';
+import { appHeaders } from './app-files.ts';
 import { BluetoothError } from './bluetooth.ts';
 import type { Viewer } from './camera.ts';
 import { dump, exchange } from './fixtures.ts';
@@ -133,6 +134,7 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
   const volumes: [Choice, number][] = [];
   const played: SonosRequest[] = [];
   const logged: AppLog[] = [];
+  const cspLogged: string[] = [];
   const taken: string[] = [];
   const joined: ConnectRequest[] = [];
   const forgotten: string[] = [];
@@ -184,6 +186,9 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
     log: entry => {
       logged.push(entry);
     },
+    cspLog: entry => {
+      cspLogged.push(entry.message);
+    },
     wifi: {
       scan: () => Promise.resolve([{ ssid: 'Home', signal: 80, bars: 4, security: 'psk' }]),
       current: () => Promise.resolve('Home'),
@@ -209,7 +214,12 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
     app: url =>
       Promise.resolve(
         url.split('?', 1)[0] === '/'
-          ? { type: 'text/html; charset=utf-8', body: Buffer.from('<p>app</p>'), cache: 'no-cache' }
+          ? {
+              type: 'text/html; charset=utf-8',
+              body: Buffer.from('<p>app</p>'),
+              cache: 'no-cache',
+              headers: appHeaders(['https://api.countdown.build'])
+            }
           : null
       ),
     lyrics: query => {
@@ -361,6 +371,7 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
     volumes,
     played,
     logged,
+    cspLogged,
     taken,
     kept,
     joined,
@@ -967,6 +978,73 @@ describe('POST /heartbeat and /log', () => {
   });
 });
 
+/** POSTs a CSP report as Chromium does. */
+const report = (base: string, type: string, body: unknown, origin?: string) =>
+  fetch(`${base}/csp-report`, {
+    method: 'POST',
+    headers: { 'Content-Type': type, ...(origin !== undefined && { Origin: origin }) },
+    body: JSON.stringify(body)
+  });
+
+describe('POST /csp-report', () => {
+  it("writes one journal line per violation, from report-uri's and the Reporting API's reports", async () => {
+    const { deps, cspLogged } = fakes();
+    const base = await start(deps, LOCAL_ORIGIN);
+    const legacy = {
+      'csp-report': {
+        'document-uri': 'http://127.0.0.1:7341/',
+        'effective-directive': 'img-src',
+        'blocked-uri': 'https://images.example/a/b.jpg?token=secret',
+        'source-file': 'http://127.0.0.1:7341/assets/index-1a2b3c.js?v=1',
+        'line-number': 12,
+        disposition: 'report'
+      }
+    };
+    expect((await report(base, 'application/csp-report', legacy, LOCAL_ORIGIN)).status).toBe(204);
+    const batch = [
+      {
+        type: 'csp-violation',
+        url: 'http://127.0.0.1:7341/',
+        body: { effectiveDirective: 'style-src-elem', blockedURL: 'inline', disposition: 'enforce', lineNumber: 0 }
+      },
+      { type: 'deprecation', body: { id: 'x' } },
+      {
+        type: 'csp-violation',
+        body: { effectiveDirective: 'img-src', blockedURL: 'data:image/png;base64,AAAA', disposition: 'report' }
+      }
+    ];
+    // The Reporting API's uploads may come with no Origin, or "null".
+    expect((await report(base, 'application/reports+json', batch)).status).toBe(204);
+    expect((await report(base, 'application/reports+json', batch.slice(0, 1), 'null')).status).toBe(204);
+    expect(cspLogged).toEqual([
+      'report: img-src would block https://images.example at http://127.0.0.1:7341/assets/index-1a2b3c.js:12',
+      'enforce: style-src-elem blocked inline',
+      'report: img-src would block data',
+      'enforce: style-src-elem blocked inline'
+    ]);
+  });
+
+  it("refuses another page's origin, other media types and bodies that are too large", async () => {
+    const { deps, cspLogged } = fakes();
+    const base = await start(deps, LOCAL_ORIGIN);
+    const body = { 'csp-report': { 'effective-directive': 'img-src', 'blocked-uri': 'https://x.example/' } };
+    expect((await report(base, 'application/csp-report', body, 'https://evil.example')).status).toBe(403);
+    expect((await report(base, 'text/plain', body)).status).toBe(415);
+    const huge = { 'csp-report': { 'effective-directive': 'img-src', 'blocked-uri': 'x'.repeat(20_000) } };
+    expect((await report(base, 'application/csp-report', huge)).status).toBe(503);
+    expect((await report(base, 'application/csp-report', { nothing: true })).status).toBe(204);
+    expect(cspLogged).toEqual([]);
+  });
+
+  it("takes reports from the app's origin when the app is hosted", async () => {
+    const { deps, cspLogged } = fakes();
+    const base = await start(deps);
+    const body = { 'csp-report': { 'effective-directive': 'connect-src', 'blocked-uri': 'https://x.example/y' } };
+    expect((await report(base, 'application/csp-report; charset=utf-8', body, ORIGIN)).status).toBe(204);
+    expect(cspLogged).toEqual(['report: connect-src would block https://x.example']);
+  });
+});
+
 describe('GET /health', () => {
   it('says how long ago the app last sent a heartbeat, to kiosk-health on this machine', async () => {
     const { deps } = fakes();
@@ -1101,6 +1179,19 @@ describe('journalLog', () => {
     now = 60_000;
     log({ level: 'warn', source: '', message: 'later' });
     expect(lines.slice(30)).toEqual(['app: 5 more log lines were dropped', 'app warn: later']);
+  });
+
+  it('starts each line with the name it is given', () => {
+    const lines: string[] = [];
+    const log = journalLog(
+      line => {
+        lines.push(line);
+      },
+      () => 0,
+      'csp'
+    );
+    log({ level: 'warn', source: '', message: 'report: img-src would block https://x.example' });
+    expect(lines).toEqual(['csp warn: report: img-src would block https://x.example']);
   });
 
   it('writes an app error as an error and an app warning as a warning', () => {
@@ -1468,6 +1559,8 @@ describe('the app installed on the Pi', () => {
     expect(page.headers.get('cache-control')).toBe('no-cache');
     expect(page.headers.get('x-content-type-options')).toBe('nosniff');
     expect(page.headers.get('x-frame-options')).toBe('DENY');
+    expect(page.headers.get('content-security-policy-report-only')).toContain('report-to csp');
+    expect(page.headers.get('reporting-endpoints')).toBe('csp="http://127.0.0.1:7341/csp-report"');
     await expect(page.text()).resolves.toBe('<p>app</p>');
     expect((await fetch(`${base}/assets/missing.js`)).status).toBe(404);
   });

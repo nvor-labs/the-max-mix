@@ -183,6 +183,23 @@ const style = (rows: number): string => `
 `;
 
 /**
+ * Gives the shadow root its styles as a constructed style sheet, which a `style-src 'self'` policy allows (an inline
+ * <style> needs 'unsafe-inline'). Where constructed sheets are missing (jsdom), it falls back to a <style>.
+ */
+export function adoptStyle(root: ShadowRoot, css: string): void {
+  const Sheet = root.ownerDocument.defaultView?.CSSStyleSheet;
+  if (Sheet && 'adoptedStyleSheets' in root && 'replaceSync' in Sheet.prototype) {
+    const sheet = new Sheet();
+    sheet.replaceSync(css);
+    root.adoptedStyleSheets = [sheet];
+    return;
+  }
+  const element = root.ownerDocument.createElement('style');
+  element.textContent = css;
+  root.append(element);
+}
+
+/**
  * Shows the keyboard whenever a text field of `doc` has focus. Returns a function that removes it again. The keyboard
  * goes in `mount` (the whole page unless given): the app puts it inside its open dialog, as a modal dialog makes the rest of the page untouchable.
  */
@@ -198,13 +215,12 @@ export function start(
   const host = doc.createElement('div');
   host.style.display = 'none';
   const root = host.attachShadow({ mode: 'open' });
-  const sheet = doc.createElement('style');
-  sheet.textContent = style(layouts.letters.length);
+  adoptStyle(root, style(layouts.letters.length));
   const board = doc.createElement('div');
   board.className = 'board';
   board.setAttribute('role', 'group');
   board.setAttribute('aria-label', 'On-screen keyboard');
-  root.append(sheet, board);
+  root.append(board);
 
   let page: Page = 'letters';
   let isShifted = false;

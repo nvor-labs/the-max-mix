@@ -26,13 +26,16 @@ export function startKioskWatch(): () => void {
     if (isShowing()) send('/heartbeat');
   }, HEARTBEAT_MS);
 
-  // Errors only (from the start of the page), each once: a repeat of the last entry bumps its counter, not its id.
+  // Errors and Content-Security-Policy violations only (from the start of the page), each once: a repeat of the last
+  // entry bumps its counter, not its id. The kiosk service writes at most 30 lines a minute.
   let lastId = 0;
   const copyErrors = () => {
     for (const entry of getDebugEntries()) {
       if (entry.id <= lastId) continue;
       lastId = entry.id;
-      if (entry.level === 'error') send('/log', { level: entry.level, source: entry.source, message: entry.message });
+      if (entry.level === 'error' || entry.source === 'csp') {
+        send('/log', { level: entry.level, source: entry.source, message: entry.message });
+      }
     }
   };
   copyErrors();

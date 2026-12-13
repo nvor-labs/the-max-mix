@@ -59,10 +59,21 @@ describe('debugLog', () => {
     rejection.reason = 'nope';
     window.dispatchEvent(rejection);
     const violation = Object.assign(new Event('securitypolicyviolation'), {
+      disposition: 'report',
       effectiveDirective: 'connect-src',
-      blockedURI: 'https://example.com/x'
+      blockedURI: 'https://example.com/x',
+      sourceFile: 'http://127.0.0.1:7341/assets/index-1a2b3c.js',
+      lineNumber: 12
     });
     document.dispatchEvent(violation);
+    const enforced = Object.assign(new Event('securitypolicyviolation'), {
+      disposition: 'enforce',
+      effectiveDirective: 'style-src-elem',
+      blockedURI: '',
+      sourceFile: '',
+      lineNumber: 0
+    });
+    document.dispatchEvent(enforced);
     expect(error).toHaveBeenCalledWith('bad', { code: 7 });
     expect(warn).toHaveBeenCalledWith('careful');
     expect(getDebugEntries().map(entry => [entry.level, entry.source, entry.message])).toEqual([
@@ -70,7 +81,12 @@ describe('debugLog', () => {
       ['warn', 'console', 'careful'],
       ['error', 'page', 'Script error.'],
       ['error', 'promise', 'nope'],
-      ['warn', 'csp', 'connect-src would block https://example.com/x']
+      [
+        'warn',
+        'csp',
+        'report: connect-src would block https://example.com/x at http://127.0.0.1:7341/assets/index-1a2b3c.js:12'
+      ],
+      ['warn', 'csp', 'enforce: style-src-elem blocked inline code']
     ]);
   });
 });

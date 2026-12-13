@@ -27,10 +27,14 @@ THE MAX MIX is a client-only app: static files that run in the browser. The kios
 - **Cross-site scripting matters more.** Script running in the page's origin can read `localStorage`. The app renders
   Spotify's text as plain text and ships no user-supplied HTML, but keep the origin dedicated: do not host other apps
   on the same origin, and keep dependencies up to date. The kiosk server sends the app with
-  `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options` and a Content-Security-Policy (`APP_HEADERS` in
-  `server/src/app-files.ts`): scripts only from the app itself (plus WebAssembly, no eval), connections only to the
-  kiosk server, countdown-server, Spotify and NRK. The policy is report-only for now: violations show in the debug
-  console (source "csp") until it is checked on a Pi and enforced.
+  `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options` and a Content-Security-Policy (`appHeaders` in
+  `server/src/app-files.ts`): nothing by default; scripts and styles only from the app itself (plus WebAssembly, no
+  eval, and no inline script or style); images from the app, the kiosk server, countdown-server, Spotify's CDNs and
+  NRK; audio from NRK (and Telenor's CDN, where its MP3s redirect); connections only to the kiosk server,
+  countdown-server (the API the release's `config.json` names), Spotify and NRK; no plugins, frames, forms or `<base>`.
+  The policy is report-only for now: each violation goes to the kiosk server's journal (`POST /csp-report`, and the
+  page's own reports through `POST /log`) and shows in the debug console (source "csp"). It is enforced once
+  `journalctl _SYSTEMD_USER_UNIT=kiosk-server.service | grep csp` comes back empty on a beta and a stable Pi.
 - **The kiosk's image.** Each Pi installs, as its whole OS, the RAUC bundle on its channel's GitHub release: the latest
   release, or the current beta release. RAUC installs only a bundle signed with the key whose certificate is in the
   image (`image/rootfs/etc/rauc/keyring.pem`); the private key is in OpenBao, and only the Release and Promote workflows
@@ -47,7 +51,8 @@ THE MAX MIX is a client-only app: static files that run in the browser. The kios
 - **The kiosk's local service.** `server/` runs as the `kiosk` user and listens on 127.0.0.1:7341 only (the unit
   also denies every other address). It answers the app's origin alone: CORS names that origin, and every POST and every
   WebSocket without its `Origin` header is refused (browsers do not apply CORS to a WebSocket), so no other web page can
-  trigger an action. A request names one of a few fixed actions and carries no command: update (a WebSocket that streams
+  trigger an action. The one exception is `POST /csp-report`, which also takes a report with no `Origin` (the Reporting
+  API's uploads may carry none) but only writes violation reports to the journal, at most 30 lines a minute. A request names one of a few fixed actions and carries no command: update (a WebSocket that streams
   the pull's and the restart's journal), restart or reboot the Pi, turn the screen on, or route the
   sound to at most 16 speaker names. Routing only links the browser's audio stream to PipeWire sinks with `pw-link`;
   commands run by absolute path with an argument list and no shell. The polkit rule (`50-kiosk-power.rules`) lets the

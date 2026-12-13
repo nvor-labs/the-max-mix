@@ -1,9 +1,11 @@
 // @vitest-environment node
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { APP_HEADERS, appFiles, CONTENT_SECURITY_POLICY, fileFor } from './app-files.ts';
+import { appFiles, appHeaders, contentSecurityPolicy, countdownApiOrigin, fileFor } from './app-files.ts';
 
 const folders: string[] = [];
 
@@ -87,54 +89,113 @@ describe('appFiles', () => {
   });
 });
 
-describe('APP_HEADERS', () => {
-  /** The policy's sources for each directive. */
+/** The policy's sources for each directive. */
+function directivesOf(policy: string): (directive: string) => string[] {
   const directives = new Map(
-    CONTENT_SECURITY_POLICY.split(';').map(part => {
+    policy.split(';').map(part => {
       const [name = '', ...sources] = part.trim().split(/\s+/);
       return [name, sources] as const;
     })
   );
-  const sources = (directive: string) => directives.get(directive) ?? [];
+  return directive => directives.get(directive) ?? [];
+}
 
-  it('sends the Content-Security-Policy report-only, beside the other security headers', () => {
-    expect(APP_HEADERS['Content-Security-Policy-Report-Only']).toBe(CONTENT_SECURITY_POLICY);
-    expect(APP_HEADERS).not.toHaveProperty('Content-Security-Policy');
-    expect(APP_HEADERS).toMatchObject({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY' });
+/** config.json as image/build.sh's app_config writes it for `countdown` (dev or production). */
+function appConfig(countdown: 'dev' | 'production'): string {
+  const script = new URL('../../image/build.sh', import.meta.url).pathname;
+  const build = readFileSync(script, 'utf8');
+  const at = build.indexOf('app_config() {');
+  const end = build.indexOf('\n}\n', at);
+  return execFileSync(
+    '/bin/bash',
+    ['-c', `${build.slice(at, end + 2)}\napp_config "$1" v1.2.3`, 'app_config', countdown],
+    {
+      encoding: 'utf8'
+    }
+  );
+}
+
+describe('appHeaders', () => {
+  const policy = contentSecurityPolicy(['https://api.countdown.run']);
+  const sources = directivesOf(policy);
+
+  it('sends the Content-Security-Policy report-only, with where to report, beside the other security headers', () => {
+    const headers = appHeaders(['https://api.countdown.run']);
+    expect(headers['Content-Security-Policy-Report-Only']).toBe(policy);
+    expect(headers).not.toHaveProperty('Content-Security-Policy');
+    expect(headers).toMatchObject({
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
+      'Reporting-Endpoints': 'csp="http://127.0.0.1:7341/csp-report"'
+    });
+    expect(sources('report-to')).toEqual(['csp']);
+    expect(sources('report-uri')).toEqual(['http://127.0.0.1:7341/csp-report']);
   });
 
-  it('lets scripts come only from the app, with WebAssembly but no eval or inline script', () => {
-    expect(sources('default-src')).toEqual(["'self'"]);
+  it('allows nothing by default: scripts and styles only from the app, with WebAssembly but no eval or inline code', () => {
+    expect(sources('default-src')).toEqual(["'none'"]);
     expect(sources('script-src')).toEqual(["'self'", "'wasm-unsafe-eval'"]);
-    expect(sources('object-src')).toEqual(["'none'"]);
-    expect(sources('frame-ancestors')).toEqual(["'none'"]);
+    expect(sources('style-src')).toEqual(["'self'"]);
+    expect(sources('font-src')).toEqual(["'self'"]);
+    expect(sources('worker-src')).toEqual(["'self'"]);
+    expect(policy).not.toContain("'unsafe-inline'");
+    expect(policy).not.toContain("'unsafe-eval'");
+    for (const directive of ['object-src', 'base-uri', 'form-action', 'frame-ancestors']) {
+      expect(sources(directive)).toEqual(["'none'"]);
+    }
   });
 
-  it("covers the kiosk server's HTTP and WebSockets, Spotify and NRK", () => {
+  it("covers the kiosk server, countdown-server, Spotify's images and NRK's audio", () => {
     expect(sources('connect-src')).toEqual(
       expect.arrayContaining([
         'http://127.0.0.1:7341',
         'ws://127.0.0.1:7341',
+        'https://api.countdown.run',
         'https://api.spotify.com',
         'https://accounts.spotify.com',
-        'https://*.nrk.no'
+        'https://*.nrk.no',
+        'https://nrk-pod-pd.telenorcdn.net'
       ])
     );
     expect(sources('img-src')).toEqual(
-      expect.arrayContaining(['http://127.0.0.1:7341', 'https://i.scdn.co', 'https://mosaic.scdn.co', 'blob:'])
+      expect.arrayContaining(['http://127.0.0.1:7341', 'https://api.countdown.run', 'https://*.scdn.co', 'blob:'])
     );
-    expect(sources('media-src')).toEqual(expect.arrayContaining(['blob:', 'https://*.nrk.no']));
-    // The voice assistant is reached only through the kiosk server's /voice socket.
-    expect(CONTENT_SECURITY_POLICY).not.toContain('6055');
+    expect(sources('media-src')).toEqual(['blob:', 'https://*.nrk.no', 'https://nrk-pod-pd.telenorcdn.net']);
+    // The settings site is only ever a QR code.
+    expect(policy).not.toContain('app.countdown');
   });
 
-  it("covers the countdown-server origins the app's config names", async () => {
-    const config = JSON.parse(
-      await readFile(new URL('../../web/public/config.json', import.meta.url), 'utf8')
-    ) as Record<string, unknown>;
-    const names = [config['countdownServer'], config['countdownApi']].filter(name => typeof name === 'string');
-    expect(names).toHaveLength(2);
-    const origins = names.map(name => new URL(name).origin);
-    expect(sources('connect-src')).toEqual(expect.arrayContaining(origins));
+  it('names both countdown-servers when the config names none', () => {
+    const fallback = directivesOf(contentSecurityPolicy());
+    for (const directive of ['connect-src', 'img-src']) {
+      expect(fallback(directive)).toEqual(
+        expect.arrayContaining(['https://api.countdown.build', 'https://api.countdown.run'])
+      );
+    }
+  });
+});
+
+describe('countdownApiOrigin', () => {
+  it('reads the countdown-server API origin from the dev and the production config.json', async () => {
+    expect(countdownApiOrigin(appConfig('dev'))).toBe('https://api.countdown.build');
+    expect(countdownApiOrigin(appConfig('production'))).toBe('https://api.countdown.run');
+    const local = await readFile(new URL('../../web/public/config.json', import.meta.url), 'utf8');
+    expect(countdownApiOrigin(local)).toBe('https://api.countdown.build');
+  });
+
+  it('reads nothing from a config without one', () => {
+    expect(countdownApiOrigin('{}')).toBeNull();
+    expect(countdownApiOrigin('not json')).toBeNull();
+    expect(countdownApiOrigin('{"countdownApi": "javascript:alert(1)"}')).toBeNull();
+  });
+
+  it("puts the release's countdown-server in the policy its files go out with", async () => {
+    const { folder, current } = await release();
+    await writeFile(path.join(folder, 'config.json'), appConfig('production'));
+    const page = await appFiles(current)('/');
+    const sources = directivesOf(page?.headers['Content-Security-Policy-Report-Only'] ?? '');
+    expect(sources('connect-src')).toContain('https://api.countdown.run');
+    expect(sources('img-src')).toContain('https://api.countdown.run');
+    expect(page?.headers['Content-Security-Policy-Report-Only']).not.toContain('countdown.build');
   });
 });
