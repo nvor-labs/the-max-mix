@@ -7,8 +7,8 @@ import type { NetworkInterfaceInfo } from 'node:os';
  * (eth… or en…), else any other that isn't the Pi's own loopback. Null when it has none.
  */
 export function lanAddress(interfaces: NodeJS.Dict<NetworkInterfaceInfo[]>): string | null {
-  const named = Object.entries(interfaces).flatMap(([name, infos]) =>
-    (infos ?? [])
+  const named = Object.entries(interfaces).flatMap(([name, infos = []]) =>
+    infos
       .filter(info => info.family === 'IPv4' && !info.internal)
       .map(info => ({ name, address: info.address }))
   );

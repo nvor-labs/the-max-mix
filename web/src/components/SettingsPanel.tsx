@@ -139,7 +139,7 @@ export default function SettingsPanel({
   onShow,
   deviceConfig,
   onDeviceConfigSave,
-  onDeviceConfigReload,
+  onDeviceConfigReload = noop,
   onOpenDebug,
   onWifiJoined,
   onPhoneSetup
@@ -173,7 +173,7 @@ export default function SettingsPanel({
   switch (current.id) {
     case 'general': {
       page = deviceConfig && onDeviceConfigSave && (
-        <GeneralSettings config={deviceConfig} onSave={onDeviceConfigSave} onReload={onDeviceConfigReload ?? noop} />
+        <GeneralSettings config={deviceConfig} onSave={onDeviceConfigSave} onReload={onDeviceConfigReload} />
       );
       break;
     }
