@@ -7,7 +7,7 @@ import type { Candidate, GetJson, LyricsSource } from './lyrics-sources.ts';
 
 const API = 'https://lrclib.net/api';
 // LRCLIB asks clients to name themselves, and allows a named one more requests.
-const HEADERS = { 'User-Agent': 'THE MAX MIX (https://github.com/nvorkinn/the-max-mix)' };
+const HEADERS = { 'User-Agent': 'THE MAX MIX (https://github.com/nvor-labs/the-max-mix)' };
 /** How many songs' records are kept, so the kinds of lyrics of one song take one request. */
 const RECORDS_KEPT = 20;
 // LRCLIB answers 503 not only when it is busy but also for a song it does not have, so that is "nothing found" too.

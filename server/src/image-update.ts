@@ -26,7 +26,7 @@
 import type { Rauc } from './rauc.ts';
 import type { RegistryChannel } from './registry.ts';
 
-const REPO = 'nvorkinn/the-max-mix';
+const REPO = 'nvor-labs/the-max-mix';
 /**
  * On every release and pre-release, the file that names its bundle (its download URL). Each release's bundle has a name
  * of its own and is never replaced, because RAUC streams it with range requests: a Pi in the middle of an install keeps
