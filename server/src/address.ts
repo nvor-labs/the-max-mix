@@ -8,9 +8,7 @@ import type { NetworkInterfaceInfo } from 'node:os';
  */
 export function lanAddress(interfaces: NodeJS.Dict<NetworkInterfaceInfo[]>): string | null {
   const named = Object.entries(interfaces).flatMap(([name, infos = []]) =>
-    infos
-      .filter(info => info.family === 'IPv4' && !info.internal)
-      .map(info => ({ name, address: info.address }))
+    infos.filter(info => info.family === 'IPv4' && !info.internal).map(info => ({ name, address: info.address }))
   );
   const first = (wanted: RegExp) => named.find(({ name }) => wanted.test(name))?.address;
   return first(/^wl/) ?? first(/^(eth|en)/) ?? named[0]?.address ?? null;
