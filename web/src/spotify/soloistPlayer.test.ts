@@ -13,6 +13,7 @@ import {
 } from '../test/soloistFixtures';
 import type { SpotifyDevice } from '../types';
 import { getDevices } from './api';
+import { recordSpotifyRetryAfter, resetSpotifyRateLimit, SpotifyApiError } from './http';
 import { DETAILS_WAIT_MS, SoloistPlayer, soloistTrack } from './soloistPlayer';
 import type { SoloistHandlers } from './soloistPlayer';
 
@@ -82,6 +83,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  resetSpotifyRateLimit();
 });
 
 describe('soloistTrack', () => {
@@ -155,6 +157,53 @@ describe('SoloistPlayer', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(getDevices).toHaveBeenCalledTimes(3);
     await vi.advanceTimersByTimeAsync(12_000);
+    expect(on.onReady).toHaveBeenCalledExactlyOnceWith('soloist-1');
+  });
+
+  describe("Soloist's own device id, from kiosk-server", () => {
+    const connectWithId = (id: string) => {
+      const on = handlers();
+      const player = new SoloistPlayer(on);
+      player.connect();
+      const socket = latestFakeSocket();
+      socket.open();
+      socket.receive({ type: 'bridge', connected: true });
+      socket.receive({ ...authState(false), device_id: id });
+      return { on, player, socket };
+    };
+
+    it("is ready at once under the id, and checks Spotify's list once, taking its id when it differs", async () => {
+      vi.mocked(getDevices).mockResolvedValue({ devices: [{ id: 'web-id', name: RECORDED_DEVICE_NAME }] });
+      const { on } = connectWithId('own-id');
+      expect(on.onReady).toHaveBeenCalledExactlyOnceWith('own-id');
+      await settle();
+      expect(getDevices).toHaveBeenCalledOnce();
+      expect(on.onReady).toHaveBeenLastCalledWith('web-id');
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(getDevices).toHaveBeenCalledOnce();
+    });
+
+    it('plays while the Web API quota is used up, without asking the Web API at all', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(Response.json({ error: { reason: 'QUOTA_EXCEEDED' } }, { status: 429 }))
+      );
+      const { fetchSpotify } = await import('./http');
+      await fetchSpotify('https://api.spotify.com/v1/me/player', {});
+      const { on } = connectWithId('own-id');
+      await settle();
+      expect(on.onReady).toHaveBeenCalledExactlyOnceWith('own-id');
+      expect(getDevices).not.toHaveBeenCalled();
+    });
+  });
+
+  it('does not look Soloist up against a Web API that asked the app to wait, nor while the quota is used up', async () => {
+    recordSpotifyRetryAfter(new SpotifyApiError('Too many requests', 429, 40));
+    const { on } = connected(false);
+    await vi.advanceTimersByTimeAsync(39_000);
+    expect(getDevices).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(getDevices).toHaveBeenCalledOnce();
     expect(on.onReady).toHaveBeenCalledExactlyOnceWith('soloist-1');
   });
 

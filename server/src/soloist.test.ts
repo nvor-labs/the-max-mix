@@ -5,8 +5,9 @@ import { EventEmitter } from 'node:events';
 import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchSoloistKey, SoloistPlayer, validSoloistRequest } from './soloist.ts';
+import { fetchSoloistKey, SoloistPlayer, soloistDeviceId, validSoloistRequest } from './soloist.ts';
 import type { FetchKey, KeyResult, SoloistRequest } from './soloist.ts';
 
 const REQUEST: SoloistRequest = { person: 'nikolai', server: 'https://api.countdown.build', secret: 'device-secret' };
@@ -14,6 +15,7 @@ const REQUEST: SoloistRequest = { person: 'nikolai', server: 'https://api.countd
 /** Stands in for a running Soloist: it exits when killed, or when a test says so. */
 class FakeChild extends EventEmitter {
   exitCode: number | null = null;
+  readonly stdout = new PassThrough();
   readonly signals: string[] = [];
   kill(signal: string): boolean {
     this.signals.push(signal);
@@ -41,7 +43,11 @@ async function player() {
   const children: FakeChild[] = [];
   const runs: string[][] = [];
   const fetchKey = vi.fn<FetchKey>(request => Promise.resolve(KEYS[request.person] ?? { error: 'no-key' }));
+  const deviceIds: (string | null)[] = [];
   const soloist = new SoloistPlayer({
+    onDeviceId: id => {
+      deviceIds.push(id);
+    },
     stateDir,
     deviceName: 'The Max Mix 4',
     fetchKey,
@@ -56,7 +62,7 @@ async function player() {
       return child as unknown as ChildProcess;
     }
   });
-  return { soloist, children, runs, fetchKey, stateDir };
+  return { soloist, children, runs, fetchKey, stateDir, deviceIds };
 }
 
 const argument = (args: string[] | undefined, flag: string) => args?.[args.indexOf(flag) + 1];
@@ -143,6 +149,37 @@ describe('SoloistPlayer', () => {
     expect(soloist.state).toBe('stopped');
     await new Promise(resolve => setTimeout(resolve, 30));
     expect(runs).toHaveLength(1);
+  });
+});
+
+describe("Soloist's device id", () => {
+  it('is read from the line Soloist prints once it is ready, and from no other', () => {
+    expect(soloistDeviceId('ready, device_name=Empire State of Mix device_id=568d069d-0a1b')).toBe('568d069d-0a1b');
+    expect(soloistDeviceId('INFO ready, device_name=The Max Mix 4 device_id=abc123')).toBe('abc123');
+    expect(soloistDeviceId('connecting, device_id=abc123')).toBeNull();
+    expect(soloistDeviceId('ready, device_name=x')).toBeNull();
+    expect(soloistDeviceId('ready, device_id=bad;id')).toBe('bad');
+  });
+
+  it('is passed on as Soloist prints it, even across chunks, and forgotten when it stops', async () => {
+    // eslint-disable-next-line unicorn/consistent-boolean-name -- a spy on stdout.write, not a boolean
+    const journal = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    try {
+      const { soloist, children, deviceIds } = await player();
+      await soloist.play(REQUEST);
+      const child = children[0];
+      child?.stdout.write('starting\nready, device_name=The Max Mix 4 dev');
+      child?.stdout.write('ice_id=568d069d\n');
+      await vi.waitFor(() => {
+        expect(deviceIds).toEqual([null, '568d069d']);
+      });
+      // Soloist's lines still reach the journal.
+      expect(journal).toHaveBeenCalledWith('starting\nready, device_name=The Max Mix 4 dev');
+      await soloist.stop();
+      expect(deviceIds.at(-1)).toBeNull();
+    } finally {
+      journal.mockRestore();
+    }
   });
 });
 

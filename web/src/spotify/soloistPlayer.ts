@@ -10,6 +10,7 @@
 import type { RepeatMode, Track } from '../types';
 import { KIOSK_SERVICE } from '../utils/kioskService';
 import { getDevices } from './api';
+import { getSpotifyRetryDelay, isSpotifyQuotaExceeded } from './http';
 import { isRecord, recordOf } from './parse';
 
 /** The service's WebSocket that joins the page to Soloist (server/src/soloist-socket.ts). */
@@ -356,8 +357,49 @@ export class SoloistPlayer {
     this.#handlers.onState(null);
   }
 
+  /** Tries the lookup again later: after the wait, which grows, and never while Spotify asked the app to wait. */
+  #lookUpLater(): void {
+    clearTimeout(this.#lookup);
+    // A used-up quota lifts only after a long while (spotify/http.ts), so it is looked at seldom meanwhile.
+    const wait = isSpotifyQuotaExceeded() ? DEVICE_RETRY_MAX_MS : Math.max(this.#lookupWait, getSpotifyRetryDelay());
+    this.#lookup = setTimeout(() => void this.#findDevice(), wait);
+    this.#lookupWait = Math.min(DEVICE_RETRY_MAX_MS, this.#lookupWait * 2);
+  }
+
+  /**
+   * Soloist's own device id, which kiosk-server reads from the line Soloist prints once it is ready and adds to its
+   * auth_state (server/src/soloist.ts): the player is ready without asking Spotify's Web API, so the kiosk plays even
+   * while the account's Web API quota is used up. Spotify's device list is still asked once, when it may be, in case
+   * it lists the player under another id.
+   */
+  #readyAs(id: string): void {
+    clearTimeout(this.#lookup);
+    this.#lookup = undefined;
+    this.#lookupWait = DEVICE_RETRY_MS;
+    this.#deviceId = id;
+    this.#handlers.onReady(id);
+    const name = this.#deviceName;
+    if (name === null || isSpotifyQuotaExceeded() || getSpotifyRetryDelay() > 0) return;
+    void getDevices()
+      .then(({ devices }) => {
+        const listed = devices.find(device => device.name === name)?.id;
+        if (listed && listed !== id && this.#deviceId === id && this.#isStillFor(name)) {
+          this.#deviceId = listed;
+          this.#handlers.onReady(listed);
+        }
+      })
+      .catch(() => {
+        // Soloist's own id stands.
+      });
+  }
+
   async #findDevice(): Promise<string | null> {
     if (this.#isLookingUp || !this.#isLoggedIn || this.#deviceName === null) return this.#deviceId;
+    // Not against a Web API that refuses: that only spends the requests the quota or the cooldown is about.
+    if (isSpotifyQuotaExceeded() || getSpotifyRetryDelay() > 0) {
+      this.#lookUpLater();
+      return null;
+    }
     this.#isLookingUp = true;
     const name = this.#deviceName;
     let found: string | null = null;
@@ -372,9 +414,7 @@ export class SoloistPlayer {
     // Soloist went, or another one came, while Spotify answered.
     if (!this.#isStillFor(name)) return null;
     if (found === null) {
-      clearTimeout(this.#lookup);
-      this.#lookup = setTimeout(() => void this.#findDevice(), this.#lookupWait);
-      this.#lookupWait = Math.min(DEVICE_RETRY_MAX_MS, this.#lookupWait * 2);
+      this.#lookUpLater();
       return null;
     }
     this.#lookupWait = DEVICE_RETRY_MS;
@@ -477,7 +517,10 @@ export class SoloistPlayer {
         this.#isLoggedIn = isLoggedIn;
         this.#setActive(message['is_active']);
         if (!isLoggedIn) this.#handlers.onSignedOut();
-        if (this.#isLoggedIn && this.#deviceId === null && this.#lookup === undefined) void this.#findDevice();
+        const ownId = text(message['device_id']);
+        const needsId = this.#isLoggedIn && this.#deviceId === null;
+        if (ownId && needsId) this.#readyAs(ownId);
+        else if (needsId && this.#lookup === undefined) void this.#findDevice();
         break;
       }
       case 'device_changed': {
