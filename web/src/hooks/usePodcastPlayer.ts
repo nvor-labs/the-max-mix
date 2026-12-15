@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { PodcastProgress } from 'countdown-api';
 import { attachSource } from '../podcasts/audio';
 import { fetchPlayback, reportProgress } from '../podcasts/api';
@@ -32,8 +32,10 @@ export interface PodcastPlayer {
   current: ShowEpisode | null;
   phase: PodcastPhase;
   isPlaying: boolean;
-  /** Seconds. */
-  position: number;
+  /** Where the episode is, in seconds; usePodcastPosition draws a component again as it moves. */
+  getPosition: () => number;
+  /** Calls `listener` each time the position moves; returns what stops it. */
+  subscribePosition: (listener: () => void) => () => void;
   duration: number;
   /** This kiosk's progress on each episode it has played since the shows were read. */
   local: LocalProgress;
@@ -51,6 +53,34 @@ export interface PodcastPlayer {
    * along with this tablet, whose slider then moves their volume, as Soloist's does).
    */
   setFullLevel: (full: boolean) => void;
+}
+
+/**
+ * The position, kept outside React's state: the audio moves it about four times a second while an episode plays, and
+ * only the components that show it (usePodcastPosition) are drawn again, not the whole app around the player.
+ */
+function createPositionStore() {
+  let seconds = 0;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => seconds,
+    set: (next: number) => {
+      if (next === seconds) return;
+      seconds = next;
+      for (const listener of listeners) listener();
+    },
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    }
+  };
+}
+
+/** Where `player`'s episode is, in seconds, drawing the component again each time it moves. */
+export function usePodcastPosition(player: Pick<PodcastPlayer, 'getPosition' | 'subscribePosition'>): number {
+  return useSyncExternalStore(player.subscribePosition, player.getPosition);
 }
 
 interface Session {
@@ -73,7 +103,8 @@ export function usePodcastPlayer(onPlay: () => void): PodcastPlayer {
   const [current, setCurrent] = useState<ShowEpisode | null>(null);
   const [phase, setPhase] = useState<PodcastPhase>('ready');
   const [isPlaying, setIsPlaying] = useState(false);
-  const [position, setPosition] = useState(0);
+  const [positionStore] = useState(createPositionStore);
+  const setPosition = positionStore.set;
   const [duration, setDuration] = useState(0);
   const [local, setLocal] = useState<LocalProgress>(() => new Map());
   const [volume, setVolume] = useState(storedVolume);
@@ -135,7 +166,7 @@ export function usePodcastPlayer(onPlay: () => void): PodcastPlayer {
     return () => {
       for (const [name, listener] of listeners) element.removeEventListener(name, listener);
     };
-  }, [audio, remember]);
+  }, [audio, remember, setPosition]);
 
   const close = useCallback(() => {
     const session = sessionRef.current;
@@ -203,7 +234,7 @@ export function usePodcastPlayer(onPlay: () => void): PodcastPlayer {
         });
       })();
     },
-    [audio, close, local, remember]
+    [audio, close, local, remember, setPosition]
   );
 
   const togglePlay = useCallback(() => {
@@ -230,7 +261,7 @@ export function usePodcastPlayer(onPlay: () => void): PodcastPlayer {
       element.currentTime = to;
       setPosition(to);
     },
-    [audio, duration]
+    [audio, duration, setPosition]
   );
 
   const skip = useCallback((seconds: number) => seek(audio().currentTime + seconds), [audio, seek]);
@@ -252,7 +283,8 @@ export function usePodcastPlayer(onPlay: () => void): PodcastPlayer {
     current,
     phase,
     isPlaying,
-    position,
+    getPosition: positionStore.get,
+    subscribePosition: positionStore.subscribe,
     duration,
     local,
     open,

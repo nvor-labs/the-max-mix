@@ -1,5 +1,6 @@
 // cspell:ignore dagsnytt atten
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, render, renderHook, waitFor } from '@testing-library/react';
+import { createElement } from 'react';
 import type { PodcastPlayback, StoredPodcasts } from 'countdown-api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fixture from '../../../vendor/countdown-api/src/countdown_api/fixtures/podcasts.json';
@@ -8,7 +9,8 @@ import * as audioModule from '../podcasts/audio';
 import { deferred } from '../test/deferred';
 import { defined } from '../test/defined';
 import { FakeAudio } from '../test/fakeAudio';
-import { BACK_S, FORWARD_S, usePodcastPlayer } from './usePodcastPlayer';
+import { BACK_S, FORWARD_S, usePodcastPlayer, usePodcastPosition } from './usePodcastPlayer';
+import type { PodcastPlayer } from './usePodcastPlayer';
 
 const PODCASTS = fixture.value as StoredPodcasts;
 const PLAYBACK = fixture.playback as PodcastPlayback;
@@ -57,7 +59,8 @@ describe('usePodcastPlayer', () => {
     expect(api.fetchPlayback).toHaveBeenCalledWith('dagsnytt_atten', PART_LISTENED.id);
     expect(audio().src).toBe(PLAYBACK.url);
     expect(audio().currentTime).toBe(1027);
-    expect(result.current).toMatchObject({ phase: 'ready', position: 1027, duration: 3539 });
+    expect(result.current).toMatchObject({ phase: 'ready', duration: 3539 });
+    expect(result.current.getPosition()).toBe(1027);
     expect(onPlay).toHaveBeenCalledOnce();
   });
 
@@ -83,7 +86,7 @@ describe('usePodcastPlayer', () => {
       await vi.advanceTimersByTimeAsync(PLAYBACK.report.first_after_s * 1000);
     });
     expect(report).toHaveBeenLastCalledWith('dagsnytt_atten', PART_LISTENED.id, 1032);
-    expect(result.current.position).toBe(1032);
+    expect(result.current.getPosition()).toBe(1032);
     act(() => {
       audio().advance(3);
       result.current.togglePlay();
@@ -91,6 +94,38 @@ describe('usePodcastPlayer', () => {
     expect(result.current.isPlaying).toBe(false);
     expect(report).toHaveBeenLastCalledWith('dagsnytt_atten', PART_LISTENED.id, 1035);
     expect(result.current.local.get(PART_LISTENED.id)).toEqual({ position_s: 1035, finished: false });
+  });
+
+  it('moves the position on without drawing the app again: only what shows it draws', async () => {
+    vi.spyOn(api, 'fetchPlayback').mockResolvedValue(PLAYBACK);
+    vi.spyOn(api, 'reportProgress').mockResolvedValue(true);
+    let appRenders = 0;
+    const shown: number[] = [];
+    let player: PodcastPlayer | undefined;
+    function Position({ of }: Readonly<{ of: PodcastPlayer }>) {
+      shown.push(usePodcastPosition(of));
+      return null;
+    }
+    function App() {
+      appRenders += 1;
+      player = usePodcastPlayer(() => {});
+      return createElement(Position, { of: player });
+    }
+    render(createElement(App));
+    act(() => {
+      defined(player).open({ show: DAGSNYTT, episode: PART_LISTENED });
+    });
+    await waitFor(() => {
+      expect(defined(player).isPlaying).toBe(true);
+    });
+    const before = appRenders;
+    for (const seconds of [1, 1, 1, 1]) {
+      act(() => {
+        audio().advance(seconds);
+      });
+    }
+    expect(appRenders).toBe(before);
+    expect(shown.at(-1)).toBe(1031);
   });
 
   it('marks an episode played at its end', async () => {
