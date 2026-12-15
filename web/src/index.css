@@ -289,6 +289,28 @@
 .app-tab-panel[hidden] {
   display: none;
 }
+/*
+  What a tab shows in its place when it failed to draw (ErrorBoundary.tsx): a line saying so and a large button to try
+  again, centred under the tab bar.
+*/
+.tab-failed {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  padding: calc(var(--float-bar) + 16px) 32px 24px;
+  color: var(--muted);
+  font-size: 22px;
+  text-align: center;
+}
+.tab-failed .button {
+  min-height: 72px;
+  padding: 0 32px;
+  font-size: 20px;
+}
 @media (height <= 640px) {
   .tablet-container {
     --float-bar: 48px;

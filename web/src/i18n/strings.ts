@@ -496,6 +496,14 @@ export const STRINGS = {
   'common.saving': { en: 'Saving…', nb: 'Lagrer …' },
   'common.loading': { en: 'Loading...', nb: 'Laster …' },
 
+  // What shows in place of a part of the app that failed (components/ErrorBoundary.tsx).
+  'boundary.failed': { en: 'Something went wrong here.', nb: 'Noe gikk galt her.' },
+  'boundary.not_loaded': {
+    en: 'This part of the app couldn’t be loaded.',
+    nb: 'Denne delen av appen kunne ikke lastes inn.'
+  },
+  'boundary.reload': { en: 'Reload', nb: 'Last inn på nytt' },
+
   // The Spotify tab and its panels.
   'spotify_tab.upcoming': { en: 'Upcoming tracks', nb: 'Kommende spor' },
   'spotify_tab.sonos_first': {
