@@ -854,9 +854,12 @@ export default function TabletView() {
             hidden={screen !== 'spotify'}
           >
             {screen === 'spotify' && <TabBackdrop now={tabBar.now} />}
-            <div className="floating-bar">
-              <TabBar {...tabBar} />
-            </div>
+            {/* Each tab's bar is drawn while its tab shows, like the photo: a hidden one would only keep measuring itself. */}
+            {screen === 'spotify' && (
+              <div className="floating-bar">
+                <TabBar {...tabBar} />
+              </div>
+            )}
             {/* Each tab's content fails on its own (ErrorBoundary), under a tab bar that still works. */}
             <ErrorBoundary name="spotify" resetKey={screen}>
               <div className="room-frame">
@@ -968,9 +971,11 @@ export default function TabletView() {
               hidden={screen !== 'podcasts'}
             >
               {screen === 'podcasts' && <TabBackdrop now={tabBar.now} />}
-              <div className="floating-bar">
-                <TabBar {...tabBar} onSearch={null} />
-              </div>
+              {screen === 'podcasts' && (
+                <div className="floating-bar">
+                  <TabBar {...tabBar} onSearch={null} />
+                </div>
+              )}
               <ErrorBoundary name="podcasts" resetKey={screen}>
                 {screen === 'podcasts' && (
                   <PodcastsView podcasts={podcasts} player={podcastPlayer} output={podcastOutput} />
@@ -1018,9 +1023,11 @@ export default function TabletView() {
               aria-label={translate('tabs.bikes', language)}
               hidden={screen !== 'bikes'}
             >
-              <div className="floating-bar on-map">
-                <TabBar {...tabBar} onSearch={null} />
-              </div>
+              {screen === 'bikes' && (
+                <div className="floating-bar on-map">
+                  <TabBar {...tabBar} onSearch={null} />
+                </div>
+              )}
               <ErrorBoundary name="bikes" resetKey={screen}>
                 {bikesSeen && <BikesView tab={bikesTab(bikes, tabBar.now)} tiles={bikeTiles} />}
               </ErrorBoundary>
@@ -1037,9 +1044,11 @@ export default function TabletView() {
               hidden={screen !== 'messages'}
             >
               {screen === 'messages' && <TabBackdrop now={tabBar.now} />}
-              <div className="floating-bar">
-                <TabBar {...tabBar} onSearch={null} />
-              </div>
+              {screen === 'messages' && (
+                <div className="floating-bar">
+                  <TabBar {...tabBar} onSearch={null} />
+                </div>
+              )}
               <ErrorBoundary name="messages" resetKey={screen}>
                 {screen === 'messages' && (
                   <MessagesView
@@ -1067,9 +1076,11 @@ export default function TabletView() {
               hidden={screen !== 'lights'}
             >
               {screen === 'lights' && <TabBackdrop now={tabBar.now} />}
-              <div className="floating-bar">
-                <TabBar {...tabBar} onSearch={null} />
-              </div>
+              {screen === 'lights' && (
+                <div className="floating-bar">
+                  <TabBar {...tabBar} onSearch={null} />
+                </div>
+              )}
               <ErrorBoundary name="lights" resetKey={screen}>
                 {screen === 'lights' && <LightsView {...lights} />}
               </ErrorBoundary>
@@ -1085,9 +1096,11 @@ export default function TabletView() {
             hidden={screen !== 'settings'}
           >
             {screen === 'settings' && <TabBackdrop now={tabBar.now} />}
-            <div className="floating-bar">
-              <TabBar {...tabBar} onSearch={null} />
-            </div>
+            {screen === 'settings' && (
+              <div className="floating-bar">
+                <TabBar {...tabBar} onSearch={null} />
+              </div>
+            )}
             <ErrorBoundary name="settings" resetKey={screen}>
               {screen === 'settings' && (
                 <SettingsPanel

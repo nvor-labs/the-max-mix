@@ -13,7 +13,7 @@ import {
   Volume2
 } from 'lucide-react';
 import type { PodcastShow, StoredPodcasts } from 'countdown-api';
-import { BACK_S, FORWARD_S } from '../hooks/usePodcastPlayer';
+import { BACK_S, FORWARD_S, usePodcastPosition } from '../hooks/usePodcastPlayer';
 import type { PodcastPlayer } from '../hooks/usePodcastPlayer';
 import { useLanguage } from '../i18n/language';
 import { useT } from '../i18n/translate';
@@ -201,11 +201,12 @@ function Player({
   const t = useT();
   // While a finger drags the position, it shows where it would go; the seek is made when it lets go.
   const [scrub, setScrub] = useState<number | null>(null);
+  const position = usePodcastPosition(player);
   const { current } = player;
   if (!current) return null;
   const ready = player.phase === 'ready';
   const duration = Math.max(player.duration, 1);
-  const shown = Math.min(scrub ?? player.position, duration);
+  const shown = Math.min(scrub ?? position, duration);
   const elapsed = formatClock(shown);
   const remaining = `−${formatClock(duration - shown)}`;
   const commit = () => {
@@ -295,6 +296,7 @@ function Player({
 /** The episode open in the player, at the foot of the lists: a tap goes back to the player. */
 function MiniPlayer({ player, onExpand }: Readonly<{ player: PodcastPlayer; onExpand: () => void }>) {
   const t = useT();
+  const position = usePodcastPosition(player);
   const { current } = player;
   if (!current) return null;
   return (
@@ -311,7 +313,7 @@ function MiniPlayer({ player, onExpand }: Readonly<{ player: PodcastPlayer; onEx
           <span className="podcast-mini-show">{current.show.title}</span>
         </span>
       </button>
-      <ProgressBar fraction={player.duration > 0 ? Math.min(1, player.position / player.duration) : 0} />
+      <ProgressBar fraction={player.duration > 0 ? Math.min(1, position / player.duration) : 0} />
       <button
         type="button"
         className="podcast-mini-play"

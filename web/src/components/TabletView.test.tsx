@@ -523,18 +523,34 @@ describe('TabletView', () => {
   it('offers search on the Spotify tab only', async () => {
     render(<TabletView />);
     await flush();
-    const search = (tab: string) => document.querySelector(`#app-tab-${tab} [aria-label="Choose music"]`);
-    expect(search('spotify')).not.toBeNull();
-    expect(search('dashboard')).toBeNull();
-    expect(search('settings')).toBeNull();
+    /** The search button in the bar of the tab named `name`, once that tab shows. */
+    const search = (name: string) => {
+      fireEvent.click(screen.getByRole('tab', { name }));
+      return within(screen.getByRole('tabpanel', { name })).queryByRole('button', { name: 'Choose music' });
+    };
+    expect(search('Spotify')).not.toBeNull();
+    expect(search('Dashboard')).toBeNull();
+    expect(search('Settings')).toBeNull();
+  });
+
+  it('draws the tab bar of the tab that shows, and the Dashboard’s own, but none on the other hidden tabs', async () => {
+    render(<TabletView />);
+    await flush();
+    const bars = () => document.querySelectorAll('.dashboard-bar').length;
+    expect(bars()).toBe(1);
+    fireEvent.click(screen.getByRole('tab', { name: 'Spotify' }));
+    expect(bars()).toBe(2);
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    expect(bars()).toBe(2);
+    expect(within(screen.getByRole('tabpanel', { name: 'Settings' })).getByRole('banner')).toBeInTheDocument();
   });
 
   it('shows the clock in 24-hour time', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 0, 1, 16, 46));
     render(<TabletView />);
-    expect(document.querySelector('.floating-bar .dashboard-clock')).toHaveTextContent(/^\s*16:46\s*$/);
-    expect(document.querySelector('.floating-bar .dashboard-clock')).not.toHaveTextContent(/AM|PM/i);
+    expect(document.querySelector('.dashboard-clock')).toHaveTextContent(/^\s*16:46\s*$/);
+    expect(document.querySelector('.dashboard-clock')).not.toHaveTextContent(/AM|PM/i);
   });
 
   it('shows the playing device and loads the queue', async () => {
@@ -774,7 +790,7 @@ describe('TabletView', () => {
       vi.spyOn(deviceConfig, 'loadDeviceConfig').mockResolvedValue({ ...OWNED, clock_format: '12h' });
       render(<TabletView />);
       await act(() => vi.advanceTimersByTimeAsync(0));
-      expect(document.querySelector('.floating-bar .dashboard-clock')).toHaveTextContent(/^\s*4:46\sPM\s*$/i);
+      expect(document.querySelector('.dashboard-clock')).toHaveTextContent(/^\s*4:46\sPM\s*$/i);
       vi.restoreAllMocks();
     });
 
@@ -1862,6 +1878,6 @@ describe('TabletView', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(defined(document.querySelector('.floating-bar .dashboard-clock'))).toHaveTextContent(/9:05|09:05/);
+    expect(defined(document.querySelector('.dashboard-clock'))).toHaveTextContent(/9:05|09:05/);
   });
 });

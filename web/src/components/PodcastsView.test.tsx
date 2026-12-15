@@ -14,12 +14,14 @@ const EPISODE = DAGSNYTT?.episodes[0];
 if (!DAGSNYTT || !EPISODE) throw new Error('the fixture has a show with an episode');
 const CHOICE = { show: DAGSNYTT, episode: EPISODE };
 
-function player(overrides: Partial<PodcastPlayer> = {}): PodcastPlayer {
+/** A fake player, its episode at `position` seconds. */
+function player({ position = 0, ...overrides }: Partial<PodcastPlayer> & { position?: number } = {}): PodcastPlayer {
   return {
     current: null,
     phase: 'ready',
     isPlaying: false,
-    position: 0,
+    getPosition: () => position,
+    subscribePosition: () => () => {},
     duration: 0,
     local: new Map(),
     open: vi.fn(),

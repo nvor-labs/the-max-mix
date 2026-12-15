@@ -41,7 +41,7 @@ describe('TabletView', () => {
   it('shows the clock on the first render', () => {
     state.player = player();
     const { container } = render(<TabletView />);
-    expect(defined(container.querySelector(':scope .floating-bar .dashboard-clock')).textContent.trim()).toMatch(/\d/);
+    expect(defined(container.querySelector(':scope .dashboard-clock')).textContent.trim()).toMatch(/\d/);
   });
 
   it('does not poll the queue while signed out', () => {
