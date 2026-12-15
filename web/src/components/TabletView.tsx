@@ -436,13 +436,17 @@ export default function TabletView() {
   // The backlight of the dimmed screen (further in quiet hours). Bright enough to see, a tap on it presses what it lands on.
   const dimmedBacklight = quiet ? quietDimmedBrightness(brightness) : dimmedBrightness(brightness);
   const dimTapThrough = tapPassesDim(hasBacklight, dimmedBacklight);
-  // What keeps the kiosk off the Dashboard keeps the screen awake too, so quiet hours do not put it to sleep under
-  // someone scanning a code in a sheet, joining a Wi-Fi network or watching an update. The restart countdown is a sheet
-  // as well, but the night's update shows it over the sleep screen, which it must not light up.
+  // Music, phone setup and an update someone is watching keep the screen awake. An open sheet and the Wi-Fi setup at
+  // start do too, but not in quiet hours: left open overnight, they must not keep the screen lit until morning. The
+  // restart countdown is a sheet as well, but the night's update shows it over the sleep screen, which it must not
+  // light up.
   const sleep = useScreenSleep({
     enabled: onKiosk,
     keepAwake:
-      listening || needsWifi || isPhoneSetup || (isSheetOpen && !kioskUpdate.countdown) || kioskUpdate.isUpdating,
+      listening ||
+      isPhoneSetup ||
+      kioskUpdate.isUpdating ||
+      (!quiet && (needsWifi || (isSheetOpen && !kioskUpdate.countdown))),
     onDashboard: screen === 'dashboard',
     sleepMs: screenSleepMinutes === 0 ? null : screenSleepMinutes * 60_000,
     quiet,

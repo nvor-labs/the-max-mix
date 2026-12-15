@@ -1638,17 +1638,14 @@ describe('TabletView', () => {
         }
       });
 
-      it('in quiet hours stays awake while a sheet is open, and sleeps a minute after it closes', async () => {
+      it('in quiet hours sleeps a minute after the last touch even with a sheet left open', async () => {
         vi.useFakeTimers({ now: new Date('2026-01-01T23:00:00') });
         localStorage.setItem('maxmix.quietHours', JSON.stringify({ on: true, start: 22 * 60, end: 7 * 60 }));
         setPlayer({ browserDeviceId: 'web-1', playbackState: null, error: 'Device offline' });
         renderOnSpotifyTab(<TabletView />);
         await flush();
         fireEvent.click(screen.getByRole('button', { name: 'Problems' }));
-        await minutes(5);
-        expect(screen.queryByRole('dialog', { name: 'Sleep screen' })).not.toBeInTheDocument();
-        const problems = screen.getByRole('dialog', { name: 'Problems' });
-        fireEvent.click(within(problems).getByRole('button', { name: 'Close' }));
+        expect(screen.getByRole('dialog', { name: 'Problems' })).toBeInTheDocument();
         await minutes(1);
         expect(screen.getByRole('dialog', { name: 'Sleep screen' })).toBeInTheDocument();
       });
