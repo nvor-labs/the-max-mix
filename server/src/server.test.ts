@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { createServer } from 'node:http';
-import type { Server } from 'node:http';
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Action } from './actions.ts';
@@ -528,7 +528,8 @@ describe('the lights', () => {
     // The browser comes back from Home Assistant's page: a navigation, with no Origin.
     const back = await fetch(`${base}/lights/callback?code=c1&state=s1`, { redirect: 'manual' });
     expect(back.status).toBe(303);
-    expect(back.headers.get('location')).toBe(`${ORIGIN}/?kiosk=1`);
+    // A plain address: ?kiosk=1 without the Pi's version would make the app forget it (web/src/utils/kiosk.ts).
+    expect(back.headers.get('location')).toBe(`${ORIGIN}/`);
     expect(lightCalls).toEqual([{ state: 's1', code: 'c1' }]);
     // Without a code there is nothing to take, and the browser still goes back to the app.
     const cancelled = await fetch(`${base}/lights/callback?state=s1`, { redirect: 'manual' });
@@ -726,6 +727,24 @@ describe('POST', () => {
     expect(routed).toEqual([[{ id }], [{ name: 'Kitchen' }], []]);
   });
 
+  it('refuses a body that is not JSON with 400, and one that is too large with 413', async () => {
+    const { deps, routed, logged } = fakes();
+    const base = await start(deps);
+    const raw = (path: string, body: string) =>
+      fetch(`${base}${path}`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json' },
+        body
+      });
+    expect((await raw('/audio/route', '{"outputs": [')).status).toBe(400);
+    expect((await raw('/log', 'not json')).status).toBe(400);
+    expect((await raw('/lights/config', '')).status).toBe(400);
+    const large = JSON.stringify({ outputs: ['x'.repeat(5000)] });
+    expect((await raw('/audio/route', large)).status).toBe(413);
+    expect(routed).toEqual([]);
+    expect(logged).toEqual([]);
+  });
+
   it('refuses a bad speaker list', async () => {
     const { deps, routed } = fakes();
     const base = await start(deps);
@@ -892,6 +911,45 @@ describe('POST', () => {
     await expect(stream.arrayBuffer()).resolves.toHaveProperty('byteLength', 0);
   });
 
+  it('sends nothing after the stream ended, so a late frame cannot stop the service', async () => {
+    const { deps, cameraViewers } = fakes();
+    const base = await start(deps);
+    const stream = await fetch(`${base}/camera/stream`, { headers: { Origin: ORIGIN } });
+    for (const viewer of cameraViewers) {
+      viewer.end();
+      // A write after the end would throw ERR_STREAM_WRITE_AFTER_END outside any request, which ends the process.
+      viewer.frame(Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+    }
+    await expect(stream.arrayBuffer()).resolves.toHaveProperty('byteLength', 0);
+  });
+
+  it('breaks the stream off when the camera fails after the answer began', async () => {
+    const camera = {
+      available: () => Promise.resolve(true),
+      watch: () => {
+        throw new Error('the camera went away');
+      }
+    };
+    const handler = handleRequest(ORIGIN, fakes({ camera }).deps);
+    const failures: unknown[] = [];
+    // Like the service's own server, but keeping what escaped the handler instead of leaving it unhandled.
+    const run = async (request: IncomingMessage, response: ServerResponse) => {
+      try {
+        await handler(request, response);
+      } catch (error) {
+        failures.push(error);
+      }
+    };
+    const server = createServer((request, response) => void run(request, response));
+    servers.push(server);
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const stream = await fetch(`${base}/camera/stream`, { headers: { Origin: ORIGIN } });
+    expect(stream.status).toBe(200);
+    await expect(stream.arrayBuffer()).rejects.toThrow();
+    expect(failures).toEqual([]);
+  });
+
   it('says what a room plays, and gives its artwork', async () => {
     const base = await start(fakes().deps);
     const get = (path: string) => fetch(`${base}${path}`, { headers: { Origin: ORIGIN } });
@@ -900,6 +958,9 @@ describe('POST', () => {
     expect((await get('/sonos/now')).status).toBe(400);
     const art = await get('/sonos/art?room=Kitchen');
     expect(art.headers.get('content-type')).toBe('image/jpeg');
+    // The speaker's bytes are never taken for anything but the image they say they are, nor run as a page.
+    expect(art.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(art.headers.get('content-security-policy')).toBe("default-src 'none'; sandbox");
     expect(await art.text()).toBe('jpeg');
     expect((await get('/sonos/art?room=Attic')).status).toBe(404);
   });
@@ -1033,7 +1094,7 @@ describe('POST /csp-report', () => {
     expect((await report(base, 'application/csp-report', body, 'https://evil.example')).status).toBe(403);
     expect((await report(base, 'text/plain', body)).status).toBe(415);
     const huge = { 'csp-report': { 'effective-directive': 'img-src', 'blocked-uri': 'x'.repeat(20_000) } };
-    expect((await report(base, 'application/csp-report', huge)).status).toBe(503);
+    expect((await report(base, 'application/csp-report', huge)).status).toBe(413);
     expect((await report(base, 'application/csp-report', { nothing: true })).status).toBe(204);
     expect(cspLogged).toEqual([]);
   });
@@ -1143,11 +1204,19 @@ describe('GET /update/status', () => {
     offeredAt: 1000
   };
 
-  it('answers what the Pi runs and has installed', async () => {
+  it('answers what the Pi runs and has installed, to the app only', async () => {
     const base = await start(fakes({ updates: { status: () => Promise.resolve(status) } }).deps);
     const response = await fetch(`${base}/update/status`, { headers: { Origin: ORIGIN } });
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual(status);
+    expect((await fetch(`${base}/update/status`)).status).toBe(403);
+    expect((await fetch(`${base}/update/status`, { headers: { Origin: 'https://evil.example' } })).status).toBe(403);
+  });
+
+  it('answers the copy of the app this service serves, whose GETs carry no Origin', async () => {
+    const base = await start(fakes({ updates: { status: () => Promise.resolve(status) } }).deps, LOCAL_ORIGIN);
+    const response = await fetch(`${base}/update/status`, { headers: { 'Sec-Fetch-Site': 'same-origin' } });
+    expect(response.status).toBe(200);
   });
 });
 
@@ -1218,13 +1287,15 @@ describe('the preflight', () => {
 });
 
 describe('Wi-Fi', () => {
-  it('lists the networks in range', async () => {
+  it('lists the networks in range, for the app only', async () => {
     const base = await start(fakes().deps);
-    const response = await fetch(`${base}/wifi/networks`);
+    const response = await fetch(`${base}/wifi/networks`, { headers: { Origin: ORIGIN } });
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
       networks: [{ ssid: 'Home', signal: 80, bars: 4, security: 'psk' }]
     });
+    expect((await fetch(`${base}/wifi/networks`)).status).toBe(403);
+    expect((await fetch(`${base}/wifi/networks`, { headers: { Origin: 'https://evil.example' } })).status).toBe(403);
   });
 
   it('tells the app, and only the app, which network the Wi-Fi is on', async () => {
@@ -1257,7 +1328,7 @@ describe('Wi-Fi', () => {
       forget: vi.fn()
     };
     const base = await start(fakes({ wifi }).deps);
-    const response = await fetch(`${base}/wifi/networks`);
+    const response = await fetch(`${base}/wifi/networks`, { headers: { Origin: ORIGIN } });
     expect(response.status).toBe(503);
     await expect(response.json()).resolves.toEqual({ error: ERRORS.disabled });
   });

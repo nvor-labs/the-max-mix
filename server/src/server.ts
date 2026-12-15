@@ -34,6 +34,7 @@
 //                           owner's tailnet, for the debug console (tailscale.ts): "waiting" for the admin's approval,
 //                           "unknown" when Tailscale would not say (the app's origin only)
 //   GET  /wifi/networks     {"networks": [{"ssid", "signal", "bars", "security"}, …]}   or 503 {"error"}: a safe message
+//                           (the app's origin only)
 //   POST /wifi/connect      {"ssid", "password", "hidden", "security"}   join a network: {"ok": true} or {"ok": false, "error"};
 //                           once joined, the Pi forgets every other saved network, so it keeps only the one it is on
 //   GET  /wifi/saved        {"networks": ["Home"]}: the network the Pi keeps, to join again (the app's origin only)
@@ -70,7 +71,8 @@
 //   POST /bluetooth/pair-phone/pick   {"address"} of a phone in "nearby": pair with it: 204, or 409 {"error"}
 //   POST /bluetooth/pair-phone/stop   stop looking
 //   POST /display/brightness   {"percent": 1-100, "fade"?: true}   set the screen's backlight, fading to it over 1.5 s
-//                           with "fade" (backlight.ts): 204, or 404 for a screen with none (GET /screen says which: "brightness_control")
+//                           with "fade" (backlight.ts): 204 once the fade has begun, or 404 for a screen with none (GET
+//                           /screen says which: "brightness_control")
 //   POST /soloist/person   {"person", "server", "secret"}   run Spotify Soloist for the active person (their Spotify ID),
 //                           with their key from countdown-server (soloist.ts): 200 {"state"}
 //   POST /soloist/stop      stop it, when nobody is signed in on the kiosk: 204
@@ -84,7 +86,7 @@
 //   WS   /power/update      run kiosk-update.service (check, install anything newer in the background, offer the
 //                           restart) and stream its journal, RAUC's progress among it (update-socket.ts, update.ts)
 //   GET  /update/status     what the Pi runs and has installed, with no look at the channel (image-update.ts status):
-//                           {"channel", "current", "installed", "failed", "busy", "offeredAt"}
+//                           {"channel", "current", "installed", "failed", "busy", "offeredAt"} (the app's origin only)
 //   POST /csp-report        the app's Content-Security-Policy violations, from Chromium (csp-report.ts): one journal
 //                           line each, at most 30 a minute (204; 415 for another media type; 403 from another origin)
 //   GET  /health            {"heartbeatAgeMs"}: how long ago the app last sent a heartbeat, or null; for kiosk-health
@@ -110,10 +112,11 @@
 //                           go to (the watchdog then gives the app ten minutes to come back); 409 without lights
 //   GET  /lights/callback?code=&state=   where that login comes back to, from Home Assistant's page and so from no
 //                           origin: only the state made at the start is taken, once. Keeps the sign-in and sends the
-//                           browser back to the app (303), whether or not it worked
+//                           browser back to the app's plain address (303), whether or not it worked
 //   POST /lights/sign-out   forget the sign-in to Home Assistant: 204
 // Only the app's origin is answered (CORS, and every POST and WebSocket is refused without its Origin header, so no other
-// web page can trigger one). A request carries no command, only the name of one of the fixed actions in actions.ts.
+// web page can trigger one). A request carries no command, only the name of one of the fixed actions in actions.ts. A
+// body that is not JSON is answered 400, and one that is too large 413.
 // The Wi-Fi requests are for the app's Settings > Wi-Fi, which opens by itself when the kiosk starts with no network: the
 // app works offline because this service serves it. The POSTs that change the network answer only that copy
 // (LOCAL_ORIGIN), never a hosted app.
@@ -268,8 +271,10 @@ export interface Deps {
   camera: { available: () => Promise<boolean>; watch: (viewer: Viewer, mode?: CameraMode) => () => void };
   /** The screen's size and whether its brightness can be set, for registering with countdown-server; null for none. */
   screen: () => Promise<ScreenInfo | null>;
-  /** Sets the screen's backlight, in percent; returns how many backlights it set (none: the screen has none). */
-  /** Sets the backlight in percent, fading to it when asked; returns how many it set (none: no backlight). */
+  /**
+   * Sets the backlight in percent, fading to it when asked; returns how many it set (none: no backlight) once the fade
+   * has begun.
+   */
   setBrightness: (percent: number, isFaded: boolean) => Promise<number>;
   /** Sets the Pi's time zone (timezone.ts), restarting the session when it changed. */
   setTimezone: (zone: string) => Promise<TimezoneResult>;
@@ -357,7 +362,7 @@ async function postCspReport(
     response.writeHead(415).end();
     return;
   }
-  const violations = parseCspReport(JSON.parse(await readBody(request, MAX_CSP_REPORT)) as unknown);
+  const violations = parseCspReport(await parseJsonBody(request, MAX_CSP_REPORT));
   for (const found of violations) {
     deps.cspLog({ level: 'warn', source: '', message: describeViolation(found) });
   }
@@ -428,20 +433,44 @@ export function speakerVolumes(graph: Graph): Record<string, number> {
   return volumes;
 }
 
-async function readBody(request: IncomingMessage, maxSize = MAX_BODY): Promise<string> {
+/** A request body this service will not read: 400 for one that is not JSON, 413 for one that is too large. */
+class BodyError extends Error {
+  readonly status: 400 | 413;
+
+  constructor(status: 400 | 413, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function readBody(request: IncomingMessage, maxSize: number): Promise<string> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of request as AsyncIterable<Buffer>) {
     size += chunk.length;
-    if (size > maxSize) throw new RangeError('The request is too large');
+    if (size > maxSize) throw new BodyError(413, 'The request is too large');
     chunks.push(chunk);
   }
   return Buffer.concat(chunks).toString('utf8');
 }
 
+/**
+ * The request's body as JSON, at most `maxSize` bytes; `whenEmpty` for an empty body, when given. Rejects with a
+ * BodyError (400 or 413) for a body that is not JSON or is too large, which the request is then answered with.
+ */
+async function parseJsonBody(request: IncomingMessage, maxSize = MAX_BODY, whenEmpty?: unknown): Promise<unknown> {
+  const text = await readBody(request, maxSize);
+  if (text === '' && whenEmpty !== undefined) return whenEmpty;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    throw new BodyError(400, 'The request is not JSON');
+  }
+}
+
 /** Handles the body of POST /log or /audio/route; false when it is not valid. */
 async function wasAccepted(url: string, request: IncomingMessage, deps: Deps): Promise<boolean> {
-  const body: unknown = JSON.parse(await readBody(request));
+  const body = await parseJsonBody(request);
   if (url === '/log') {
     const entry = parseAppLog(body);
     if (entry) deps.log(entry);
@@ -454,7 +483,7 @@ async function wasAccepted(url: string, request: IncomingMessage, deps: Deps): P
 
 /** POST /health/report/ack: keeps the time of the failure countdown-server took; the status to answer with. */
 async function ackStatus(request: IncomingMessage, deps: Deps): Promise<number> {
-  const at = (JSON.parse(await readBody(request)) as { at?: unknown } | null)?.at;
+  const at = ((await parseJsonBody(request)) as { at?: unknown } | null)?.at;
   if (typeof at !== 'string' || Number.isNaN(Date.parse(at))) return 400;
   await deps.healthReport.ack(at);
   return 204;
@@ -463,7 +492,7 @@ async function ackStatus(request: IncomingMessage, deps: Deps): Promise<number> 
 /** Sets one output's volume from the body of POST /audio/volume; the status to answer with. */
 /** POST /bluetooth/presence: starts or stops listening for the saved phones; the status to answer with. */
 async function presenceStatus(request: IncomingMessage, deps: Deps): Promise<number> {
-  const body = JSON.parse(await readBody(request)) as { watch?: unknown } | null;
+  const body = (await parseJsonBody(request)) as { watch?: unknown } | null;
   if (body?.watch === true) deps.presence.watch();
   else if (body?.watch === false) deps.presence.unwatch();
   else return 400;
@@ -472,7 +501,7 @@ async function presenceStatus(request: IncomingMessage, deps: Deps): Promise<num
 
 /** POST /soloist/person: runs Soloist for the person now active on the kiosk; answers its state. */
 async function postSoloistPerson(request: IncomingMessage, response: ServerResponse, deps: Deps): Promise<void> {
-  const soloistRequest = validSoloistRequest(JSON.parse(await readBody(request)));
+  const soloistRequest = validSoloistRequest(await parseJsonBody(request));
   if (soloistRequest === null) {
     response.writeHead(400).end();
     return;
@@ -482,7 +511,7 @@ async function postSoloistPerson(request: IncomingMessage, response: ServerRespo
 
 /** Sets the screen's backlight from the body of POST /display/brightness; the status to answer with. */
 async function brightnessStatus(request: IncomingMessage, deps: Deps): Promise<number> {
-  const body = JSON.parse(await readBody(request)) as unknown;
+  const body = await parseJsonBody(request);
   const percent = validBrightness(body);
   if (percent === null) return 400;
   return (await deps.setBrightness(percent, isFadeAsked(body))) === 0 ? 404 : 204;
@@ -490,7 +519,7 @@ async function brightnessStatus(request: IncomingMessage, deps: Deps): Promise<n
 
 /** POST /clock/timezone: 400 for a body with no zone's name, 422 for a name tzdata doesn't have, else 204. */
 async function timezoneStatus(request: IncomingMessage, deps: Deps): Promise<number> {
-  const zone = validTimezone(JSON.parse(await readBody(request)) as unknown);
+  const zone = validTimezone(await parseJsonBody(request));
   if (zone === null) return 400;
   return (await deps.setTimezone(zone)) === 'unknown' ? 422 : 204;
 }
@@ -503,8 +532,7 @@ async function timezoneStatus(request: IncomingMessage, deps: Deps): Promise<num
  * Chromium was stopped before it wrote its own storage out.
  */
 async function setupFinishStatus(request: IncomingMessage, deps: Deps): Promise<number> {
-  const text = await readBody(request);
-  const body = (text ? JSON.parse(text) : {}) as { timezone?: unknown; deviceId?: unknown } | null;
+  const body = (await parseJsonBody(request, MAX_BODY, {})) as { timezone?: unknown; deviceId?: unknown } | null;
   const asked = body?.timezone ?? null;
   const zone = asked === null ? null : validTimezone(body);
   if (asked !== null && zone === null) return 400;
@@ -514,7 +542,7 @@ async function setupFinishStatus(request: IncomingMessage, deps: Deps): Promise<
 }
 
 async function volumeStatus(request: IncomingMessage, deps: Deps): Promise<number> {
-  const body = validVolume(JSON.parse(await readBody(request)) as unknown);
+  const body = validVolume(await parseJsonBody(request));
   if (!body) return 400;
   return (await deps.setVolume(body.target, body.volume)) === 0 ? 404 : 204;
 }
@@ -526,7 +554,7 @@ function sendSonosError(response: ServerResponse, error: unknown): void {
 
 /** POST /sonos/<kind>: carries out the request on the room, or says why not. */
 async function postSonos(request: IncomingMessage, response: ServerResponse, deps: Deps): Promise<void> {
-  const value = JSON.parse(await readBody(request)) as unknown;
+  const value = await parseJsonBody(request);
   const sonosRequest = parseSonosRequest((request.url ?? '').slice('/sonos/'.length), value);
   if (!sonosRequest) {
     response.writeHead(400).end();
@@ -543,17 +571,25 @@ async function postSonos(request: IncomingMessage, response: ServerResponse, dep
 /** A comment line this often keeps the event stream from looking idle. */
 const KEEP_ALIVE_MS = 25_000;
 
+/**
+ * Writes to a stream that may have ended: a write after the end would throw outside any request (and so end the
+ * service), while one after the app hung up does nothing.
+ */
+function writeOpen(response: ServerResponse, chunk: string | Buffer): void {
+  if (!response.writableEnded) response.write(chunk);
+}
+
 /** GET /sonos/events: sends each Sonos change as a server-sent event until the app goes away. */
-function streamSonosEvents(request: IncomingMessage, response: ServerResponse, deps: Deps): void {
+function streamSonosEvents(response: ServerResponse, deps: Deps): void {
   response.writeHead(200, { 'Content-Type': 'text/event-stream' });
   response.write(': listening\n\n');
   const stop = deps.sonosEvents.add(change => {
-    response.write(`data: ${JSON.stringify({ kind: change })}\n\n`);
+    writeOpen(response, `data: ${JSON.stringify({ kind: change })}\n\n`);
   });
   const keepAlive = setInterval(() => {
-    response.write(': still here\n\n');
+    writeOpen(response, ': still here\n\n');
   }, KEEP_ALIVE_MS);
-  request.on('close', () => {
+  response.once('close', () => {
     clearInterval(keepAlive);
     stop();
   });
@@ -563,7 +599,7 @@ const SET_LIGHT_STATUS: Record<SetResult, number> = { done: 204, 'not-allowed': 
 
 /** POST /lights/config: reads the kiosk's config for its lights; answers where they stand. */
 async function postLightsConfig(request: IncomingMessage, response: ServerResponse, deps: Deps): Promise<void> {
-  const configRequest = validConfigRequest(JSON.parse(await readBody(request)));
+  const configRequest = validConfigRequest(await parseJsonBody(request));
   if (configRequest === null) {
     response.writeHead(400).end();
     return;
@@ -573,7 +609,7 @@ async function postLightsConfig(request: IncomingMessage, response: ServerRespon
 
 /** POST /lights/set: switches one of the allowed lights; the status to answer with. */
 async function setLightStatus(request: IncomingMessage, deps: Deps): Promise<number> {
-  const change = validSetRequest(JSON.parse(await readBody(request)));
+  const change = validSetRequest(await parseJsonBody(request));
   return change === null ? 400 : SET_LIGHT_STATUS[await deps.lights.set(change)];
 }
 
@@ -598,32 +634,37 @@ const LIGHTS_CALLBACK = '/lights/callback';
 
 /**
  * GET /lights/callback: the kiosk's browser, back from Home Assistant's login with a one-time code. Whatever comes of
- * it, the browser goes on to the app, whose Lights tab shows whether the kiosk is signed in.
+ * it, the browser goes on to the app, whose Lights tab shows whether the kiosk is signed in. The app's plain address,
+ * like the Spotify sign-in's way back: the app remembers ?kiosk=1 and the Pi's version from its first load, and an
+ * address with ?kiosk=1 but no ?pi_ref= would make it forget the version (web/src/utils/kiosk.ts).
  */
 async function finishLightsSignIn(url: string, response: ServerResponse, origin: string, deps: Deps): Promise<void> {
   const query = new URL(url, LOCAL_ORIGIN).searchParams;
   const state = query.get('state');
   const code = query.get('code');
   if (state && code) await deps.lights.finishSignIn(state, code);
-  response.writeHead(303, { Location: `${origin || LOCAL_ORIGIN}/?kiosk=1` }).end();
+  response.writeHead(303, { Location: `${origin || LOCAL_ORIGIN}/` }).end();
 }
 
 /** GET /lights/events: sends where the lights stand now, and again after every change, until the app goes away. */
-function streamLights(request: IncomingMessage, response: ServerResponse, deps: Deps): void {
+function streamLights(response: ServerResponse, deps: Deps): void {
   response.writeHead(200, { 'Content-Type': 'text/event-stream' });
   const send = (status: LightsStatus) => {
-    response.write(`data: ${JSON.stringify(status)}\n\n`);
+    writeOpen(response, `data: ${JSON.stringify(status)}\n\n`);
   };
   send(deps.lights.status());
   const stop = deps.lights.add(send);
   const keepAlive = setInterval(() => {
-    response.write(': still here\n\n');
+    writeOpen(response, ': still here\n\n');
   }, KEEP_ALIVE_MS);
-  request.on('close', () => {
+  response.once('close', () => {
     clearInterval(keepAlive);
     stop();
   });
 }
+
+/** What GET /sonos/art sends with the artwork, which comes from a speaker on the home network. */
+const ART_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" };
 
 /** GET /sonos/groups, /sonos/now and /sonos/art. */
 async function getSonos(request: IncomingMessage, response: ServerResponse, deps: Deps): Promise<void> {
@@ -649,7 +690,9 @@ async function getSonos(request: IncomingMessage, response: ServerResponse, deps
       sendJson(response, 200, await way.now(room ?? ''));
     } else {
       const art = await way.art(room ?? '');
-      if (art) response.writeHead(200, { 'Content-Type': art.type }).end(art.body);
+      // The speaker's bytes go out as the image type sonos-shared.ts checked and nothing else: never sniffed, and never
+      // run as a page should one be opened by itself.
+      if (art) response.writeHead(200, { 'Content-Type': art.type, ...ART_HEADERS }).end(art.body);
       else response.writeHead(404).end();
     }
   } catch (error) {
@@ -702,7 +745,7 @@ async function postBluetooth(
     await sendDevices(response, () => bluetooth.scan());
     return;
   }
-  const body = JSON.parse(await readBody(request)) as { address?: unknown } | null;
+  const body = (await parseJsonBody(request)) as { address?: unknown } | null;
   const address = parseAddress(body?.address);
   if (!address) {
     response.writeHead(400).end();
@@ -746,7 +789,7 @@ async function postPick(
   response: ServerResponse,
   phonePairing: Deps['phonePairing']
 ): Promise<void> {
-  const address = parseAddress((JSON.parse(await readBody(request)) as { address?: unknown } | null)?.address);
+  const address = parseAddress(((await parseJsonBody(request)) as { address?: unknown } | null)?.address);
   if (!address) {
     response.writeHead(400).end();
     return;
@@ -823,7 +866,7 @@ async function post(request: IncomingMessage, response: ServerResponse, deps: De
       return;
     }
     case '/bluetooth/monitor': {
-      const body = JSON.parse(await readBody(request)) as { verbose?: unknown } | null;
+      const body = (await parseJsonBody(request)) as { verbose?: unknown } | null;
       if (typeof body?.verbose === 'boolean') deps.bluetoothMonitor.setVerbose(body.verbose);
       else status = 400;
       break;
@@ -952,7 +995,7 @@ async function postRegistry(
     response.writeHead(403).end();
     return;
   }
-  const handed = parseHandedIdentity(JSON.parse(await readBody(request)) as unknown);
+  const handed = parseHandedIdentity(await parseJsonBody(request));
   if (!handed) {
     response.writeHead(400).end();
     return;
@@ -1014,7 +1057,7 @@ async function postWifi(request: IncomingMessage, response: ServerResponse, orig
     response.writeHead(204).end();
     return;
   }
-  const body = JSON.parse(await readBody(request)) as unknown;
+  const body = await parseJsonBody(request);
   const answer = request.url === '/wifi/forget' ? forgetWifi(body, wifi) : joinWifi(body, wifi);
   const result = await answer;
   if (result) sendJson(response, 200, result);
@@ -1047,18 +1090,8 @@ async function get(url: string, response: ServerResponse, deps: Deps, isApp: boo
 
       break;
     }
-    case '/wifi/networks': {
-      await listNetworks(response, deps.wifi);
-
-      break;
-    }
     case '/wifi/hotspot': {
       sendJson(response, 200, deps.hotspot.status());
-
-      break;
-    }
-    case '/update/status': {
-      sendJson(response, 200, await deps.updates.status());
 
       break;
     }
@@ -1119,7 +1152,7 @@ async function handleHandover(
       response.writeHead(403).end();
       return;
     }
-    const handover = parseHandover(JSON.parse(await readBody(request, MAX_HANDOVER)) as unknown);
+    const handover = parseHandover(await parseJsonBody(request, MAX_HANDOVER));
     if (handover) await store.save(handover);
     response.writeHead(handover ? 204 : 400).end();
   } else if (!isLocal) {
@@ -1137,12 +1170,7 @@ async function handleHandover(
 const FRAME_BOUNDARY = 'frame';
 
 /** GET /camera/stream: sends the camera's frames until the app goes away or the camera stops. */
-async function streamCamera(
-  request: IncomingMessage,
-  response: ServerResponse,
-  deps: Deps,
-  mode: CameraMode
-): Promise<void> {
+async function streamCamera(response: ServerResponse, deps: Deps, mode: CameraMode): Promise<void> {
   if (!(await deps.camera.available())) {
     response.writeHead(404).end();
     return;
@@ -1156,8 +1184,8 @@ async function streamCamera(
   const stop = deps.camera.watch(
     {
       frame: jpeg => {
-        // A page that is behind gets the next frame instead of a queue of old ones.
-        if (response.writableNeedDrain) return;
+        // A page that is behind gets the next frame instead of a queue of old ones, and an ended stream none.
+        if (response.writableNeedDrain || response.writableEnded) return;
         response.write(`--${FRAME_BOUNDARY}\r\nContent-Type: image/jpeg\r\nContent-Length: ${jpeg.length}\r\n\r\n`);
         response.write(jpeg);
         response.write('\r\n');
@@ -1168,7 +1196,7 @@ async function streamCamera(
     },
     mode
   );
-  request.on('close', stop);
+  response.once('close', stop);
 }
 
 /** The GETs that answer the app's origin only (they make the Pi call out), and the rest (get). */
@@ -1212,7 +1240,7 @@ function appOnlyGet(
   // Following the speakers opens a listening port on the home network, so only the app may ask.
   if (url === '/sonos/events') {
     return () => {
-      streamSonosEvents(request, response, deps);
+      streamSonosEvents(response, deps);
       return Promise.resolve();
     };
   }
@@ -1225,7 +1253,7 @@ function appOnlyGet(
   }
   if (url === '/lights/events') {
     return () => {
-      streamLights(request, response, deps);
+      streamLights(response, deps);
       return Promise.resolve();
     };
   }
@@ -1241,9 +1269,16 @@ function appOnlyGet(
       sendJson(response, 200, { state: await deps.tailscale() });
     };
   }
-  if (url === '/camera/stream') return () => streamCamera(request, response, deps, 'scan');
-  if (url === '/camera/stream?mode=clip') return () => streamCamera(request, response, deps, 'clip');
-  // The access points around the Pi say where it is, so only the app's setup wizard may ask.
+  if (url === '/camera/stream') return () => streamCamera(response, deps, 'scan');
+  if (url === '/camera/stream?mode=clip') return () => streamCamera(response, deps, 'clip');
+  // The access points around the Pi say where it is, so only the app may ask (Settings > Wi-Fi and the setup wizard).
+  if (url === '/wifi/networks') return () => listNetworks(response, deps.wifi);
+  // What the Pi runs and has installed is for the app's update offer, not for any page that asks.
+  if (url === '/update/status') {
+    return async () => {
+      sendJson(response, 200, await deps.updates.status());
+    };
+  }
   // Each makes the Pi talk to the speakers on the home network, so only the app may ask.
   if (/^\/sonos\/(groups|now|art|stream)(\?|$)/.test(url)) return () => getSonos(request, response, deps);
   return null;
@@ -1281,7 +1316,17 @@ export function handleRequest(origin: string, deps: Deps) {
         response.writeHead(404).end();
       }
     } catch (error) {
-      response.writeHead(503, { 'Content-Type': 'text/plain' }).end(String(error));
+      if (response.headersSent) {
+        // A stream that had begun (events, the camera) cannot take a status any more: it is broken off instead, so
+        // the error does not escape the handler and end the service.
+        const path = (request.url ?? '').split('?', 1)[0];
+        console.warn(`${request.method ?? ''} ${path ?? ''} broke off: ${describeError(error)}`);
+        response.destroy();
+      } else if (error instanceof BodyError) {
+        response.writeHead(error.status).end();
+      } else {
+        response.writeHead(503, { 'Content-Type': 'text/plain' }).end(String(error));
+      }
     }
   };
 }

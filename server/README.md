@@ -461,7 +461,10 @@ State lives in `/data/the-max-mix/update/state.json`; `sudo kiosk-update check` 
 
 - It listens on 127.0.0.1 only (`server.ts` binds there), apart from the Sonos events port (6329) that the sonos-ts
   library opens on the home network once the app follows the speakers, and the tablet's stream (6330), which answers
-  `GET /tablet.flac` alone (404 otherwise) and sends only what the `kiosk_sonos` sink plays. That port takes events only for the
+  `GET /tablet.flac` alone (404 otherwise) and sends only what the `kiosk_sonos` sink plays. The stream listens on the
+  Pi's Wi-Fi or cable address alone, never Tailscale's or another tunnel's, listens on the new one when that address
+  changes, and serves at most four speakers at once (503 for a fifth). While the setup hotspot runs, ports 80 and 8080
+  on the hotspot's address answer a phone with the hotspot's page (`hotspot-portal.ts`) and nothing else. That port takes events only for the
   subscriptions the Pi holds (anything else gets 412), and otherwise answers just the library's `/status` and `/health`. It answers the app's origin alone
   (CORS), and refuses every POST and every WebSocket whose `Origin` header is not the app's (a browser does not apply CORS
   to a WebSocket), so no other web page can trigger an action.

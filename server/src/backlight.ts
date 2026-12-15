@@ -29,8 +29,9 @@ export function validBrightness(body: unknown): number | null {
 
 /**
  * Sets every backlight in `folder` to `percent` of its own full brightness, never to nothing: turning the screen off is
- * kiosk-display's. With `fadeMs` it gets there in small steps over that long, from where it is. Returns how many it set:
- * none when the screen has no backlight, or none that the service may write.
+ * kiosk-display's. With `fadeMs` it gets there in small steps over that long, from where it is. Returns how many it set
+ * (none when the screen has no backlight, or none that the service may write) once the first step is written: the rest
+ * of a fade goes on after that, so POST /display/brightness is not held open while it runs.
  */
 export async function setBrightness(percent: number, folder = '/sys/class/backlight', fadeMs = 0): Promise<number> {
   changes.count += 1;
@@ -43,6 +44,18 @@ export async function setBrightness(percent: number, folder = '/sys/class/backli
     if (rest.length === 0) return;
     await sleep(FADE_STEP_MS);
     await fade(file, rest);
+  };
+  // The first level is written before the answer, so a backlight the service may not write still counts as none.
+  const start = async (file: string, levels: number[]): Promise<void> => {
+    const [first, ...rest] = levels;
+    await fade(file, first === undefined ? [] : [first]);
+    if (rest.length === 0) return;
+    void (async () => {
+      await sleep(FADE_STEP_MS);
+      await fade(file, rest);
+    })().catch((error: unknown) => {
+      console.warn(`backlight: the fade stopped: ${String(error)}`);
+    });
   };
   let names: string[];
   try {
@@ -59,7 +72,7 @@ export async function setBrightness(percent: number, folder = '/sys/class/backli
         const file = path.join(folder, name, 'brightness');
         const from = Number((await readFile(file, 'utf8')).trim());
         const steps = Number.isSafeInteger(from) ? Math.max(1, Math.floor(fadeMs / FADE_STEP_MS)) : 1;
-        await fade(
+        await start(
           file,
           Array.from({ length: steps }, (_, step) => Math.round(from + ((level - from) * (step + 1)) / steps))
         );
