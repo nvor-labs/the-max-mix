@@ -1,7 +1,7 @@
 // The scooters card's map: the Bikes tab's toy-town map, still, under the card's pins. Loaded only once the card has a
 // map extract to read (BikesBoard imports it lazily), so MapLibre costs a Dashboard without one nothing.
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Camera } from '../../bikes/camera';
 import { sameTiles } from '../../bikes/mapTiles';
 import type { MapTiles } from '../../bikes/mapTiles';
@@ -23,9 +23,12 @@ interface SharedMap {
 let shared: SharedMap | null = null;
 /** Set once MapLibre couldn't draw (no WebGL): the card doesn't try again each time it comes back. */
 let cannotDraw = false;
+/** Draws the map afresh in the card that shows it, if one does. */
+let redrawCard: (() => void) | null = null;
 
 /**
- * The shared map, moved into `place`: drawn afresh only for another extract than the one it reads, or none yet.
+ * The shared map, moved into `place`: drawn afresh only for another extract than the one it reads, or none yet, or once
+ * its WebGL context is lost for good (toyMap's RESTORE_WAIT_MS).
  */
 function attachMap(
   place: HTMLElement,
@@ -47,7 +50,13 @@ function attachMap(
   box.className = 'dashboard-bikes-map';
   // In its place before MapLibre starts, which measures it then.
   place.append(box);
-  const map = drawToyMap(box, tiles, camera.center, camera.zoom);
+  const map = drawToyMap(box, tiles, camera.center, camera.zoom, () => {
+    if (shared?.box !== box) return;
+    shared.map.remove();
+    box.remove();
+    shared = null;
+    redrawCard?.();
+  });
   if (!map) {
     box.remove();
     cannotDraw = true;
@@ -74,19 +83,29 @@ export default function ScooterMap({
   const ref = useRef<HTMLDivElement>(null);
   const { zoom } = camera;
   const { latitude, longitude } = camera.center;
-  // The latest camera and size, for the map when it is first drawn: after that the effect below moves it.
+  // The latest camera and size, for the map when it is drawn: after that the effect below moves it. Kept after each
+  // render, before the effects that draw the map run.
   const latestRef = useRef({ camera, width, height });
-  latestRef.current = { camera, width, height };
+  useLayoutEffect(() => {
+    latestRef.current = { camera, width, height };
+  });
+  // Counts the times the map was drawn afresh in this card, each a new map.
+  const [drawing, setDrawing] = useState(0);
   useEffect(() => {
     const place = ref.current;
     if (!place) return;
     const { camera: first, ...size } = latestRef.current;
     const attached = attachMap(place, tiles, first, size);
     if (!attached) return;
+    const redraw = () => {
+      setDrawing(count => count + 1);
+    };
+    redrawCard = redraw;
     return () => {
       attached.box.remove();
+      if (redrawCard === redraw) redrawCard = null;
     };
-  }, [tiles]);
+  }, [tiles, drawing]);
   useEffect(() => {
     // Only the map in this card: none where it couldn't be drawn.
     const attached = ref.current && shared?.box.parentElement === ref.current ? shared : null;

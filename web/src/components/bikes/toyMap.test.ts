@@ -1,11 +1,13 @@
+// cspell:ignore webglcontextlost webglcontextrestored
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAP_SOURCE } from '../../bikes/mapStyle';
-import { drawToyMap, RETRY_FIRST_MS, RETRY_LAST_MS } from './toyMap';
+import { drawToyMap, RESTORE_WAIT_MS, RETRY_FIRST_MS, RETRY_LAST_MS } from './toyMap';
 
-// The last map drawn: what it was told to do on each event, and the styles it was given afresh.
+// The last map drawn: what it was told to do on each event, the styles it was given afresh, and when it was resized.
 const map = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown) => void>(),
-  setStyle: vi.fn()
+  setStyle: vi.fn(),
+  resize: vi.fn()
 }));
 // Each extract the pmtiles protocol was given to read, by its URL.
 const added = vi.hoisted((): string[] => []);
@@ -16,7 +18,7 @@ vi.mock('maplibre-gl', () => ({
   Map: function MapLibreMap() {
     map.handlers.clear();
     const on = (event: string, handler: (event: unknown) => void) => map.handlers.set(event, handler);
-    return { on, once: on, setStyle: map.setStyle };
+    return { on, once: on, setStyle: map.setStyle, resize: map.resize };
   }
 }));
 
@@ -41,10 +43,11 @@ const TILES = { url: 'https://api.countdown.build/api/devices/bikes/map', header
 const HOME = { latitude: 40.7597, longitude: -73.9918 };
 
 /** Draws a map, and forgets what drawing it did, so a test sees only what comes after. */
-function draw() {
-  drawToyMap(document.createElement('div'), TILES, HOME, 15);
+function draw(container = document.createElement('div'), lost = vi.fn()) {
+  drawToyMap(container, TILES, HOME, 15, lost);
   added.length = 0;
   map.setStyle.mockClear();
+  map.resize.mockClear();
 }
 
 /** The map's extract failing to load, as MapLibre reports it. */
@@ -124,5 +127,115 @@ describe('the toy map, when its extract fails to load', () => {
     vi.advanceTimersByTime(RETRY_LAST_MS);
 
     expect(map.setStyle).not.toHaveBeenCalled();
+  });
+});
+
+describe("the toy map's reader of its extract", () => {
+  // An extract of its own, so that what the tests above read doesn't count.
+  const OWN = { url: 'https://api.countdown.build/api/devices/bikes/map?own', headers: new Headers() };
+
+  it('is one for the page: a map drawn again reads with the reader the last one had', () => {
+    drawToyMap(document.createElement('div'), OWN, HOME, 15, vi.fn());
+    drawToyMap(document.createElement('div'), { ...OWN, headers: new Headers() }, HOME, 16, vi.fn());
+
+    expect(added.filter(url => url === OWN.url)).toEqual([OWN.url]);
+  });
+
+  it('is made afresh for another secret, or once the extract has failed to load', () => {
+    const own = { url: `${OWN.url}&again`, headers: new Headers({ Authorization: 'Bearer one' }) };
+    drawToyMap(document.createElement('div'), own, HOME, 15, vi.fn());
+    drawToyMap(
+      document.createElement('div'),
+      { ...own, headers: new Headers({ Authorization: 'Bearer two' }) },
+      HOME,
+      15,
+      vi.fn()
+    );
+    expect(added.filter(url => url === own.url)).toHaveLength(2);
+
+    // A failed read of the header stays with its reader, so the next map mustn't wait for the retry to read again.
+    map.handlers.get('error')?.({ error: new Error('Bad response code: 404'), sourceId: MAP_SOURCE });
+    drawToyMap(
+      document.createElement('div'),
+      { ...own, headers: new Headers({ Authorization: 'Bearer two' }) },
+      HOME,
+      15,
+      vi.fn()
+    );
+    expect(added.filter(url => url === own.url)).toHaveLength(3);
+  });
+});
+
+describe('the toy map, when its WebGL context is lost', () => {
+  it('is drawn afresh when the context is not given back in a while', () => {
+    const lost = vi.fn();
+    draw(document.createElement('div'), lost);
+
+    map.handlers.get('webglcontextlost')?.({});
+    vi.advanceTimersByTime(RESTORE_WAIT_MS - 1);
+    expect(lost).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+
+    expect(lost).toHaveBeenCalledOnce();
+  });
+
+  it('is left to MapLibre, which draws it again, when the context is given back', () => {
+    const lost = vi.fn();
+    // A box that measures something, as a map that shows has.
+    const box = document.createElement('div');
+    Object.defineProperties(box, { clientWidth: { value: 1280 }, clientHeight: { value: 800 } });
+    draw(box, lost);
+
+    map.handlers.get('webglcontextlost')?.({});
+    map.handlers.get('webglcontextrestored')?.({});
+    vi.advanceTimersByTime(RESTORE_WAIT_MS);
+
+    expect(lost).not.toHaveBeenCalled();
+    expect(map.resize).not.toHaveBeenCalled();
+  });
+
+  it('is not drawn afresh once it is removed', () => {
+    const lost = vi.fn();
+    draw(document.createElement('div'), lost);
+
+    map.handlers.get('webglcontextlost')?.({});
+    map.handlers.get('remove')?.({});
+    vi.advanceTimersByTime(RESTORE_WAIT_MS);
+
+    expect(lost).not.toHaveBeenCalled();
+  });
+
+  it('given back while its box is hidden, takes its size from the box once the box shows again', () => {
+    // MapLibre sizes a map whose box measures nothing 400 by 300 when it gets its context back, and this map doesn't
+    // follow its box by itself.
+    const observers: { report: () => void; disconnect: ReturnType<typeof vi.fn> }[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        disconnect = vi.fn();
+        observe = vi.fn();
+        constructor(report: () => void) {
+          observers.push({ report, disconnect: this.disconnect });
+        }
+      }
+    );
+    const box = document.createElement('div');
+    let width = 0;
+    Object.defineProperties(box, {
+      clientWidth: { get: () => width },
+      clientHeight: { get: () => (width ? 800 : 0) }
+    });
+    draw(box);
+
+    map.handlers.get('webglcontextlost')?.({});
+    map.handlers.get('webglcontextrestored')?.({});
+    observers[0]?.report();
+    expect(map.resize).not.toHaveBeenCalled();
+
+    width = 1280;
+    observers[0]?.report();
+    expect(map.resize).toHaveBeenCalledOnce();
+    expect(observers[0]?.disconnect).toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 });
