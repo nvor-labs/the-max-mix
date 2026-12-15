@@ -61,6 +61,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe('the toy map, when its extract fails to load', () => {
@@ -166,6 +167,41 @@ describe("the toy map's reader of its extract", () => {
   });
 });
 
+/**
+ * A box that measures nothing until `show`, as the Bikes tab's while another tab shows, and the ResizeObservers watching
+ * it: `report` tells the last one the box changed. MapLibre sizes a map whose box measures nothing 400 by 300, and this
+ * map doesn't follow its box by itself.
+ */
+function hiddenBox() {
+  const observers: { report: () => void; disconnect: ReturnType<typeof vi.fn> }[] = [];
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      disconnect = vi.fn();
+      observe = vi.fn();
+      constructor(report: () => void) {
+        observers.push({ report, disconnect: this.disconnect });
+      }
+    }
+  );
+  const box = document.createElement('div');
+  let width = 0;
+  Object.defineProperties(box, {
+    clientWidth: { get: () => width },
+    clientHeight: { get: () => (width ? 800 : 0) }
+  });
+  return {
+    box,
+    observers,
+    show: () => {
+      width = 1280;
+    },
+    report: () => {
+      observers.at(-1)?.report();
+    }
+  };
+}
+
 describe('the toy map, when its WebGL context is lost', () => {
   it('is drawn afresh when the context is not given back in a while', () => {
     const lost = vi.fn();
@@ -205,37 +241,31 @@ describe('the toy map, when its WebGL context is lost', () => {
     expect(lost).not.toHaveBeenCalled();
   });
 
+  it('drawn while its box is hidden, as when drawn afresh with the tab away, takes its size from the box once it shows', () => {
+    const hidden = hiddenBox();
+    draw(hidden.box);
+
+    hidden.report();
+    expect(map.resize).not.toHaveBeenCalled();
+
+    hidden.show();
+    hidden.report();
+    expect(map.resize).toHaveBeenCalledOnce();
+    expect(hidden.observers.at(-1)?.disconnect).toHaveBeenCalled();
+  });
+
   it('given back while its box is hidden, takes its size from the box once the box shows again', () => {
-    // MapLibre sizes a map whose box measures nothing 400 by 300 when it gets its context back, and this map doesn't
-    // follow its box by itself.
-    const observers: { report: () => void; disconnect: ReturnType<typeof vi.fn> }[] = [];
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        disconnect = vi.fn();
-        observe = vi.fn();
-        constructor(report: () => void) {
-          observers.push({ report, disconnect: this.disconnect });
-        }
-      }
-    );
-    const box = document.createElement('div');
-    let width = 0;
-    Object.defineProperties(box, {
-      clientWidth: { get: () => width },
-      clientHeight: { get: () => (width ? 800 : 0) }
-    });
-    draw(box);
+    const hidden = hiddenBox();
+    draw(hidden.box);
 
     map.handlers.get('webglcontextlost')?.({});
     map.handlers.get('webglcontextrestored')?.({});
-    observers[0]?.report();
+    hidden.report();
     expect(map.resize).not.toHaveBeenCalled();
 
-    width = 1280;
-    observers[0]?.report();
+    hidden.show();
+    hidden.report();
     expect(map.resize).toHaveBeenCalledOnce();
-    expect(observers[0]?.disconnect).toHaveBeenCalled();
-    vi.unstubAllGlobals();
+    expect(hidden.observers.at(-1)?.disconnect).toHaveBeenCalled();
   });
 });

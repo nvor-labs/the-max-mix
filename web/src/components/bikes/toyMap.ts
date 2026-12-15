@@ -45,7 +45,8 @@ export const RESTORE_WAIT_MS = 30_000;
 
 /**
  * A map of `tiles` in `container`, centred on `center` at `zoom`, that doesn't move or follow its box's size by
- * itself; or null where it can't be drawn (no WebGL), and the pins stand on the plain ground, where they would be on it.
+ * itself, but for taking the box's size once it shows where the box measured nothing; or null where it can't be drawn
+ * (no WebGL), and the pins stand on the plain ground, where they would be on it.
  * When its extract fails to load it reads it again after a while (RETRY_FIRST_MS), until the map is removed. When its
  * WebGL context is lost and not given back in RESTORE_WAIT_MS, it calls `lost`, for the caller to draw it afresh.
  */
@@ -98,20 +99,11 @@ export function drawToyMap(
       map.setStyle(toyMapStyle(tiles.url, glyphsUrl()), { diff: false });
     }, wait);
   });
-  // MapLibre stops drawing when the context is lost, and draws again on the one the browser gives back, sized to the
-  // box; or 400 by 300 if the box measures nothing then (the Bikes tab hidden, the card away), which this map, as it
-  // doesn't follow its box, would keep. Where the browser doesn't give it back, or MapLibre can't draw on it, the
-  // caller draws the map afresh.
-  let restore: ReturnType<typeof setTimeout> | undefined;
+  // MapLibre sizes a map whose box measures nothing (the Bikes tab hidden, the card away) 400 by 300, which this map, as
+  // it doesn't follow its box, would keep: it takes its size from the box once the box shows. That happens when it is
+  // drawn afresh then, or the browser gives its WebGL context back then.
   let shows: ResizeObserver | undefined;
-  map.on('webglcontextlost', () => {
-    debugLog('warn', 'bikes', 'The map lost its WebGL context');
-    clearTimeout(restore);
-    restore = setTimeout(lost, RESTORE_WAIT_MS);
-  });
-  map.on('webglcontextrestored', () => {
-    clearTimeout(restore);
-    restore = undefined;
+  const resizeWhenShown = () => {
     if (typeof ResizeObserver === 'undefined' || (container.clientWidth > 0 && container.clientHeight > 0)) return;
     shows?.disconnect();
     shows = new ResizeObserver(() => {
@@ -121,6 +113,20 @@ export function drawToyMap(
       map.resize();
     });
     shows.observe(container);
+  };
+  resizeWhenShown();
+  // MapLibre stops drawing when the context is lost, and draws again on the one the browser gives back. Where the
+  // browser doesn't give it back, or MapLibre can't draw on it, the caller draws the map afresh.
+  let restore: ReturnType<typeof setTimeout> | undefined;
+  map.on('webglcontextlost', () => {
+    debugLog('warn', 'bikes', 'The map lost its WebGL context');
+    clearTimeout(restore);
+    restore = setTimeout(lost, RESTORE_WAIT_MS);
+  });
+  map.on('webglcontextrestored', () => {
+    clearTimeout(restore);
+    restore = undefined;
+    resizeWhenShown();
   });
   map.once('remove', () => {
     clearTimeout(retry);
