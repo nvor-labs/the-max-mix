@@ -1,0 +1,20 @@
+#!/bin/sh
+# Run by kiosk-health-fallback.service when kiosk-health.service failed or hung (OnFailure=): RAUC, D-Bus or the app
+# that runs kiosk-health is broken. On a new slot's first boot (a tryboot) that slot has not proved itself, so the Pi
+# reboots, and the firmware starts the [all] slot, the old one; kiosk-health there finds the tried version did not come
+# up and does not install it again. On any other boot there is nothing to go back to, and the Pi carries on. Plain sh,
+# without Node or D-Bus, so it works when they don't.
+set -u
+
+# Whether the firmware started this boot with tryboot: chosen/bootloader/tryboot is a device-tree u32, big-endian, so
+# 00 00 00 01 on a tryboot (boot-slots.ts deviceTreeNumber). A missing or short file is an ordinary boot.
+is_trial_boot() {
+  [ "$(head -c 4 "$1" 2> /dev/null | od -An -tx1 | tr -d ' \n')" = 00000001 ]
+}
+
+if ! is_trial_boot /proc/device-tree/chosen/bootloader/tryboot; then
+  echo "<4>kiosk-health did not finish, on an ordinary boot: the Pi stays on this slot."
+  exit 0
+fi
+echo "<3>kiosk-health did not finish on a trial boot, so the new slot is not kept: rebooting into the previous one."
+exec /usr/bin/systemctl reboot --no-block

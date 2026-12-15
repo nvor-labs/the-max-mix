@@ -1,14 +1,19 @@
 # After each boot: gives the kiosk 5 minutes to come up (kiosk-server answers, Cage and Chromium run, the app sends
 # heartbeats). A new slot's first boot that passes becomes the slot every boot starts; one that fails reboots into the
-# old slot. Type=simple, so the boot never waits for it.
+# old slot. Type=simple, so the boot never waits for it. When the check itself cannot run (RAUC, D-Bus or the app is
+# broken) or hangs, kiosk-health-fallback does the reboot on a new slot's first boot, so a broken release cannot keep
+# the Pi on its slot.
 [Unit]
 Description=Keep a THE MAX MIX update only if the kiosk comes up
 Wants=rauc.service
 After=rauc.service kiosk.service kiosk-app.service
+OnFailure=kiosk-health-fallback.service
 
 [Service]
 Type=simple
 ExecStart=/usr/local/lib/the-max-mix/app-node kiosk-health.ts
+# Well past the 5-minute check: a call to RAUC that never answers counts as a failure.
+RuntimeMaxSec=15min
 
 [Install]
 WantedBy=multi-user.target
