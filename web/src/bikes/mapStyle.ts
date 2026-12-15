@@ -11,7 +11,7 @@ import type { ExpressionSpecification, LayerSpecification, StyleSpecification } 
 /** The one font the labels are set in, whose glyphs web/public/map/fonts has for Latin scripts. */
 export const MAP_FONT = 'Noto Sans Medium';
 /** The source the layers read: the kiosk's map extract, as a PMTiles archive. */
-const SOURCE = 'protomaps';
+export const MAP_SOURCE = 'protomaps';
 
 const GROUND = '#f2ead6';
 const PARK = '#7fcb57';
@@ -85,7 +85,7 @@ const line = (
 ): LayerSpecification => ({
   id,
   type: 'line',
-  source: SOURCE,
+  source: MAP_SOURCE,
   'source-layer': sourceLayer,
   filter,
   layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -124,7 +124,7 @@ const label = (colour: string) => ({
 const STREET_NAMES: LayerSpecification = {
   id: 'street-names',
   type: 'symbol',
-  source: SOURCE,
+  source: MAP_SOURCE,
   'source-layer': 'roads',
   filter: ['all', ['any', MAJOR, MINOR], ['has', 'name']],
   layout: {
@@ -147,11 +147,11 @@ const ROADS = [
 
 const LAYERS: LayerSpecification[] = [
   { id: 'ground', type: 'background', paint: { 'background-color': GROUND } },
-  { id: 'earth', type: 'fill', source: SOURCE, 'source-layer': 'earth', paint: { 'fill-color': GROUND } },
+  { id: 'earth', type: 'fill', source: MAP_SOURCE, 'source-layer': 'earth', paint: { 'fill-color': GROUND } },
   {
     id: 'parks',
     type: 'fill',
-    source: SOURCE,
+    source: MAP_SOURCE,
     'source-layer': 'landuse',
     filter: kindIn(GREEN),
     paint: { 'fill-color': PARK }
@@ -159,7 +159,7 @@ const LAYERS: LayerSpecification[] = [
   {
     id: 'park-edges',
     type: 'line',
-    source: SOURCE,
+    source: MAP_SOURCE,
     'source-layer': 'landuse',
     filter: kindIn(GREEN),
     layout: { 'line-join': 'round' },
@@ -170,7 +170,7 @@ const LAYERS: LayerSpecification[] = [
   {
     id: 'water',
     type: 'fill',
-    source: SOURCE,
+    source: MAP_SOURCE,
     'source-layer': 'water',
     filter: isArea,
     paint: { 'fill-color': WATER }
@@ -178,7 +178,7 @@ const LAYERS: LayerSpecification[] = [
   {
     id: 'water-edges',
     type: 'line',
-    source: SOURCE,
+    source: MAP_SOURCE,
     'source-layer': 'water',
     filter: isArea,
     layout: { 'line-join': 'round' },
@@ -191,7 +191,7 @@ const LAYERS: LayerSpecification[] = [
   {
     id: 'park-names',
     type: 'symbol',
-    source: SOURCE,
+    source: MAP_SOURCE,
     'source-layer': 'pois',
     filter: ['all', isPoint, kindIn(GREEN), ['has', 'name'], ['>=', ['zoom'], ['coalesce', ['get', 'min_zoom'], 0]]],
     ...label(PARK_LABEL)
@@ -199,7 +199,7 @@ const LAYERS: LayerSpecification[] = [
   {
     id: 'water-names',
     type: 'symbol',
-    source: SOURCE,
+    source: MAP_SOURCE,
     'source-layer': 'water',
     filter: ['all', isPoint, ['has', 'name']],
     ...label(WATER_LABEL)
@@ -215,7 +215,7 @@ export function toyMapStyle(tiles: string, glyphs: string): StyleSpecification {
     version: 8,
     glyphs,
     sources: {
-      [SOURCE]: {
+      [MAP_SOURCE]: {
         type: 'vector',
         url: `pmtiles://${tiles}`,
         attribution: '<a href="https://protomaps.com">Protomaps</a> © OpenStreetMap'
