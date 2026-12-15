@@ -946,7 +946,7 @@ describe('POST', () => {
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const stream = await fetch(`${base}/camera/stream`, { headers: { Origin: ORIGIN } });
     expect(stream.status).toBe(200);
-    await expect(stream.arrayBuffer()).rejects.toThrow();
+    await expect(stream.arrayBuffer()).rejects.toThrow('terminated');
     expect(failures).toEqual([]);
   });
 
@@ -1481,7 +1481,7 @@ describe('GET /lyrics', () => {
     });
     expect(asked?.aborted).toBe(false);
     app.abort();
-    await expect(request).rejects.toThrow();
+    await expect(request).rejects.toThrow('This operation was aborted');
     await vi.waitFor(() => {
       expect(asked?.aborted).toBe(true);
     });

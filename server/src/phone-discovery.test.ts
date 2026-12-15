@@ -136,7 +136,7 @@ describe('server/phone-discovery', () => {
   it('rejects when the phone does not pair', async () => {
     await fakeBluez({ refusesPair: true });
     const discovery = await discoverPhones(() => null, await client());
-    await expect(discovery.pair(PHONE, () => null)).rejects.toThrow();
+    await expect(discovery.pair(PHONE, () => null)).rejects.toThrow('Authentication Failed');
     await discovery.stop();
   });
 
@@ -176,7 +176,7 @@ describe('server/phone-discovery', () => {
 
   it('rejects naming the kiosk when there is no adapter', async () => {
     await (await client()).ownName('org.bluez');
-    await expect(nameKiosk(await client())).rejects.toThrow();
+    await expect(nameKiosk(await client())).rejects.toThrow('No such object path "/org/bluez/hci0"');
   });
 
   it('takes everything down again when BlueZ refuses', async () => {

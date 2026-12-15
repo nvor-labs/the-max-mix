@@ -27,6 +27,7 @@
   },
   "include": [
     "scripts/*.ts",
+    "scripts/pi/*.mts",
     "e2e/*.ts",
     "server/src/*.ts",
     "shared/src/*.ts",

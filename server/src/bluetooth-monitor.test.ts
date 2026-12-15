@@ -267,9 +267,10 @@ describe('BluetoothMonitor', () => {
           })
       );
       const monitor = new BluetoothMonitor({ open });
-      const snapshot = expect(monitor.snapshot()).rejects.toThrow('Bluetooth is not available on this device.');
-      await vi.advanceTimersByTimeAsync(5000);
-      await snapshot;
+      await Promise.all([
+        expect(monitor.snapshot()).rejects.toThrow('Bluetooth is not available on this device.'),
+        vi.advanceTimersByTimeAsync(5000)
+      ]);
       expect(close).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1000);
       expect(close).toHaveBeenCalledOnce();

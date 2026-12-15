@@ -19,7 +19,7 @@
     "test:visual": "vitest run --project visual --project visual-phone",
     "test:e2e": "playwright test --config e2e/playwright.config.ts",
     "lint": "eslint . --max-warnings 0 --concurrency auto --cache --cache-strategy content",
-    "lint:shell": "shellcheck scripts/pack-wizard.sh image/build.sh image/rootfs/usr/local/lib/the-max-mix/* image/rootfs/usr/local/bin/kiosk-* image/rootfs/usr/local/sbin/* image/rootfs/etc/profile.d/*",
+    "lint:shell": "shellcheck scripts/pack-wizard.sh image/build.sh image/rootfs/usr/local/lib/the-max-mix/* image/rootfs/usr/local/bin/kiosk-* image/rootfs/usr/local/sbin/* image/rootfs/etc/profile.d/* image/rootfs/etc/NetworkManager/dispatcher.d/*",
     "lint:image": "node scripts/check-image.ts",
     "lint:md": "markdownlint-cli2",
     "lint:css": "stylelint \"web/src/**/*.css\" --max-warnings 0",

@@ -12,8 +12,9 @@ Environment=KIOSK_APP_ORIGIN=http://127.0.0.1:7341
 # library opens it the first time the app listens. It takes events only for the subscriptions it holds (anything else
 # gets 412) and otherwise answers just its /status and /health pages.
 Environment=SONOS_LISTENER_PORT=6329
-# The port the Sonos rooms that play along with the tablet fetch its sound from (tablet-stream.ts), on every address:
-# GET /tablet.flac, an endless FLAC stream of what the tablet plays.
+# The port the Sonos rooms that play along with the tablet fetch its sound from (tablet-stream.ts): GET /tablet.flac, an
+# endless FLAC stream of what the tablet plays. It listens on the Pi's Wi-Fi or cable address alone (not on Tailscale),
+# moves when that address changes, and serves at most MAX_LISTENERS speakers at once.
 Environment=SONOS_STREAM_PORT=6330
 # The Pi's own settings (image/README.md).
 EnvironmentFile=-/data/the-max-mix/kiosk.env

@@ -868,7 +868,7 @@ describe('a release that changed only the app', () => {
 });
 
 /** Runs `step` and checks it wrote the state only while it held the lock, and gave the lock back. */
-async function isLockedThrough(made: ReturnType<typeof pi>, step: (io: UpdateIO) => Promise<unknown>) {
+async function expectLockedThrough(made: ReturnType<typeof pi>, step: (io: UpdateIO) => Promise<unknown>) {
   await step(made.io);
   expect(made.world.unlockedWrites).toEqual([]);
   expect(made.world.apps.isHeld).toBe(false);
@@ -877,18 +877,20 @@ async function isLockedThrough(made: ReturnType<typeof pi>, step: (io: UpdateIO)
 describe('one updater at a time', () => {
   it('holds the lock wherever it writes the state, and gives it back', async () => {
     const tried = { pending: { version: 'v1.0.1+bbb', slot: 'b', tried: true } };
-    await isLockedThrough(pi(), io => run(io, 'manual'));
-    await isLockedThrough(pi(), io => run(io, 'nightly'));
-    await isLockedThrough(pi({ state: { pending: { version: 'v1.0.1+bbb', slot: 'b', tried: false } } }), restart);
-    await isLockedThrough(appPi(), update);
-    await isLockedThrough(pi(), rollback);
-    await isLockedThrough(appPi(), async io => {
+    await expectLockedThrough(pi(), io => run(io, 'manual'));
+    await expectLockedThrough(pi(), io => run(io, 'nightly'));
+    await expectLockedThrough(pi({ state: { pending: { version: 'v1.0.1+bbb', slot: 'b', tried: false } } }), restart);
+    await expectLockedThrough(appPi(), update);
+    await expectLockedThrough(pi(), rollback);
+    await expectLockedThrough(appPi(), async io => {
       await update(io);
       await rollback(io);
     });
-    await isLockedThrough(pi({ state: tried }), afterBoot);
-    await isLockedThrough(pi({ booted: 'b', trial: true, state: tried }), io => keep(io, 'trial'));
-    await isLockedThrough(pi({ booted: 'b', trial: true, state: tried }), io => giveUp(io, 'trial', 'no heartbeat'));
+    await expectLockedThrough(pi({ state: tried }), afterBoot);
+    await expectLockedThrough(pi({ booted: 'b', trial: true, state: tried }), io => keep(io, 'trial'));
+    await expectLockedThrough(pi({ booted: 'b', trial: true, state: tried }), io =>
+      giveUp(io, 'trial', 'no heartbeat')
+    );
   });
 
   it('gives the lock back when a step fails', async () => {

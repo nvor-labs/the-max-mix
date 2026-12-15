@@ -9,3 +9,6 @@ After=network-online.target rauc.service
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/kiosk-update run --nightly
+# The same install as kiosk-update.service, so the same bound: rauc.ts gives up on an install after 40 minutes, and this
+# stops anything else that hangs. The updater's lock in /run names this run's pid, so the next run takes it over.
+TimeoutStartSec=45min

@@ -47,18 +47,28 @@ const visualBrowser = (viewport: { width: number; height: number }): VisualBrows
 
 export default defineConfig({
   test: {
-    // Coverage is the unit tests' alone: `npm run test:coverage` runs only that project.
+    // Coverage is the unit tests' alone: `npm run test:coverage` runs only that project. It covers the app and the Pi's
+    // server (with the code both share), each with thresholds of its own, so the server's lower numbers neither hide a
+    // drop in the app's nor fail it: Vitest would count every file into one global threshold.
     coverage: {
       provider: 'v8',
-      include: ['web/src/**/*.{ts,tsx}'],
-      exclude: ['web/src/**/*.test.{ts,tsx}', 'web/src/test/**', 'web/src/wizard/visualSetup.ts', 'web/src/types.ts'],
+      include: ['web/src/**/*.{ts,tsx}', 'server/src/**/*.ts', 'shared/src/**/*.ts'],
+      exclude: [
+        '**/*.test.{ts,tsx}',
+        'web/src/test/**',
+        'web/src/wizard/visualSetup.ts',
+        'web/src/types.ts',
+        // The server tests' pw-dump replies and fakes.
+        'server/src/fixtures.ts'
+      ],
       reporter: ['text-summary', 'lcov', 'json-summary'],
       reportsDirectory: './coverage',
       thresholds: {
-        lines: 97,
-        statements: 96,
-        functions: 93,
-        branches: 92
+        'web/src/**/*.{ts,tsx}': { lines: 97, statements: 96, functions: 93, branches: 92 },
+        // A little under what they were when they were first measured (89.4/88.8/85.1/85.4 and 100/100/100/89.2): the
+        // server's entry points (kiosk-server.ts, kiosk-update.ts, ...) only wire the tested modules together.
+        'server/src/**/*.ts': { lines: 89, statements: 88, functions: 84, branches: 84 },
+        'shared/src/**/*.ts': { lines: 99, statements: 99, functions: 99, branches: 89 }
       }
     },
     projects: [

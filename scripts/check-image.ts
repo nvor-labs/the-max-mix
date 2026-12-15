@@ -1,10 +1,11 @@
-// Checks the lists the image build reads (image/packages.txt, image/persist.list, image/units.txt) before a build finds
-// the problem on a Pi: each line's format, no duplicates, no overlapping bind mounts, and that every unit in
-// image/rootfs that can be enabled is. Prints each problem and exits 1 if there are any.
+// Checks the lists the image build reads (image/packages.txt, image/persist.list, image/units.txt, image/screens.json)
+// before a build finds the problem on a Pi: each line's format, no duplicates, no overlapping bind mounts, that every
+// unit in image/rootfs that can be enabled is, and that each screen has what the card build needs (which only a release's
+// card build would otherwise find). Prints each problem and exits 1 if there are any.
 // Usage: node scripts/check-image.ts
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { checkPackages, checkPersistList, checkUnits, type RootfsUnit } from './image-lists.ts';
+import { checkPackages, checkPersistList, checkScreens, checkUnits, type RootfsUnit } from './image-lists.ts';
 
 const IMAGE = path.join(import.meta.dirname, '..', 'image');
 
@@ -34,7 +35,8 @@ const read = (name: string) => readFileSync(path.join(IMAGE, name), 'utf8');
 const problems = [
   ...checkPackages(read('packages.txt')).map(problem => `image/packages.txt: ${problem}`),
   ...checkPersistList(read('persist.list')).map(problem => `image/persist.list: ${problem}`),
-  ...checkUnits(read('units.txt'), rootfsUnits()).map(problem => `image/units.txt: ${problem}`)
+  ...checkUnits(read('units.txt'), rootfsUnits()).map(problem => `image/units.txt: ${problem}`),
+  ...checkScreens(read('screens.json')).map(problem => `image/screens.json: ${problem}`)
 ];
 for (const problem of problems) {
   console.error(problem);
@@ -42,5 +44,5 @@ for (const problem of problems) {
 if (problems.length > 0) {
   process.exitCode = 1;
 } else {
-  console.log('image/packages.txt, image/persist.list and image/units.txt are fine.');
+  console.log('image/packages.txt, image/persist.list, image/units.txt and image/screens.json are fine.');
 }
