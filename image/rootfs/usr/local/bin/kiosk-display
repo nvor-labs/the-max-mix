@@ -10,7 +10,7 @@
 # black sleep screen covers it: an HDMI screen's USB touch panel can go quiet without a signal (the 10.1" MPI107 on
 # the-max-mix-1 sent nothing at all), and then no touch could ever turn it on again.
 # Cage has no setting for rotation or scale either: with KIOSK_SCREEN_ROTATION (90, 180 or 270 degrees, from
-# /run/kiosk/screen.env, which screen-setup.ts writes as the kiosk starts) `on` also turns the output, and with
+# /run/the-max-mix/screen.env, which screen-setup.ts writes as the kiosk starts) `on` also turns the output, and with
 # KIOSK_SCREEN_SCALE (such as 1.5) it has Cage draw everything that much bigger. Every time, so both hold whatever
 # enabling the output does.
 set -u

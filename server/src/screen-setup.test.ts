@@ -1,8 +1,16 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, onTestFinished } from 'vitest';
-import { environmentFile, knownScreen, rotationSetting, scaleSetting, screenSetup, touchRule } from './screen-setup.ts';
+import {
+  didUpdate,
+  environmentFile,
+  knownScreen,
+  rotationSetting,
+  scaleSetting,
+  screenSetup,
+  touchRule
+} from './screen-setup.ts';
 
 /** An empty drm folder for one test, removed after it. */
 async function drmFolder(): Promise<string> {
@@ -94,5 +102,50 @@ describe('files', () => {
       'ENV{ID_INPUT_TOUCHSCREEN}=="1", ENV{LIBINPUT_CALIBRATION_MATRIX}="0 -1 1 1 0 0"\n'
     );
     expect(touchRule({ rotation: 0, scale: 1 })).toContain('ENV{LIBINPUT_CALIBRATION_MATRIX}="1 0 0 0 1 0"');
+  });
+});
+
+describe('didUpdate', () => {
+  it('writes the file, readable by everyone, in a folder it makes, and leaves nothing else there', async () => {
+    const folder = path.join(await drmFolder(), 'the-max-mix');
+    const file = path.join(folder, 'screen.env');
+
+    expect(await didUpdate(file, 'KIOSK_SCREEN_ROTATION=90\n')).toBe(true);
+
+    expect(await readFile(file, 'utf8')).toBe('KIOSK_SCREEN_ROTATION=90\n');
+    expect((await stat(file)).mode & 0o777).toBe(0o644);
+    expect(await readdir(folder)).toEqual(['screen.env']);
+  });
+
+  it('leaves a file that holds the content already as it is', async () => {
+    const file = path.join(await drmFolder(), 'screen.env');
+    await writeFile(file, 'same\n');
+
+    expect(await didUpdate(file, 'same\n')).toBe(false);
+  });
+
+  it('replaces a link in its place instead of writing to what it points at', async () => {
+    const root = await drmFolder();
+    const target = path.join(root, 'elsewhere');
+    await writeFile(target, 'keep\n');
+    const file = path.join(root, 'screen.env');
+    await symlink(target, file);
+
+    expect(await didUpdate(file, 'KIOSK_SCREEN_SCALE=1.5\n')).toBe(true);
+
+    expect(await readFile(target, 'utf8')).toBe('keep\n');
+    expect((await lstat(file)).isFile()).toBe(true);
+    expect(await readFile(file, 'utf8')).toBe('KIOSK_SCREEN_SCALE=1.5\n');
+  });
+
+  it('writes over a temporary file a crash left behind', async () => {
+    const root = await drmFolder();
+    const file = path.join(root, 'screen.env');
+    await writeFile(`${file}.new`, 'half');
+
+    expect(await didUpdate(file, 'whole\n')).toBe(true);
+
+    expect(await readFile(file, 'utf8')).toBe('whole\n');
+    expect(await readdir(root)).toEqual(['screen.env']);
   });
 });

@@ -5,14 +5,17 @@
 //
 // kiosk.service runs it as root before Cage on every start, so it always goes by the screen that is plugged in:
 //   node screen-setup.ts [--rotation <0|90|180|270>] [--scale <number>] [--video-mode <mode>] [--cmdline <cmdline.txt>]
-// It writes the result to /run/kiosk/screen.env (KIOSK_SCREEN_ROTATION and KIOSK_SCREEN_SCALE), which kiosk.service
-// (for kiosk-session and kiosk-display) and the kiosk server (for GET /screen) read, and the touch screen's
-// rotation to a udev rule in /run/udev/rules.d, which libinput reads when Cage opens the touch screen.
+//     [--env <screen.env>]
+// It writes the result to /run/the-max-mix/screen.env (KIOSK_SCREEN_ROTATION and KIOSK_SCREEN_SCALE), which
+// kiosk.service (for kiosk-session and kiosk-display) and the kiosk server (for GET /screen) read, and the touch
+// screen's rotation to a udev rule in /run/udev/rules.d, which libinput reads when Cage opens the touch screen. Both
+// folders belong to root: kiosk.service loads screen.env for its root commands too, so the kiosk user must not be able
+// to write it.
 // The boot partition comes from the image, so --cmdline names the kernel command line, and it also writes the screen
 // mode there, for the console and the next boot: --video-mode (KIOSK_VIDEO_MODE in kiosk.env) if set, else the screen's
 // own (screen-mode.ts). Without --cmdline it leaves the command line as it is.
 import { execFile } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
@@ -124,15 +127,22 @@ export function touchRule(setup: ScreenSetup): string {
   return `# Written by screen-setup.ts (kiosk.service) on every kiosk start.\n${conditions}, ${matrix}="${TOUCH_MATRICES[setup.rotation]}"\n`;
 }
 
-/** Writes `content` to `file` unless it holds that already; says whether it wrote. */
-async function didUpdate(file: string, content: string): Promise<boolean> {
+/**
+ * Writes `content` to `file` unless it holds that already; says whether it wrote. It runs as root, so it never writes
+ * through a link: the content goes to a new file beside `file`, which then takes its place, so a reader also never sees
+ * half of it.
+ */
+export async function didUpdate(file: string, content: string): Promise<boolean> {
   try {
     if ((await readFile(file, 'utf8')) === content) return false;
   } catch {
     // Not written yet.
   }
-  await mkdir(path.dirname(file), { recursive: true });
-  await writeFile(file, content, { mode: 0o644 });
+  await mkdir(path.dirname(file), { recursive: true, mode: 0o755 });
+  const temporary = `${file}.new`;
+  await rm(temporary, { force: true });
+  await writeFile(temporary, content, { mode: 0o644, flag: 'wx' });
+  await rename(temporary, file);
   return true;
 }
 
@@ -144,7 +154,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       'video-mode': { type: 'string' },
       cmdline: { type: 'string' },
       drm: { type: 'string', default: '/sys/class/drm' },
-      env: { type: 'string', default: '/run/kiosk/screen.env' },
+      env: { type: 'string', default: '/run/the-max-mix/screen.env' },
       rule: { type: 'string', default: '/run/udev/rules.d/90-kiosk-touch-rotation.rules' }
     }
   });
