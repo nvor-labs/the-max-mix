@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { crossfade } from './crossfade';
+import { crossfade, flyAcross } from './crossfade';
 
 const askForLessMotion = (reduce: boolean) =>
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: reduce && query.includes('reduce') }));
@@ -65,5 +65,37 @@ describe('crossfade', () => {
     const update = vi.fn();
     crossfade(update);
     expect(update).toHaveBeenCalledOnce();
+  });
+});
+
+const nameOf = (element: HTMLElement) => element.style.viewTransitionName;
+
+describe('flyAcross', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(document, 'startViewTransition');
+  });
+
+  it('takes the name off both ends, without an unhandled rejection, when the fly is cut short', async () => {
+    askForLessMotion(false);
+    const source = document.createElement('div');
+    const target = document.createElement('div');
+    Object.assign(document, {
+      startViewTransition: (callback: () => void) => {
+        callback();
+        // Chromium rejects `finished` when a fly is aborted, as by the next one starting.
+        return { finished: Promise.reject(new DOMException('Transition was skipped', 'AbortError')) };
+      }
+    });
+    flyAcross(
+      'cover',
+      () => source,
+      () => target,
+      () => {}
+    );
+    await new Promise(resolve => setTimeout(resolve, 0));
+    // jsdom has no view-transition-name, so toHaveStyle cannot see it; the property set is read back as it is.
+    expect(nameOf(source)).toBe('');
+    expect(nameOf(target)).toBe('');
   });
 });

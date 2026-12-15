@@ -10,6 +10,8 @@ export const TAKEN_KEY = 'maxmix.handoverTaken';
 /** Items that only matter to the page that wrote them. */
 const LEFT_BEHIND = new Set(['maxmix.pkce', 'maxmix.httpLog', 'maxmix.storageCheck', TAKEN_KEY]);
 const SEND_EVERY_MS = 10 * 60 * 1000;
+/** The longest the local copy's first start waits for the kiosk service, as the app is not drawn until it is done. */
+const TAKE_TIMEOUT_MS = 5000;
 
 /** Whether this page is the copy the Pi serves itself. */
 export function isLocalCopy(origin = location.origin): boolean {
@@ -48,13 +50,15 @@ export function startHandover(storage: Storage = localStorage): void {
 
 /**
  * The local copy on its first start: takes the hosted app's items, keeping any it already has, then has the service
- * delete them. Resolves when that is done; when the service does not answer, it tries again at the next start.
+ * delete them. Resolves when that is done; when the service does not answer, or not within TAKE_TIMEOUT_MS, the app
+ * starts without them and it tries again at the next start.
  */
 export async function takeHandover(storage: Storage = localStorage, origin = location.origin): Promise<void> {
   if (!isLocalCopy(origin)) return;
   try {
     if (storage.getItem(TAKEN_KEY)) return;
-    const response = await fetch(`${KIOSK_SERVICE}/handover`);
+    const signal = AbortSignal.timeout(TAKE_TIMEOUT_MS);
+    const response = await fetch(`${KIOSK_SERVICE}/handover`, { signal });
     if (response.ok) {
       const body = (await response.json()) as { items?: Record<string, unknown> };
       const entries = Object.entries(body.items ?? {});
@@ -67,7 +71,7 @@ export async function takeHandover(storage: Storage = localStorage, origin = loc
       return;
     }
     storage.setItem(TAKEN_KEY, '1');
-    if (response.ok) await fetch(`${KIOSK_SERVICE}/handover/done`, { method: 'POST' });
+    if (response.ok) await fetch(`${KIOSK_SERVICE}/handover/done`, { method: 'POST', signal });
   } catch {
     // Storage or the service not there: the next start tries again.
   }

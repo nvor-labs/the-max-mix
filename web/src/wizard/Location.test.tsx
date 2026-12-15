@@ -1,5 +1,5 @@
 // cspell:ignore GZZLUEAC
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   WIZARD_DEVICE as DEVICE,
@@ -254,6 +254,36 @@ describe('Location', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(screen.getByRole('button', { name: 'Use my location' })).toBeEnabled();
     expect(screen.queryByText('Finding where you are…')).not.toBeInTheDocument();
+  });
+
+  it('stays on the box when the phone finds itself after the owner chose to type', async () => {
+    let found: PositionCallback = () => {};
+    getCurrentPosition.mockImplementation(callback => {
+      found = callback;
+    });
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Use my location' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Type my postcode' }));
+    found({ coords: WALWORTH } as GeolocationPosition);
+    await act(() => Promise.resolve());
+    expect(postcodesNear).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: "What's your postcode?" })).toBeInTheDocument();
+    // Back is the first page again, where the phone can be asked once more.
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByRole('button', { name: 'Use my location' })).toBeEnabled();
+    expect(screen.queryByText('Finding where you are…')).not.toBeInTheDocument();
+  });
+
+  it('stays on the box when the postcodes near the phone come after the owner chose to type', async () => {
+    const near = deferred<Awaited<ReturnType<typeof postcodesNear>>>();
+    vi.mocked(postcodesNear).mockReturnValue(near.promise);
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Use my location' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Type my postcode' }));
+    near.resolve({ kind: 'postcodes', postcodes: POSTCODES_NEAR });
+    await act(() => near.promise);
+    expect(screen.getByRole('heading', { name: "What's your postcode?" })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Is this your postcode?' })).not.toBeInTheDocument();
   });
 
   it('keeps where the phone found itself when no postcode is near it, as in Norway, for the postcode typed and its save', async () => {

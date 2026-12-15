@@ -12,7 +12,11 @@ export default function ProblemsButton({ onDetails }: Readonly<{ onDetails?: (()
   const t = useT();
   const problems = useProblems();
   const [isOpen, setIsOpen] = useState(false);
-  if (problems.length === 0) return null;
+  if (problems.length === 0) {
+    // Closed with the last problem, or the list would open by itself when the next one comes.
+    if (isOpen) setIsOpen(false);
+    return null;
+  }
   const close = () => setIsOpen(false);
   return (
     <>

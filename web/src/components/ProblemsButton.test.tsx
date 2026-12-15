@@ -64,4 +64,15 @@ describe('ProblemsButton', () => {
     act(() => clearProblems());
     expect(screen.queryByRole('button', { name: 'Problems' })).not.toBeInTheDocument();
   });
+
+  it('does not open by itself when a problem comes back after the open list emptied', () => {
+    render(<ProblemsButton />);
+    act(() => reportProblem({ id: 'x', title: 'Something' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Problems' }));
+    expect(screen.getByRole('dialog', { name: 'Problems' })).toBeInTheDocument();
+    act(() => clearProblems());
+    act(() => reportProblem({ id: 'y', title: 'Something else' }));
+    expect(screen.getByRole('button', { name: 'Problems' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Problems' })).not.toBeInTheDocument();
+  });
 });

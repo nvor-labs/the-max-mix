@@ -1,4 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PersonOnKiosk } from '../spotify/auth';
 import type { SavedPhone } from './useSavedPhones';
@@ -63,8 +64,8 @@ type Props = Parameters<typeof useAutoSwitch>[0];
 const onSwitch = vi.fn();
 const DEFAULTS: Props = { enabled: true, asleep: false, dimmed: false, isPlaying: false, isBusy: false, onSwitch };
 
-function renderAutoSwitch(props: Partial<Props> = {}) {
-  const hook = renderHook((p: Props) => useAutoSwitch(p), { initialProps: { ...DEFAULTS, ...props } });
+function renderAutoSwitch(props: Partial<Props> = {}, wrapper?: typeof StrictMode) {
+  const hook = renderHook((p: Props) => useAutoSwitch(p), { initialProps: { ...DEFAULTS, ...props }, wrapper });
   return { ...hook, rerender: (next: Partial<Props>) => hook.rerender({ ...DEFAULTS, ...next }) };
 }
 
@@ -99,6 +100,13 @@ describe('useAutoSwitch', () => {
     await wakeFromDim(hook);
     expect(mocks.watchPresence).toHaveBeenNthCalledWith(1, true);
     expect(mocks.watchPresence).toHaveBeenLastCalledWith(false);
+    expect(onSwitch).toHaveBeenCalledWith('sam', false);
+  });
+
+  it('still switches under StrictMode, which mounts it twice in development', async () => {
+    piHears(heard('BB:BB'));
+    const hook = renderAutoSwitch({}, StrictMode);
+    await wakeFromDim(hook);
     expect(onSwitch).toHaveBeenCalledWith('sam', false);
   });
 
