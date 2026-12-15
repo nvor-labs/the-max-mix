@@ -9,7 +9,9 @@
 //    FRESH_CARD on the card's first partition), and on the boot after kiosk-reset, which leaves RESET_FLAG on it. Imager
 //    writes only the image, which ends before the data partition, so a card that was a kiosk before still holds its old
 //    one: FRESH_CARD has it formatted all the same, so that every card starts as a new kiosk. A reset keeps the Pi's
-//    name, its kiosk.env and its config.txt lines (RESET_KEEPS), and wipes the rest.
+//    name, its kiosk.env and its config.txt lines (RESET_KEEPS), and wipes the rest. Each step is written down before
+//    the next, so a power cut at any point leaves the next boot to finish the job: FRESH_CARD comes off the card only
+//    once the new filesystem is synced, and a reset copies what it keeps onto the card (RESET_STAGE) before it formats.
 // 3. Imager's user-data and network-config (cloud-init's format, which the flash image's Imager list asks for) become
 //    the Pi's own: the host name, the admin account's SSH keys, and the Wi-Fi as a NetworkManager profile. Imager writes
 //    them to the card's first partition (rpi-imager's downloadthread.cpp), the autoboot one, which nothing else mounts,
@@ -25,7 +27,20 @@
 //    the one kept name.
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Stats } from 'node:fs';
-import { chown, mkdir, mkdtemp, readFile, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import {
+  access,
+  chown,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  rmdir,
+  stat,
+  writeFile
+} from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -56,7 +71,8 @@ export const DATA_PATHS = {
 export const RESET_FLAG = '.kiosk-reset';
 /**
  * The flash image (image/build.sh card) puts this on the card's first partition, which Imager writes afresh with each
- * flash; the first boot takes it off before it formats the data partition, so the next boot formats nothing.
+ * flash; the first boot takes it off once it has formatted the data partition and synced it, so the next boot formats
+ * nothing, and a power cut before then has the next boot format it again.
  */
 export const FRESH_CARD = 'the-max-mix-fresh-card';
 /**
@@ -70,6 +86,15 @@ export const CARD_CONFIG = 'the-max-mix-config.txt';
  * config.txt lines are among them: without a screen's dtoverlay the Pi shows nothing after its next update.
  */
 const RESET_KEEPS = [DATA_PATHS.hostname, DATA_PATHS.kioskEnv, DATA_PATHS.ownConfig, DATA_PATHS.kioskName] as const;
+/**
+ * Where a reset keeps RESET_KEEPS while it formats the data partition: a folder on the card's first partition, the one
+ * place off /data that is written to and outlives a power cut (root is read-only, and the boot slots are the image's).
+ * A few small files in a folder of their own, so the root folder beside autoboot.txt gains and loses one entry only.
+ * The folder counts only once STAGE_DONE is in it; the next boot finishes a reset from it, or drops one without it.
+ */
+export const RESET_STAGE = 'the-max-mix-reset';
+/** Written into RESET_STAGE once every kept file is on the card and synced, and taken out first when it goes. */
+const STAGE_DONE = 'complete';
 
 /** The admin account (sysusers.d in the image), whose SSH keys Imager's are. */
 const ADMIN = { uid: 1000, gid: 1000 } as const;
@@ -209,6 +234,25 @@ export function connectionFileName(ssid: string): string {
   return `${name || 'wifi'}.nmconnection`;
 }
 
+/**
+ * The profiles' file names, one for each network in turn: a name that an earlier network already has (Home/5G and
+ * Home_5G both make Home_5G) gets -2, -3 and so on, the first number free.
+ */
+export function connectionFileNames(networks: readonly string[]): string[] {
+  const taken = new Set<string>();
+  return networks.map(network => {
+    const base = connectionFileName(network).slice(0, -'.nmconnection'.length);
+    let name = `${base}.nmconnection`;
+    let number = 2;
+    while (taken.has(name)) {
+      name = `${base}-${number}.nmconnection`;
+      number += 1;
+    }
+    taken.add(name);
+    return name;
+  });
+}
+
 async function readOptional(file: string): Promise<string | undefined> {
   try {
     return await readFile(file, 'utf8');
@@ -217,11 +261,22 @@ async function readOptional(file: string): Promise<string | undefined> {
   }
 }
 
-/** Writes beside the file and moves it over, so a power cut leaves the old file or the new one. */
+/**
+ * Writes beside the file, flushed to the card, and moves it over, so a power cut leaves the old file or the new one.
+ * The move itself is on the card after the next sync.
+ */
 async function writeAtomic(file: string, content: string, mode: number): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true, mode: 0o755 });
-  await writeFile(`${file}.tmp`, content, { mode });
+  await writeFile(`${file}.tmp`, content, { mode, flush: true });
   await rename(`${file}.tmp`, file);
+}
+
+/**
+ * Has everything written so far reach the card: the data partition's files and the card partition's alike. A slow card
+ * gets as long as a format does.
+ */
+async function sync(run: Run): Promise<void> {
+  await must(run, ['sync'], undefined, FORMAT_TIMEOUT_MS);
 }
 
 /** What importImager took in, for the journal. */
@@ -238,7 +293,7 @@ interface Imported {
 export async function importImager(
   card: string,
   data: string,
-  { owner = ADMIN }: { owner?: { uid: number; gid: number } } = {}
+  { owner = ADMIN, run = runCommand }: { owner?: { uid: number; gid: number }; run?: Run } = {}
 ): Promise<Imported | undefined> {
   const userData = await readOptional(path.join(card, 'user-data'));
   const networkConfig = await readOptional(path.join(card, 'network-config'));
@@ -256,14 +311,15 @@ export async function importImager(
     await Promise.all([home, ssh, keys].map(owned => chown(owned, owner.uid, owner.gid)));
   }
   const connections = path.join(data, DATA_PATHS.connections);
+  const names = connectionFileNames(wifi.map(network => network.ssid));
   // NetworkManager reads a profile only when it is root's and nobody else can read it (it holds the password).
   await Promise.all(
-    wifi.map(network =>
-      writeAtomic(path.join(connections, connectionFileName(network.ssid)), nmConnection(network), 0o600)
-    )
+    wifi.map((network, index) => writeAtomic(path.join(connections, names[index] ?? ''), nmConnection(network), 0o600))
   );
 
-  // The card's copies go once everything is on /data: they hold the Wi-Fi password, and would be taken in again.
+  // The card's copies go once everything is on /data, synced: they hold the Wi-Fi password, and would be taken in
+  // again.
+  await sync(run);
   await Promise.all(IMAGER_FILES.map(name => rm(path.join(card, name), { force: true })));
   return {
     ...(user.hostname !== undefined && { hostname: user.hostname }),
@@ -276,11 +332,16 @@ export async function importImager(
  * Moves the screen's config.txt lines from the card folder `card` (CARD_CONFIG) onto the data partition mounted at
  * `data`. False when the card has none.
  */
-export async function didImportOwnConfig(card: string, data: string): Promise<boolean> {
+export async function didImportOwnConfig(
+  card: string,
+  data: string,
+  { run = runCommand }: { run?: Run } = {}
+): Promise<boolean> {
   const file = path.join(card, CARD_CONFIG);
   const lines = await readOptional(file);
   if (lines === undefined) return false;
   await writeAtomic(path.join(data, DATA_PATHS.ownConfig), lines, 0o644);
+  await sync(run);
   // Off the card once it is on /data, so that a later boot does not put it over lines changed there since.
   await rm(file, { force: true });
   return true;
@@ -382,34 +443,106 @@ async function format(run: Run, partition: string): Promise<void> {
   await must(run, ['mkfs.ext4', '-F', '-q', '-L', 'data', partition], undefined, FORMAT_TIMEOUT_MS);
 }
 
-/** The files a reset keeps, read from the data partition mounted at `data`. */
-async function keptFiles(data: string): Promise<[file: string, content: string][]> {
-  const contents = await Promise.all(RESET_KEEPS.map(file => readOptional(path.join(data, file))));
-  return RESET_KEEPS.flatMap((file, index): [string, string][] => {
+/** A reset's kept files, as path (relative to /data) and content. */
+type Kept = [file: string, content: string][];
+
+/** The files a reset keeps, read from `root`: the data partition's mount point, or RESET_STAGE. */
+async function keptFiles(root: string): Promise<Kept> {
+  const contents = await Promise.all(RESET_KEEPS.map(file => readOptional(path.join(root, file))));
+  return RESET_KEEPS.flatMap((file, index): Kept => {
     const content = contents[index];
     return content === undefined ? [] : [[file, content]];
   });
 }
 
 /**
- * Whether any of the card folders has FRESH_CARD on it, taking it off: the card was just flashed. It counts only once it
- * is off, so a card it can't be taken off is never formatted at every boot.
+ * The kept files of a reset cut short, from RESET_STAGE in the card folder `card`: undefined when there is none. A
+ * folder without STAGE_DONE is dropped, as its reset never formatted anything (or had finished, and was clearing it).
  */
-export async function wasJustFlashed(folders: readonly string[]): Promise<boolean> {
-  let isFresh = false;
+async function stagedFiles(card: string): Promise<Kept | undefined> {
+  const folder = path.join(card, RESET_STAGE);
+  if (!(await statOrNull(folder))) return undefined;
+  if (await statOrNull(path.join(folder, STAGE_DONE))) return keptFiles(folder);
+  try {
+    await rm(folder, { recursive: true, force: true });
+  } catch (error) {
+    // Left for a later boot: without STAGE_DONE it counts for nothing.
+    console.error(`Could not take an unfinished ${RESET_STAGE} off ${card}: ${String(error)}`);
+  }
+  return undefined;
+}
+
+/** Copies the kept files into RESET_STAGE on the card folder `card`, marking it complete once they are all synced. */
+async function stage(run: Run, card: string, kept: Kept): Promise<void> {
+  const folder = path.join(card, RESET_STAGE);
+  await rm(folder, { recursive: true, force: true });
+  for (const [file, content] of kept) {
+    // eslint-disable-next-line no-await-in-loop -- a few small files, one after the other on the card
+    await mkdir(path.dirname(path.join(folder, file)), { recursive: true });
+    // eslint-disable-next-line no-await-in-loop -- see above
+    await writeFile(path.join(folder, file), content, { flush: true });
+  }
+  await mkdir(folder, { recursive: true });
+  await sync(run);
+  await writeFile(path.join(folder, STAGE_DONE), '', { flush: true });
+  await sync(run);
+}
+
+/** Takes RESET_STAGE off the card folder `card`, STAGE_DONE first, so that no later boot finishes a reset from half. */
+async function clearStage(run: Run, card: string): Promise<void> {
+  const folder = path.join(card, RESET_STAGE);
+  if (!(await statOrNull(folder))) return;
+  await rm(path.join(folder, STAGE_DONE), { force: true });
+  await sync(run);
+  await rm(folder, { recursive: true, force: true });
+}
+
+/**
+ * The card folders with FRESH_CARD on them: the card was just flashed. The mark stays until prepareData has formatted
+ * the data partition, and counts only where it can then be taken off, so a card it can't be taken off is never
+ * formatted at every boot.
+ */
+export async function justFlashed(folders: readonly string[]): Promise<string[]> {
+  const fresh: string[] = [];
   for (const folder of folders) {
-    const mark = path.join(folder, FRESH_CARD);
     // eslint-disable-next-line no-await-in-loop -- one card at a time
-    if (!(await statOrNull(mark))) continue;
+    const mark = await statOrNull(path.join(folder, FRESH_CARD));
+    if (!mark) continue;
     try {
+      if (!mark.isFile()) throw new Error('it is not a file');
       // eslint-disable-next-line no-await-in-loop -- one card at a time
-      await rm(mark);
-      isFresh = true;
+      await access(folder, constants.W_OK);
+      fresh.push(folder);
     } catch (error) {
       console.error(`Could not take ${FRESH_CARD} off ${folder}, so the data partition is kept: ${String(error)}`);
     }
   }
-  return isFresh;
+  return fresh;
+}
+
+/**
+ * The files a reset keeps, once they are on the card folder `card` (RESET_STAGE), when the data partition mounted at
+ * `data` has RESET_FLAG on it. Undefined when it has none, or when they could not be copied: /data is then kept, and
+ * the reset waits for a later boot.
+ */
+async function startReset(run: Run, data: string, card: string | undefined): Promise<Kept | undefined> {
+  if (!(await statOrNull(path.join(data, RESET_FLAG)))) return undefined;
+  const kept = await keptFiles(data);
+  try {
+    if (card === undefined) throw new Error('there is no card');
+    await stage(run, card, kept);
+    return kept;
+  } catch (error) {
+    console.error(`Could not copy what a reset keeps onto the card, so the data partition is kept: ${String(error)}`);
+    return undefined;
+  }
+}
+
+/** Takes FRESH_CARD off the card folders `fresh`, once their data partition is formatted and synced. */
+async function forgetFlash(run: Run, fresh: readonly string[]): Promise<void> {
+  if (fresh.length === 0) return;
+  await Promise.all(fresh.map(folder => rm(path.join(folder, FRESH_CARD), { force: true })));
+  await sync(run);
 }
 
 /** What prepareData did, for the journal. */
@@ -417,17 +550,26 @@ interface Prepared {
   isGrown: boolean;
   isFormatted: boolean;
   isReset: boolean;
+  isFreshCard: boolean;
 }
 
 /**
  * Grows and formats the data partition as needed, and mounts it at `mountpoint` for the import; the caller unmounts it,
- * and systemd then mounts it at /data as usual. `isFreshCard`: the card was just flashed, so whatever the partition
- * holds is a kiosk's from before, and it is formatted.
+ * and systemd then mounts it at /data as usual. `cards` are the card folders: one with FRESH_CARD on it was just
+ * flashed, so whatever the partition holds is a kiosk's from before, and it is formatted; the first holds RESET_STAGE.
+ *
+ * Every step is on the card before the next starts, so a power cut leaves the next boot a working kiosk:
+ * - FRESH_CARD comes off only once the new filesystem is synced, and before anything is written to it. A cut before
+ *   then formats an empty /data again; after it, the import (whose card files go only once /data is synced) runs again.
+ * - A reset copies what it keeps into RESET_STAGE, and marks it complete, before it unmounts /data. A cut while it
+ *   copies leaves /data and RESET_FLAG as they were, and the half copy is dropped. From the mark on, the next boot
+ *   formats /data again, whatever is left of it, and puts the files back from the card; the copy goes only once they are
+ *   synced on /data. Without a card to copy them to, /data is kept, RESET_FLAG and all, and the reset waits.
  */
 export async function prepareData(
   partition: string,
   mountpoint: string,
-  { run = runCommand, sys, isFreshCard = false }: { run?: Run; sys?: string; isFreshCard?: boolean } = {}
+  { run = runCommand, sys, cards = [] }: { run?: Run; sys?: string; cards?: readonly string[] } = {}
 ): Promise<Prepared> {
   const place = await partitionPlace(partition, sys);
   const isGrown = canGrow(place);
@@ -435,28 +577,34 @@ export async function prepareData(
   const mount = () => must(run, ['mount', '-t', 'ext4', partition, mountpoint]);
   const unmount = () => must(run, ['umount', mountpoint]);
 
-  let isFormatted = false;
-  let isReset = false;
-  if (isFreshCard || (await filesystemOf(run, partition)) === '') {
-    await format(run, partition);
-    isFormatted = true;
+  const fresh = await justFlashed(cards);
+  const [stageCard] = cards;
+  const staged = stageCard === undefined ? undefined : await stagedFiles(stageCard);
+  let kept: Kept | undefined;
+  let isFormatted = true;
+  if (staged && fresh.length === 0) {
+    kept = staged;
+  } else if (fresh.length === 0 && (await filesystemOf(run, partition)) !== '') {
     await mount();
-  } else {
-    await mount();
-    if (await statOrNull(path.join(mountpoint, RESET_FLAG))) {
-      const kept = await keptFiles(mountpoint);
+    kept = await startReset(run, mountpoint, stageCard);
+    if (kept) {
       await unmount();
-      await format(run, partition);
-      await mount();
-      await Promise.all(kept.map(([file, content]) => writeAtomic(path.join(mountpoint, file), content, 0o644)));
-      isFormatted = true;
-      isReset = true;
-    } else if (isGrown) {
+    } else {
+      isFormatted = false;
       // ext4 grows while mounted.
-      await must(run, ['resize2fs', partition], undefined, FORMAT_TIMEOUT_MS);
+      if (isGrown) await must(run, ['resize2fs', partition], undefined, FORMAT_TIMEOUT_MS);
     }
   }
-  return { isGrown, isFormatted, isReset };
+
+  if (isFormatted) {
+    await format(run, partition);
+    await mount();
+    await Promise.all((kept ?? []).map(([file, content]) => writeAtomic(path.join(mountpoint, file), content, 0o644)));
+    await sync(run);
+    if (stageCard !== undefined) await clearStage(run, stageCard);
+    await forgetFlash(run, fresh);
+  }
+  return { isGrown, isFormatted, isReset: kept !== undefined, isFreshCard: fresh.length > 0 };
 }
 
 /** Gives the Pi its identity and its name, from the data partition mounted at `data`. */
@@ -496,22 +644,23 @@ async function main(): Promise<void> {
       const folder = await cardFolder(card, run, mounted);
       if (folder) cards.push([card, folder]);
     }
-    const isFreshCard = await wasJustFlashed(cards.map(([, folder]) => folder));
-    const prepared = await prepareData(values.data, mountpoint, { run, isFreshCard });
+    const prepared = await prepareData(values.data, mountpoint, { run, cards: cards.map(([, folder]) => folder) });
     if (prepared.isGrown) console.log('Grew the data partition to the end of the card');
     if (prepared.isReset) {
       console.log('Reset: formatted the data partition, keeping the name, kiosk.env and config.txt');
     } else if (prepared.isFormatted) {
-      console.log(isFreshCard ? 'Formatted the data partition of a card just flashed' : 'Formatted the data partition');
+      console.log(
+        prepared.isFreshCard ? 'Formatted the data partition of a card just flashed' : 'Formatted the data partition'
+      );
     }
 
     for (const [card, folder] of cards) {
       // eslint-disable-next-line no-await-in-loop
-      if (await didImportOwnConfig(folder, mountpoint)) {
+      if (await didImportOwnConfig(folder, mountpoint, { run })) {
         console.log(`Took in the screen's config.txt lines from ${card}`);
       }
       // eslint-disable-next-line no-await-in-loop
-      const imported = await importImager(folder, mountpoint);
+      const imported = await importImager(folder, mountpoint, { run });
       if (!imported) continue;
       // Never the Wi-Fi password: only what was taken in.
       const wifi = imported.wifi.length > 0 ? imported.wifi.join(', ') : 'none';
