@@ -698,6 +698,17 @@ describe('SoloistPlayer', () => {
     expect(on.onReady).toHaveBeenCalledExactlyOnceWith('soloist-1');
   });
 
+  it('looks up a Soloist that signed in under another name while the last lookup was under way', async () => {
+    const lookup = deferred<{ devices: SpotifyDevice[] }>();
+    vi.mocked(getDevices).mockReturnValueOnce(lookup.promise);
+    const { on, socket } = connected(false);
+    vi.mocked(getDevices).mockResolvedValue({ devices: [{ id: 'soloist-2', name: 'Another Kiosk' }] });
+    socket.receive(authState(false, 'Another Kiosk'));
+    lookup.resolve({ devices: [SOLOIST] });
+    await settle();
+    expect(on.onReady).toHaveBeenCalledExactlyOnceWith('soloist-2');
+  });
+
   it('ignores what is not a message of its own', async () => {
     const { on, socket } = await ready();
     const calls = on.onState.mock.calls.length;

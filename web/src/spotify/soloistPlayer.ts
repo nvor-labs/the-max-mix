@@ -187,8 +187,9 @@ export class SoloistPlayer {
   // Its Spotify device id, once the Web API listed it.
   #deviceId: string | null = null;
   #lookup: ReturnType<typeof setTimeout> | undefined;
-  // The lookup under way, which another one waits for rather than starting a second.
-  #lookingUp: Promise<string | null> | null = null;
+  // The lookup under way and the name it looks for; another lookup for that name waits for it rather than starting a
+  // second.
+  #lookingUp: { name: string; lookup: Promise<string | null> } | null = null;
   #lookupWait = DEVICE_RETRY_MS;
   // The latest playback Soloist reported.
   #status = '';
@@ -395,17 +396,18 @@ export class SoloistPlayer {
   }
 
   #findDevice(): Promise<string | null> {
-    if (this.#lookingUp) return this.#lookingUp;
     if (!this.#isLoggedIn || this.#deviceName === null) return Promise.resolve(this.#deviceId);
+    if (this.#lookingUp?.name === this.#deviceName) return this.#lookingUp.lookup;
     // Not against a Web API that refuses: that only spends the requests the quota or the cooldown is about.
     if (isSpotifyQuotaExceeded() || getSpotifyRetryDelay() > 0) {
       this.#lookUpLater();
       return Promise.resolve(null);
     }
-    const lookup = this.#lookUp(this.#deviceName).finally(() => {
-      this.#lookingUp = null;
+    const name = this.#deviceName;
+    const lookup = this.#lookUp(name).finally(() => {
+      if (this.#lookingUp?.lookup === lookup) this.#lookingUp = null;
     });
-    this.#lookingUp = lookup;
+    this.#lookingUp = { name, lookup };
     return lookup;
   }
 
