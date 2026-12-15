@@ -27,9 +27,10 @@
 #                                         ($RAUC_KEYRING checks <beta.raucb> instead of rootfs/etc/rauc/keyring.pem)
 #   build.sh card <the-max-mix.raucb> <out>
 #                                         a promotion: that bundle's slot images, unchanged, on a six-partition card
-#                                         -> <out>/the-max-mix.img.zst and the-max-mix.rpi-imager-manifest, plus
-#                                         the-max-mix-<image>.img.zst for each screen in screens.json that needs its
-#                                         own config.txt lines: the same card with those lines on it
+#                                         -> <out>/<name>.img.zst and the-max-mix.rpi-imager-manifest, plus
+#                                         <name>-<image>.img.zst for each screen in screens.json that needs its own
+#                                         config.txt lines: the same card with those lines on it. $IMAGE_URL is where
+#                                         the plain card will be downloaded from, and its file name is <name>.img.zst
 #
 # The bundle's file systems are built to come out the same from the same input (fixed UUIDs and hash seed, every file
 # dated SOURCE_DATE_EPOCH), so that RAUC's adaptive update downloads only the blocks a release changed.
@@ -182,20 +183,22 @@ assemble() {
   local root=$1 artefacts=$2 ref=$3 commit=$4 os=$5
 
   step "Copying image/rootfs"
-  # As root:root, keeping symlinks and the executable bit: programs 0755, other files 0644.
-  (cd "$here/rootfs" && find . -mindepth 1) | while read -r path; do
+  # As root:root, keeping symlinks and the executable bit: programs 0755, other files 0644. A folder the base layer
+  # already has keeps Pi OS's mode and owner (/etc/sudoers.d stays 0750); a new one is 0755.
+  local path
+  while IFS= read -r -d '' path; do
     local source=$here/rootfs/$path target=$root/${path#./}
     if [[ -L $source ]]; then
       rm -rf "$target"
       cp -P "$source" "$target"
     elif [[ -d $source ]]; then
-      install -d -m 0755 -o root -g root "$target"
+      [[ -d $target ]] || install -d -m 0755 -o root -g root "$target"
     elif [[ -x $source ]]; then
       install -m 0755 -o root -g root "$source" "$target"
     else
       install -m 0644 -o root -g root "$source" "$target"
     fi
-  done
+  done < <(cd "$here/rootfs" && find . -mindepth 1 -print0 | LC_ALL=C sort -z)
   chmod 0440 "$root"/etc/sudoers.d/*
 
   step "Adding the built artefacts"
@@ -302,12 +305,14 @@ vfat_image() {
 
 # Names everything in a bundle but the app (/opt/the-max-mix) and release.env: the base layer (its base.id, beside the
 # tarball) and what the build reads from image/. Two builds with the same answer differ only in the app, and a Pi that
-# runs one can take the other's app alone (server/src/image-update.ts).
+# runs one can take the other's app alone (server/src/image-update.ts). Left out are the files no slot holds: the
+# README, the cards' screens.json and CI's secrets-map.json. A new file in image/ counts until it is added to them.
 os_fingerprint() {
   local base_tar=$1
   {
     cat "$(dirname "$base_tar")/base.id"
-    git -c safe.directory="$repo" -C "$repo" ls-tree -r HEAD -- image
+    git -c safe.directory="$repo" -C "$repo" ls-tree -r HEAD -- image \
+      | grep -Ev $'\timage/(README\\.md|screens\\.json|secrets-map\\.json)$'
   } | sha256sum | cut -d' ' -f1
 }
 
@@ -372,9 +377,10 @@ pack_app() {
   step "Packing the app on its own"
   mkdir -p "$out"
   local app=$out/the-max-mix.app
-  tar --create --gzip --sort=name --numeric-owner --owner=0 --group=0 --mtime="@$SOURCE_DATE_EPOCH" \
-    --file="$app.tar.gz" --directory="$root/opt/the-max-mix" app server shared \
-    --directory="$root/usr/lib/the-max-mix" release.env
+  # gzip -n leaves the time out of the gzip header, so the same app packs to the same bytes.
+  tar --create --sort=name --numeric-owner --owner=0 --group=0 --mtime="@$SOURCE_DATE_EPOCH" \
+    --directory="$root/opt/the-max-mix" app server shared \
+    --directory="$root/usr/lib/the-max-mix" release.env | gzip -n > "$app.tar.gz"
   jq --null-input --arg version "$version" --arg os "$os" \
     --arg sha256 "$(sha256sum < "$app.tar.gz" | cut -d' ' -f1)" --argjson size "$(stat --format=%s "$app.tar.gz")" \
     '{version: $version, os: $os, sha256: $sha256, size: $size}' > "$app.json"
@@ -539,15 +545,15 @@ card() {
   extract_size=$(stat --format=%s "$card")
   : > "$images_json"
   while IFS= read -r image; do
-    local file=the-max-mix.img.zst this=$card this_url=$url
+    local this=$card this_url=$url
     if [[ -n $image ]]; then
-      file=the-max-mix-$image.img.zst
       this=$work/the-max-mix-$image.img
       this_url=${url%.img.zst}-$image.img.zst
       step "Writing the card for $image"
       cp --sparse=always "$card" "$this"
       screen_card "$this" "$image" "$screens"
     fi
+    local file=${this_url##*/}
     step "Hashing and compressing $file"
     zstd --quiet --threads=0 -6 --stdout "$this" > "$out/$file"
     jq --null-input --arg image "$image" --arg url "$this_url" \

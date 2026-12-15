@@ -7,21 +7,24 @@ name: Promote
 # > Run workflow with the beta tag (v1.2.3-beta, or v1.2.3-beta.2) makes v1.2.3 at the same commit:
 #   1. the beta's bundle, unchanged but for the app's config.json, which now names the production countdown-server
 #      (countdown.run), and the release's name (image/build.sh promote), signed again with the key from OpenBao;
-#   2. the GitHub release v1.2.3, the latest one, with notes since the previous stable release. The beta's wizard for
-#      the owner's phone (wizard-v1.2.3-beta.tar.gz, release.yml) goes up first, byte for byte under the stable tag's
-#      name (wizard-v1.2.3.tar.gz), so the beta's attestation, which names it by its digest, still verifies it. Its bundle goes up last,
-#      then bundle.txt, which names it: stable Pis read releases/latest/download/bundle.txt (server/src/image-update.ts),
-#      so they install it only once it is all there;
+#   2. the GitHub release v1.2.3, the latest one, with notes since the previous stable release. It starts as a draft,
+#      which no Pi and no download link can see, and is published once it holds everything: the beta's wizard for the
+#      owner's phone (wizard-v1.2.3-beta.tar.gz, release.yml), byte for byte under the stable tag's name
+#      (wizard-v1.2.3.tar.gz), so the beta's attestation, which names it by its digest, still verifies it; the bundle
+#      and the app; and bundle.txt, which names the bundle. Stable Pis read releases/latest/download/bundle.txt
+#      (server/src/image-update.ts), so they see the release only once it is all there;
 #   3. the flash image for Raspberry Pi Imager, so a freshly flashed card starts from it: the stable bundle's slot images,
 #      unchanged, on a six-partition A/B card (image/build.sh card), one card for each image in image/screens.json (the
 #      plain one, and one for each screen that needs its own config.txt lines). They go on one rolling pre-release,
-#      flash-image, so their links never change:
+#      flash-image, under the release's name (the-max-mix-v1.2.3.img.zst), beside the cards they replace until Imager's
+#      list names them; the list's link never changes:
 #        https://github.com/nvor-labs/the-max-mix/releases/download/flash-image/the-max-mix.rpi-imager-manifest
 #      It is a pre-release so that releases/latest, which stable Pis and the app follow, never points at it.
 # One job does all three, in that order, so that the 1.1 GB bundle and the 1.9 GB of cards go from the runner's disk
 # straight to their releases: passing them to other jobs as artifacts took up to four minutes of a run. The release is
 # out before the cards are built, so a failed card build leaves it out and the flash image as it was, and fails the run.
-# The job cannot be run again once the stable tag exists, because its check refuses that tag.
+# A run that failed before the release was out leaves the stable tag and a draft, and running it again finishes them.
+# Once the release is out, the check refuses its tag.
 # Release > Run workflow with a stable tag rolls the stable Pis back to it.
 on:
   workflow_dispatch:
@@ -69,16 +72,22 @@ jobs:
             echo "::error::$BETA is not a published beta release with a bundle."
             exit 1
           fi
-          if gh api "repos/$GH_REPO/git/ref/tags/$stable" --silent 2> /dev/null; then
-            echo "::error::$stable exists already. Release a new beta version to promote."
-            exit 1
-          fi
           # The Pis run whatever the latest release holds as root (see SECURITY.md), so only promote a commit on main.
           sha=$(gh api "repos/$GH_REPO/commits/$BETA" --jq .sha)
           status=$(gh api "repos/$GH_REPO/compare/$sha...main" --jq .status)
           if [[ $status != ahead && $status != identical ]]; then
             echo "::error::$BETA ($sha) is not on main."
             exit 1
+          fi
+          # The stable tag may exist only as a failed run of this left it: on the beta's commit, with no release or a
+          # draft one, which this run finishes.
+          if tagged=$(gh api "repos/$GH_REPO/git/ref/tags/$stable" --jq .object.sha 2> /dev/null); then
+            draft=$(gh release view "$stable" --json isDraft --jq .isDraft 2> /dev/null || echo none)
+            if [[ $tagged != "$sha" || $draft == false ]]; then
+              echo "::error::$stable exists already. Release a new beta version to promote."
+              exit 1
+            fi
+            echo "Finishing $stable, which a failed run left on $sha"
           fi
           echo "Promoting $BETA ($sha) to $stable"
           {
@@ -130,19 +139,20 @@ jobs:
           export-env: 'true'
       - name: Make the stable bundle
         run: |
+          # The steps below have no use for the key, so they do not get it, even when this one fails.
+          echo "RAUC_SIGNING_KEY_B64=" >> "$GITHUB_ENV"
           if [[ -z ${RAUC_SIGNING_KEY_B64:-} ]]; then
             echo "::error::OpenBao gave no RAUC_SIGNING_KEY_B64 (secret/the-max-mix/rauc#signing_key_base64)"
             exit 1
           fi
           key=$RUNNER_TEMP/signing.key.pem
+          trap 'rm -f "$key"' EXIT
           (umask 077 && base64 --decode <<< "$RAUC_SIGNING_KEY_B64" > "$key")
           unset RAUC_SIGNING_KEY_B64
           # RAUC, run as root, refuses a bundle another user could change while it is read ("unsafe bundle uid").
           sudo chown root:root "$RUNNER_TEMP/beta.raucb"
           sudo env RAUC_KEY="$key" image/build.sh promote "$RUNNER_TEMP/beta.raucb" "$STABLE" production "$RUNNER_TEMP/out"
-          sudo rm -f "$key"
-          # The steps below have no use for the key, so they do not get it.
-          echo "RAUC_SIGNING_KEY_B64=" >> "$GITHUB_ENV"
+          rm -f "$key"
           # Room on the runner's disk for the cards.
           sudo rm -f "$RUNNER_TEMP/beta.raucb"
           # Under the release's names here, as root, so that the bundle stays root's: the card build reads it as root
@@ -150,16 +160,21 @@ jobs:
           for kind in raucb app.tar.gz app.json app.json.sig; do
             sudo mv "$RUNNER_TEMP/out/the-max-mix.$kind" "$RUNNER_TEMP/out/the-max-mix-$STABLE.$kind"
           done
-      # Straight from the runner's disk. The bundle goes up before bundle.txt, which names it: see the top. bundle.txt
-      # has a folder of its own, since $RUNNER_TEMP/bundle.txt is the beta's.
+      # Straight from the runner's disk, into a draft that becomes the latest release only once it holds everything:
+      # see the top. The tag and the draft are a failed run's, when it left them (see the check). bundle.txt has a
+      # folder of its own, since $RUNNER_TEMP/bundle.txt is the beta's.
       - name: Publish the stable release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$STABLE" -f sha="$SHA" > /dev/null
-          previous=$(gh release list --exclude-pre-releases --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // ""')
-          gh release create "$STABLE" --verify-tag --latest --title "$STABLE" --generate-notes \
-            ${previous:+--notes-start-tag "$previous"}
+          if ! gh api "repos/$GH_REPO/git/ref/tags/$STABLE" --silent 2> /dev/null; then
+            gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$STABLE" -f sha="$SHA" > /dev/null
+          fi
+          if ! gh release view "$STABLE" > /dev/null 2>&1; then
+            previous=$(gh release list --exclude-pre-releases --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // ""')
+            gh release create "$STABLE" --draft --verify-tag --title "$STABLE" --generate-notes \
+              ${previous:+--notes-start-tag "$previous"}
+          fi
           if [[ -f $RUNNER_TEMP/wizard/wizard-$STABLE.tar.gz ]]; then
             gh release upload "$STABLE" "$RUNNER_TEMP/wizard/wizard-$STABLE.tar.gz" --clobber
           fi
@@ -168,14 +183,16 @@ jobs:
           mkdir "$RUNNER_TEMP/pointer"
           echo "https://github.com/$GH_REPO/releases/download/$STABLE/$stem.raucb" > "$RUNNER_TEMP/pointer/bundle.txt"
           gh release upload "$STABLE" "$RUNNER_TEMP/pointer/bundle.txt" --clobber
+          gh release edit "$STABLE" --draft=false --latest
           echo "Promoted $BETA to $STABLE: https://github.com/$GH_REPO/releases/tag/$STABLE"
       # After the release, so that no card holds a release that is not out, and so that a failure here leaves the
       # release out: only the flash image stays as it was, and the run fails.
       - name: Build the cards
         run: |
-          sudo env IMAGE_URL="https://github.com/$GH_REPO/releases/download/flash-image/the-max-mix.img.zst" \
+          sudo env IMAGE_URL="https://github.com/$GH_REPO/releases/download/flash-image/the-max-mix-$STABLE.img.zst" \
             image/build.sh card "$RUNNER_TEMP/out/the-max-mix-$STABLE.raucb" "$RUNNER_TEMP/card"
-      # The cards go up before the list that names their checksums. Never the latest release: see the top.
+      # The cards go up under new names before the list that names them, so a list read in the meantime still finds the
+      # cards it names. Those it no longer names go once it is up. Never the latest release: see the top.
       - name: Publish the flash-image pre-release
         working-directory: ${{ runner.temp }}/card
         env:
@@ -194,5 +211,9 @@ jobs:
           ls -l the-max-mix*.img.zst
           gh release upload "$TAG" the-max-mix*.img.zst --clobber
           gh release upload "$TAG" the-max-mix.rpi-imager-manifest --clobber
+          gh release view "$TAG" --json assets --jq '.assets[].name | select(test("[.]img[.]zst$"))' \
+            | while IFS= read -r old; do
+              [[ -f $old ]] || gh release delete-asset "$TAG" "$old" --yes < /dev/null
+            done
           gh release edit "$TAG" --prerelease --latest=false --notes "$notes"
           echo "Published: https://github.com/$GH_REPO/releases/download/$TAG/the-max-mix.rpi-imager-manifest"
