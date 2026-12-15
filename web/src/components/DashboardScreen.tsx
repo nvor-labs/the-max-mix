@@ -31,26 +31,29 @@ function useNow(running: boolean): Date {
 /**
  * The Dashboard tab's content: countdown-server's live feed (useLiveDashboard), counted down on a clock of its own, so
  * its ticks redraw only the Dashboard. The Dashboard stays mounted behind the other tabs, so the feed stays open and
- * it shows the latest at once, but its clock only runs while it shows: hidden, it isn't redrawn every second. What is
- * wrong with its data goes under the tab bar's warning, hidden or not. `groupByRoute` (the config's arrivals) gives the
- * boards a row per route, and `holidayDaysAhead` (the config's holidays) how soon the next holiday shows. `bikes`, the
- * bikes and scooters near the kiosk, adds the scooters card after the stops' boards while a scooter is near, which
- * opens the Bikes tab; its map reads `bikeTiles`, the map extract.
+ * it shows the latest at once, but its clock only runs while it shows and the screen is not `asleep`: hidden, or on a
+ * sleeping screen all night, it isn't redrawn every second. What is wrong with its data goes under the tab bar's
+ * warning, hidden or not. `groupByRoute` (the config's arrivals) gives the boards a row per route, and
+ * `holidayDaysAhead` (the config's holidays) how soon the next holiday shows. `bikes`, the bikes and scooters near the
+ * kiosk, adds the scooters card after the stops' boards while a scooter is near, which opens the Bikes tab; its map
+ * reads `bikeTiles`, the map extract.
  */
 export default function DashboardScreen({
   tabBar,
   groupByRoute = false,
   holidayDaysAhead,
   bikes = null,
-  bikeTiles = null
+  bikeTiles = null,
+  asleep = false
 }: Readonly<{
   tabBar: TabBarProps;
   groupByRoute?: boolean;
   holidayDaysAhead?: TouchscreenHolidays['days_ahead'] | undefined;
   bikes?: StoredBikes | null;
   bikeTiles?: MapTiles | null;
+  asleep?: boolean;
 }>) {
-  const now = useNow(tabBar.active === 'dashboard');
+  const now = useNow(tabBar.active === 'dashboard' && !asleep);
   useDashboardProblem();
   const live = useLiveDashboard(now, tabBar.clockFormat, undefined, holidayDaysAhead);
   const stops = groupByRoute ? live.boards.map(board => ({ ...board, groupByRoute })) : live.boards;

@@ -69,7 +69,8 @@ vi.mock('../utils/kioskCamera', async importOriginal => ({
   ...(await importOriginal<typeof import('../utils/kioskCamera')>()),
   hasCamera: vi.fn().mockResolvedValue(true)
 }));
-// The Messages tab has its own tests; here it only says it records (onSound) and is busy (onBusy).
+// The Messages tab has its own tests; here it only says it records (onSound) and is busy (onBusy), or fails to draw.
+const messagesView = vi.hoisted(() => ({ fails: false }));
 vi.mock('./MessagesView', () => ({
   default: ({
     hasCamera,
@@ -79,17 +80,20 @@ vi.mock('./MessagesView', () => ({
     hasCamera: boolean;
     onSound: () => void;
     onBusy: (busy: boolean) => void;
-  }) => (
-    <div>
-      <p>{hasCamera ? 'With camera' : 'No camera'}</p>
-      <button type="button" onClick={onSound}>
-        Fake record
-      </button>
-      <button type="button" onClick={() => onBusy(true)}>
-        Fake busy
-      </button>
-    </div>
-  )
+  }) => {
+    if (messagesView.fails) throw new Error('Messages broke');
+    return (
+      <div>
+        <p>{hasCamera ? 'With camera' : 'No camera'}</p>
+        <button type="button" onClick={onSound}>
+          Fake record
+        </button>
+        <button type="button" onClick={() => onBusy(true)}>
+          Fake busy
+        </button>
+      </div>
+    );
+  }
 }));
 // The wizard has its own tests; here it says what it was opened for.
 vi.mock('./setup/PersonWizard', () => ({
@@ -465,6 +469,36 @@ describe('TabletView', () => {
     } finally {
       clipInbox.available = false;
       clipInbox.unread = 0;
+      localStorage.removeItem('maxmix.kiosk');
+    }
+  });
+
+  it('keeps a tab that fails to draw to itself: it says so, and the other tabs work on', async () => {
+    clipInbox.available = true;
+    localStorage.setItem('maxmix.kiosk', 'true');
+    messagesView.fails = true;
+    // React reports the error it caught; the boundary logs it, which is checked in its own tests.
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      render(<TabletView />);
+      await flush();
+      fireEvent.click(screen.getByRole('tab', { name: /Messages/ }));
+      await flush();
+      const messages = screen.getByRole('tabpanel', { name: 'Messages' });
+      expect(within(messages).getByRole('alert')).toHaveTextContent('Something went wrong here.');
+      // The tab bar is outside what failed, so the way out is still there.
+      fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+      expect(screen.getByRole('tab', { name: 'Settings' })).toHaveAttribute('aria-selected', 'true');
+      expect(within(screen.getByRole('tabpanel', { name: 'Settings' })).queryByRole('alert')).not.toBeInTheDocument();
+      // Fixed and opened again, the tab draws afresh.
+      messagesView.fails = false;
+      fireEvent.click(screen.getByRole('tab', { name: /Messages/ }));
+      await flush();
+      expect(screen.getByText('With camera')).toBeInTheDocument();
+    } finally {
+      consoleError.mockRestore();
+      messagesView.fails = false;
+      clipInbox.available = false;
       localStorage.removeItem('maxmix.kiosk');
     }
   });
@@ -1564,6 +1598,45 @@ describe('TabletView', () => {
         expect(tab('Dashboard')).toHaveAttribute('aria-selected', 'true');
       });
 
+      it('does not fade to the Dashboard again while it already shows', async () => {
+        vi.useFakeTimers({ now: new Date('2026-01-01T12:00:00') });
+        const startViewTransition = vi.fn((update: () => void) => {
+          update();
+          return { finished: Promise.resolve() };
+        });
+        vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query }));
+        Object.defineProperty(document, 'startViewTransition', { value: startViewTransition, configurable: true });
+        try {
+          render(<TabletView />);
+          await minutes(3);
+          expect(tab('Dashboard')).toHaveAttribute('aria-selected', 'true');
+          expect(startViewTransition).not.toHaveBeenCalled();
+          // From another tab it still fades back.
+          fireEvent.click(tab('Settings'));
+          startViewTransition.mockClear();
+          await minutes(1);
+          expect(tab('Dashboard')).toHaveAttribute('aria-selected', 'true');
+          expect(startViewTransition).toHaveBeenCalledOnce();
+        } finally {
+          Reflect.deleteProperty(document, 'startViewTransition');
+        }
+      });
+
+      it('in quiet hours stays awake while a sheet is open, and sleeps a minute after it closes', async () => {
+        vi.useFakeTimers({ now: new Date('2026-01-01T23:00:00') });
+        localStorage.setItem('maxmix.quietHours', JSON.stringify({ on: true, start: 22 * 60, end: 7 * 60 }));
+        setPlayer({ browserDeviceId: 'web-1', playbackState: null, error: 'Device offline' });
+        renderOnSpotifyTab(<TabletView />);
+        await flush();
+        fireEvent.click(screen.getByRole('button', { name: 'Problems' }));
+        await minutes(5);
+        expect(screen.queryByRole('dialog', { name: 'Sleep screen' })).not.toBeInTheDocument();
+        const problems = screen.getByRole('dialog', { name: 'Problems' });
+        fireEvent.click(within(problems).getByRole('button', { name: 'Close' }));
+        await minutes(1);
+        expect(screen.getByRole('dialog', { name: 'Sleep screen' })).toBeInTheDocument();
+      });
+
       it('keeps the screen on and bright while music plays', async () => {
         vi.useFakeTimers({ now: new Date('2026-01-01T23:00:00') });
         localStorage.setItem('maxmix.quietHours', JSON.stringify({ on: true, start: 22 * 60, end: 7 * 60 }));
@@ -1622,6 +1695,8 @@ describe('TabletView', () => {
         fetchMock.mockImplementation(() => Promise.resolve(waiting(true)));
         await act(() => vi.advanceTimersByTimeAsync(30_000));
         expect(countdown()).toBeInTheDocument();
+        // The countdown is a sheet, but not one that wakes the screen.
+        expect(screen.getByRole('dialog', { name: 'Sleep screen' })).toBeInTheDocument();
         expect(asked('/power/restart')).toHaveLength(0);
         await act(() => vi.advanceTimersByTimeAsync(20_000));
         expect(asked('/power/restart')).toHaveLength(1);

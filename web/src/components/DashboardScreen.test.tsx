@@ -1,0 +1,64 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, render } from '@testing-library/react';
+import type { TabBarProps } from '../dashboard/props';
+import DashboardScreen from './DashboardScreen';
+
+// The times the boards were worked out for, one for each time the Dashboard drew.
+const live = vi.hoisted(() => ({ times: [] as number[] }));
+vi.mock('../dashboard/useLiveDashboard', () => ({
+  useLiveDashboard: (now: Date) => {
+    live.times.push(now.getTime());
+    return { boards: [] };
+  }
+}));
+vi.mock('../dashboard/useDashboardProblem', () => ({ useDashboardProblem: () => {} }));
+vi.mock('./Dashboard', () => ({ default: () => null }));
+
+const tabBar = (active: TabBarProps['active']): TabBarProps => ({
+  active,
+  onSelect: () => {},
+  person: null,
+  onSearch: null,
+  now: new Date(),
+  clockFormat: '24h'
+});
+
+/** Lets `seconds` pass, a second at a time, so that each tick draws on its own. */
+async function pass(seconds: number): Promise<void> {
+  if (seconds <= 0) return;
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  await pass(seconds - 1);
+}
+
+/** How many new times the boards were worked out for while `seconds` passed (none: the timers due now ran). */
+async function ticksOver(seconds: number) {
+  const before = new Set(live.times).size;
+  if (seconds === 0) await act(() => vi.advanceTimersByTimeAsync(0));
+  else await pass(seconds);
+  return new Set(live.times).size - before;
+}
+
+describe('DashboardScreen', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date('2026-01-01T12:00:00') });
+    live.times = [];
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('moves its clock on every second while it shows', async () => {
+    render(<DashboardScreen tabBar={tabBar('dashboard')} />);
+    expect(await ticksOver(5)).toBe(5);
+  });
+
+  it('stops its clock while another tab shows', async () => {
+    render(<DashboardScreen tabBar={tabBar('spotify')} />);
+    expect(await ticksOver(60)).toBe(0);
+  });
+
+  it('stops its clock while the screen sleeps, and moves it on at once on waking', async () => {
+    const { rerender } = render(<DashboardScreen tabBar={tabBar('dashboard')} asleep />);
+    expect(await ticksOver(60)).toBe(0);
+    rerender(<DashboardScreen tabBar={tabBar('dashboard')} asleep={false} />);
+    expect(await ticksOver(0)).toBe(1);
+  });
+});
