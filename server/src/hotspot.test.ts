@@ -4,7 +4,14 @@ import { exchange } from './fixtures.ts';
 import { activeWifiUuid, addressOf, Hotspot, HotspotError, makePassword, wifiDevice } from './hotspot.ts';
 import type { HotspotOptions } from './hotspot.ts';
 import { HOTSPOT_SSID } from './nmcli.ts';
+import { qrRows } from './qr.ts';
 import type { Run } from './run-command.ts';
+
+// The real QR codes, unless a test makes one fail.
+vi.mock(import('./qr.ts'), async importOriginal => {
+  const real = await importOriginal();
+  return { qrRows: vi.fn(real.qrRows) };
+});
 
 const DEVICES = 'lo:loopback\nwlan0:wifi\neth0:ethernet\n';
 const ACTIVE = 'aaaa-1111:802-11-wireless:Home\nbbbb-2222:802-3-ethernet:Wired\n';
@@ -162,6 +169,20 @@ describe('server/hotspot', () => {
     await expect(hotspot.start()).rejects.toThrow('The setup page could not be started.');
     expect(commands(calls)).toContain('connection down id');
     await expect(hotspot.start()).resolves.toMatchObject({ ssid: HOTSPOT_SSID });
+  });
+
+  it('takes it down again when its QR codes could not be made, and can be started again', async () => {
+    vi.mocked(qrRows).mockRejectedValueOnce(new Error('no qrcode-generator'));
+    const { hotspot, calls, closed, listen } = setup(base);
+    await expect(hotspot.start()).rejects.toThrow('The setup page could not be started.');
+    expect(closed).toHaveBeenCalledOnce();
+    expect(commands(calls).slice(-2)).toEqual(['connection down id', 'connection delete id']);
+    expect(hotspot.status().state).toBe('idle');
+    // Nothing is left to end it later: no timer, and the page is closed.
+    await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+    expect(closed).toHaveBeenCalledOnce();
+    await expect(hotspot.start()).resolves.toMatchObject({ ssid: HOTSPOT_SSID });
+    expect(listen).toHaveBeenCalledTimes(2);
   });
 
   it('ends after ten minutes and puts the earlier network back', async () => {

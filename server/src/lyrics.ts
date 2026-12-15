@@ -150,9 +150,14 @@ interface Searched {
   found: Candidate[];
 }
 
-/** `get`, failing at once instead of asking once `signal` has aborted. */
+/**
+ * `get`, with `signal` handed to each request, so one in flight stops when it aborts, and failing at once instead of
+ * asking once it has.
+ */
 function until(signal: AbortSignal | undefined, get: GetJson): GetJson {
-  return signal ? (url, headers) => (signal.aborted ? Promise.reject(signal.reason as Error) : get(url, headers)) : get;
+  return signal
+    ? (url, headers) => (signal.aborted ? Promise.reject(signal.reason as Error) : get(url, headers, signal))
+    : get;
 }
 
 /** Whether a failure is not worth a line in the journal: a lookup given up on, or a source that logged it itself. */

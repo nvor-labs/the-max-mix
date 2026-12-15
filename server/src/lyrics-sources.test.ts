@@ -1,8 +1,9 @@
+// @vitest-environment node
 import { deflateSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 import { getJson, krcToLrc, kugou, netease, qqMusic, parseRetryAfter, qrcToLrc, yrcToLrc } from './lyrics-sources.ts';
 import type { GetJson } from './lyrics-sources.ts';
-import { decryptQrc } from './qrc-cipher.ts';
+import { decryptQrc, inflateLyrics } from './qrc-cipher.ts';
 
 const query = { title: 'Placeholder Song', artist: 'Placeholder Artist' };
 const only = <T>(items: readonly T[]): T => {
@@ -199,6 +200,70 @@ describe('server/lyrics-sources', () => {
       status: 429,
       retryAfterMs: 30_000
     });
+    vi.unstubAllGlobals();
+  });
+
+  it('NetEase and KuGou: send a song id that is not a number as one value, not as more of the query', async () => {
+    const urls: string[] = [];
+    const get: GetJson = url => {
+      urls.push(url);
+      return Promise.resolve({ candidates: [{ id: '9', accesskey: 'key' }] });
+    };
+    const song = { id: '7&lv=1#x', title: 'Placeholder Song', artist: 'A' };
+    await netease.words(song, get);
+    await netease.lines(song, get);
+    await kugou.lines(song, get);
+    const [words, lines, search] = urls.map(url => new URL(url));
+    expect(words?.searchParams.get('id')).toBe('7&lv=1#x');
+    expect(words?.searchParams.has('lv')).toBe(false);
+    expect(lines?.searchParams.get('id')).toBe('7&lv=1#x');
+    expect(lines?.searchParams.get('lv')).toBe('1');
+    expect(search?.searchParams.get('hash')).toBe('7&lv=1#x');
+  });
+
+  it('refuses to unpack lyrics that would grow past what any song has', () => {
+    const bomb = deflateSync(Buffer.alloc(8 * 1024 * 1024));
+    expect(() => inflateLyrics(bomb)).toThrow(/larger than/);
+    const lyrics = deflateSync(Buffer.from('[00:01.00]Words'));
+    expect(inflateLyrics(lyrics).toString('utf8')).toBe('[00:01.00]Words');
+    expect(() => krcToLrc(krc(' '.repeat(8 * 1024 * 1024)))).toThrow(/larger than/);
+  });
+
+  it('getJson stops reading an answer that is too large, and closes it', async () => {
+    const cancel = vi.fn();
+    let pulls = 0;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+        controller.enqueue(new Uint8Array(64 * 1024).fill(32));
+      },
+      cancel
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response(endless)));
+    await expect(getJson('https://example.com/x')).rejects.toThrow('example.com answered more than');
+    expect(cancel).toHaveBeenCalled();
+    expect(pulls).toBeLessThan(40);
+    vi.unstubAllGlobals();
+  });
+
+  it('getJson gives up on a request as soon as the caller does', async () => {
+    let sent: AbortSignal | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url: string, init: RequestInit) => {
+        sent = init.signal ?? undefined;
+        return new Promise((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => {
+            reject(init.signal?.reason as Error);
+          });
+        });
+      })
+    );
+    const caller = new AbortController();
+    const asking = getJson('https://example.com/x', {}, caller.signal);
+    caller.abort(new Error('skipped'));
+    await expect(asking).rejects.toThrow('skipped');
+    expect(sent?.aborted).toBe(true);
     vi.unstubAllGlobals();
   });
 

@@ -104,6 +104,16 @@ export const isValidPsk = (password: string): boolean =>
   password.length === 64 ? /^[\da-f]{64}$/i.test(password) : password.length >= 8 && password.length <= 63;
 
 /**
+ * Whether nmcli would take `value` for its --ask or --show-secrets option: it reads those wherever they stand, even in
+ * the place of a network's name, as - or -- and any start of the option's name (-a, --show). Nothing marks an
+ * argument as not an option, so a network named so cannot be joined with nmcli; any other name that starts with - can.
+ */
+export function isNmcliOption(value: string): boolean {
+  const name = value.replace(/^--?/, '');
+  return name !== value && name !== '' && ['ask', 'show-secrets'].some(option => option.startsWith(name));
+}
+
+/**
  * The name of the network the Wi-Fi is on, from `nmcli -t -f ACTIVE,SSID device wifi list` output, or null when it is
  * on none. While the setup hotspot is up, NetworkManager lists it as the active network, but the kiosk is on no network
  * then: counting it would make the app think it is online (and reload, closing the hotspot's dialog).
@@ -142,11 +152,22 @@ export interface ConnectRequest {
 /** The outcome of a connect: the message is safe to show. */
 export type ConnectResult = { ok: true } | { ok: false; error: string };
 
+/** Why a join cannot be tried with this name, password and security (a message that is safe to show), or null. */
+function refusal(ssid: string, password: string, security: Security): string | null {
+  if (security === 'unsupported') return ERRORS.generic;
+  // A line break would end the password nmcli reads on stdin, and the rest would answer its next question.
+  if (security === 'psk' && (!isValidPsk(password) || /\p{Cc}/u.test(password))) return ERRORS.passwordLength;
+  // An argument cannot hold a NUL, and nmcli would read an option-like name as its option (and then the password on
+  // stdin as the network's name).
+  if (ssid.includes('\0') || isNmcliOption(ssid)) return ERRORS.generic;
+  return null;
+}
+
 export class Nmcli {
   private readonly run: Run;
-  // One scan at a time: a second caller shares it. No new attempt while one is connecting.
+  // One scan at a time: a second caller shares it. One change at a time: no join or forget while one is running.
   private scanning: Promise<Network[]> | undefined;
-  private isConnecting = false;
+  private isChanging = false;
 
   constructor(run: Run = runCommand) {
     this.run = run;
@@ -193,8 +214,8 @@ export class Nmcli {
   private async connectOnce({ ssid, password, hidden, security: given }: ConnectRequest): Promise<ConnectResult> {
     let security = given;
     if (hidden) security = password ? 'psk' : 'open';
-    if (security === 'unsupported') return { ok: false, error: ERRORS.generic };
-    if (security === 'psk' && !isValidPsk(password)) return { ok: false, error: ERRORS.passwordLength };
+    const refused = refusal(ssid, password, security);
+    if (refused) return { ok: false, error: refused };
     const [activeBefore, savedBefore] = await Promise.all([this.wifiUuids(true), this.wifiUuids(false)]);
 
     const argv = ['nmcli', '--wait', String(CONNECT_WAIT_SECONDS)];
@@ -256,6 +277,30 @@ export class Nmcli {
     }
   }
 
+  /** Runs `change` unless a join or forget is still running, which it would undo or be undone by. */
+  private async oneAtATime(change: () => Promise<ConnectResult>): Promise<ConnectResult> {
+    if (this.isChanging) return { ok: false, error: ERRORS.busy };
+    this.isChanging = true;
+    try {
+      return await change();
+    } finally {
+      this.isChanging = false;
+    }
+  }
+
+  private async forgetNow(ssid: string): Promise<ConnectResult> {
+    let isForgotten = true;
+    const connections = await this.savedConnections();
+    for (const row of connections) {
+      if (row.ssid !== ssid) continue;
+      // One at a time: NetworkManager handles these in order anyway.
+      // eslint-disable-next-line no-await-in-loop -- see above
+      const { code } = await this.call(['nmcli', 'connection', 'delete', 'uuid', row.uuid]);
+      if (code !== 0) isForgotten = false;
+    }
+    return isForgotten ? { ok: true } : { ok: false, error: ERRORS.forget };
+  }
+
   /** The names of the networks the Pi keeps, to join again by itself: once each, in name order. */
   async saved(): Promise<string[]> {
     const names = new Set((await this.savedConnections()).map(({ ssid }) => ssid));
@@ -267,17 +312,7 @@ export class Nmcli {
    * the one the Wi-Fi is on, the Pi leaves it.
    */
   async forget(ssid: string): Promise<ConnectResult> {
-    if (this.isConnecting) return { ok: false, error: ERRORS.busy };
-    let isForgotten = true;
-    const connections = await this.savedConnections();
-    for (const row of connections) {
-      if (row.ssid !== ssid) continue;
-      // One at a time: NetworkManager handles these in order anyway.
-      // eslint-disable-next-line no-await-in-loop -- see above
-      const { code } = await this.call(['nmcli', 'connection', 'delete', 'uuid', row.uuid]);
-      if (code !== 0) isForgotten = false;
-    }
-    return isForgotten ? { ok: true } : { ok: false, error: ERRORS.forget };
+    return this.oneAtATime(() => this.forgetNow(ssid));
   }
 
   /** The name of the network the Wi-Fi is on now, or null when it is on none or NetworkManager cannot say. */
@@ -312,13 +347,7 @@ export class Nmcli {
    * one. A failed attempt deletes only the profile it created and brings the Wi-Fi that was on back.
    */
   async connect(request: ConnectRequest): Promise<ConnectResult> {
-    if (this.isConnecting) return { ok: false, error: ERRORS.busy };
-    this.isConnecting = true;
-    try {
-      return await this.connectOnce(request);
-    } finally {
-      this.isConnecting = false;
-    }
+    return this.oneAtATime(() => this.connectOnce(request));
   }
 }
 

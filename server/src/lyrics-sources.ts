@@ -3,11 +3,13 @@
 // the Pi's Node service asks them, not the app. Each is searched by title and artist, and gives back LRC text (time-stamped lines) for the song it found.
 // Each also has lyrics that time every word, in a format of its own (NetEase: YRC, QQ Music: QRC, KuGou: KRC), which
 // is asked for apart from the line-timed ones; those times come back as `<mm:ss.xxx>` tags inside the LRC's lines.
-import { inflateSync } from 'node:zlib';
-import { decryptQrc } from './qrc-cipher.ts';
+import { decryptQrc, inflateLyrics } from './qrc-cipher.ts';
 
-/** Gets a URL and parses the JSON answer; rejects on a failed request. */
-export type GetJson = (url: string, headers?: Record<string, string>) => Promise<unknown>;
+/**
+ * Gets a URL and parses the JSON answer; rejects on a failed request. `signal` aborts the request (findLyrics hands it
+ * the lookup's, lyrics.ts), so a request for a song the app has moved on from does not run to its end.
+ */
+export type GetJson = (url: string, headers?: Record<string, string>, signal?: AbortSignal) => Promise<unknown>;
 
 /** What a source needs to find a song. */
 export interface LyricsQuery {
@@ -40,6 +42,8 @@ export interface LyricsSource {
 }
 
 const REQUEST_TIMEOUT_MS = 8000;
+/** Far more than any answer with lyrics in it: a larger one is not read to its end. */
+const MAX_ANSWER_BYTES = 1024 * 1024;
 const SEARCH_LIMIT = 8;
 
 /** A request a source answered with an error status. */
@@ -75,14 +79,43 @@ export function parseRetryAfter(header: string | null, now: number = Date.now())
   return ms > 0 ? ms : undefined;
 }
 
-export const getJson: GetJson = async (url, headers = {}) => {
-  const response = await fetch(url, { headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+/** The body of `response` as text, read only up to MAX_ANSWER_BYTES: a larger one is closed and fails. */
+async function cappedText(response: Response, host: string): Promise<string> {
+  const tooLarge = () => new Error(`${host} answered more than ${MAX_ANSWER_BYTES} bytes`);
+  if (Number(response.headers.get('Content-Length')) > MAX_ANSWER_BYTES) {
+    await response.body?.cancel();
+    throw tooLarge();
+  }
+  if (!response.body) return '';
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    // eslint-disable-next-line no-await-in-loop -- the body comes a piece at a time.
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_ANSWER_BYTES) {
+      // eslint-disable-next-line no-await-in-loop -- this ends the loop.
+      await reader.cancel();
+      throw tooLarge();
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+export const getJson: GetJson = async (url, headers = {}, signal) => {
+  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const response = await fetch(url, { headers, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+  const host = new URL(url).hostname;
   if (!response.ok) {
     const wait = parseRetryAfter(response.headers.get('Retry-After'));
-    throw new HttpError(new URL(url).hostname, response.status, wait);
+    await response.body?.cancel();
+    throw new HttpError(host, response.status, wait);
   }
   // Some of these services answer JSON as text/html or text/plain, so the body is parsed by hand.
-  return JSON.parse(await response.text()) as unknown;
+  return JSON.parse(await cappedText(response, host)) as unknown;
 };
 
 export const record = (value: unknown): Record<string, unknown> =>
@@ -167,7 +200,7 @@ export function krcToLrc(content: string): string {
   const data = Buffer.from(content, 'base64');
   if (data.subarray(0, KRC_MAGIC.length).toString('latin1') !== KRC_MAGIC) return '';
   const zipped = data.subarray(KRC_MAGIC.length).map((byte, index) => byte ^ (KRC_KEY[index % KRC_KEY.length] ?? 0));
-  const krc = inflateSync(zipped).toString('utf8');
+  const krc = inflateLyrics(zipped).toString('utf8');
   return wordTimedLrc(krc, rest => wordsAfterTimes(rest, /<(\d+),(\d+),\d+>/g), true);
 }
 
@@ -216,11 +249,13 @@ export const netease: LyricsSource = {
     });
   },
   async words(candidate, get) {
-    const body = record(await get(`https://music.163.com/api/song/lyric/v1?id=${candidate.id}&yv=1`, NETEASE_HEADERS));
+    const params = new URLSearchParams({ id: candidate.id, yv: '1' });
+    const body = record(await get(`https://music.163.com/api/song/lyric/v1?${params}`, NETEASE_HEADERS));
     return yrcToLrc(text(record(body['yrc'])['lyric'])) || null;
   },
   async lines(candidate, get) {
-    const body = record(await get(`https://music.163.com/api/song/lyric/v1?id=${candidate.id}&lv=1`, NETEASE_HEADERS));
+    const params = new URLSearchParams({ id: candidate.id, lv: '1' });
+    const body = record(await get(`https://music.163.com/api/song/lyric/v1?${params}`, NETEASE_HEADERS));
     return text(record(body['lrc'])['lyric']) || null;
   }
 };
@@ -230,7 +265,8 @@ export const netease: LyricsSource = {
  * The download's base64 content, or null when the song has no lyrics.
  */
 async function kugouDownload(candidate: Candidate, format: 'krc' | 'lrc', get: GetJson): Promise<string | null> {
-  const found = record(await get(`https://lyrics.kugou.com/search?ver=1&man=yes&client=pc&hash=${candidate.id}`));
+  const query = new URLSearchParams({ ver: '1', man: 'yes', client: 'pc', hash: candidate.id });
+  const found = record(await get(`https://lyrics.kugou.com/search?${query}`));
   const best = record(list(found['candidates'])[0]);
   const id = text(best['id']);
   const key = text(best['accesskey']);

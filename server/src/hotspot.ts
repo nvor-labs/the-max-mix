@@ -182,13 +182,16 @@ export class Hotspot {
     }
     // A name reaches only port 80; on another port the code needs the address and port.
     const url = this.portal.port === 80 ? PAGE_URL : `http://${host}:${this.portal.port}/`;
-    this.info = {
-      ssid: HOTSPOT_SSID,
-      password,
-      url,
-      wifiQr: await qrRows(wifiQrText(HOTSPOT_SSID, password)),
-      urlQr: await qrRows(url)
-    };
+    let wifiQr: string[];
+    let urlQr: string[];
+    try {
+      [wifiQr, urlQr] = await Promise.all([qrRows(wifiQrText(HOTSPOT_SSID, password)), qrRows(url)]);
+    } catch (error) {
+      // Without its codes the tablet cannot show how to join, and nothing would end the hotspot or close its page.
+      await this.takeDown();
+      throw new HotspotError('The setup page could not be started.', { cause: error });
+    }
+    this.info = { ssid: HOTSPOT_SSID, password, url, wifiQr, urlQr };
     this.current = { state: 'running' };
     this.timer = setTimeout(() => void this.stop(), this.options.lifetimeMs ?? LIFETIME_MS);
     return this.info;
