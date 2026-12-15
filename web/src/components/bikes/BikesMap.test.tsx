@@ -1,11 +1,16 @@
-import { render } from '@testing-library/react';
+// cspell:ignore webglcontextlost
+import { act, render } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { MAP_WORKER_URL } from '../../bikes/mapWorker';
 import BikesMap from './BikesMap';
+import { RESTORE_WAIT_MS } from './toyMap';
 
 const calls = vi.hoisted((): string[] => []);
-// What each map was told to do once, by event: the last map's.
+// What each map was told to do once, and on each event, by event: the last map's.
 const onceHandlers = vi.hoisted(() => new Map<string, () => void>());
+const onHandlers = vi.hoisted(() => new Map<string, () => void>());
+// Each map's remove, in the order they were drawn.
+const removes = vi.hoisted((): ReturnType<typeof vi.fn>[] => []);
 
 vi.mock('maplibre-gl', () => ({
   addProtocol: () => {
@@ -16,11 +21,13 @@ vi.mock('maplibre-gl', () => ({
   },
   Map: function MapLibreMap() {
     calls.push('Map');
+    const remove = vi.fn();
+    removes.push(remove);
     return {
-      on: vi.fn(),
+      on: (event: string, handler: () => void) => onHandlers.set(event, handler),
       once: (event: string, handler: () => void) => onceHandlers.set(event, handler),
       jumpTo: vi.fn(),
-      remove: vi.fn()
+      remove
     };
   }
 }));
@@ -52,6 +59,22 @@ describe("the Bikes tab's map", () => {
     expect(box?.dataset['drawn']).toBe('');
     screen.rerender(<BikesMap tiles={TILES} home={HOME} zoom={16} padding={{ left: 0, top: 0 }} />);
     expect(box?.dataset['drawn']).toBeUndefined();
+  });
+
+  it('is drawn afresh when its WebGL context is lost and not given back', () => {
+    vi.useFakeTimers();
+    render(<BikesMap tiles={TILES} home={HOME} zoom={15} padding={{ left: 0, top: 0 }} />);
+    const drawn = removes.length;
+
+    act(() => {
+      onHandlers.get('webglcontextlost')?.();
+      vi.advanceTimersByTime(RESTORE_WAIT_MS);
+    });
+
+    expect(removes).toHaveLength(drawn + 1);
+    expect(removes[drawn - 1]).toHaveBeenCalled();
+    expect(removes[drawn]).not.toHaveBeenCalled();
+    vi.useRealTimers();
   });
 
   it("points MapLibre at its own worker file, which the build copies into the app's assets", () => {

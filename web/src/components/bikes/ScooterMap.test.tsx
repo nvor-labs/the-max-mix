@@ -1,17 +1,35 @@
-import { render } from '@testing-library/react';
+// cspell:ignore webglcontextlost
+import { act, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ScooterMap from './ScooterMap';
+import { RESTORE_WAIT_MS } from './toyMap';
 
-// Every map MapLibre was asked for, with what it was told to do.
+// Every map MapLibre was asked for, with what it was told to do, where it was to look first, and what it does on each
+// event.
 const maps = vi.hoisted(
-  (): { jumpTo: ReturnType<typeof vi.fn>; resize: ReturnType<typeof vi.fn>; remove: ReturnType<typeof vi.fn> }[] => []
+  (): {
+    jumpTo: ReturnType<typeof vi.fn>;
+    resize: ReturnType<typeof vi.fn>;
+    remove: ReturnType<typeof vi.fn>;
+    center: unknown;
+    handlers: Map<string, () => void>;
+  }[] => []
 );
 
 vi.mock('maplibre-gl', () => ({
   addProtocol: vi.fn(),
   setWorkerUrl: vi.fn(),
-  Map: function MapLibreMap() {
-    const map = { on: vi.fn(), once: vi.fn(), jumpTo: vi.fn(), resize: vi.fn(), remove: vi.fn() };
+  Map: function MapLibreMap(options: { center: unknown }) {
+    const handlers = new Map<string, () => void>();
+    const map = {
+      on: (event: string, handler: () => void) => handlers.set(event, handler),
+      once: vi.fn(),
+      jumpTo: vi.fn(),
+      resize: vi.fn(),
+      remove: vi.fn(),
+      center: options.center,
+      handlers
+    };
     maps.push(map);
     return map;
   }
@@ -67,5 +85,25 @@ describe("the scooters card's map", () => {
       <ScooterMap tiles={{ ...TILES, url: 'https://third.example/map' }} camera={moved} width={300} height={200} />
     );
     expect(map?.resize).toHaveBeenCalledTimes(1);
+  });
+
+  it('is drawn afresh in the card, where the scooters are, when its WebGL context is lost and not given back', () => {
+    vi.useFakeTimers();
+    const tiles = { ...TILES, url: 'https://fourth.example/map' };
+    const screen = render(<ScooterMap tiles={tiles} camera={CAMERA} {...SIZE} />);
+    const first = maps.length - 1;
+    const moved = { center: { latitude: 59.923, longitude: 10.759 }, zoom: 16 };
+    screen.rerender(<ScooterMap tiles={tiles} camera={moved} {...SIZE} />);
+
+    act(() => {
+      maps[first]?.handlers.get('webglcontextlost')?.();
+      vi.advanceTimersByTime(RESTORE_WAIT_MS);
+    });
+
+    expect(maps[first]?.remove).toHaveBeenCalled();
+    expect(maps).toHaveLength(first + 2);
+    expect(maps.at(-1)?.center).toEqual([10.759, 59.923]);
+    expect(screen.container.querySelectorAll('.dashboard-bikes-map')).toHaveLength(1);
+    vi.useRealTimers();
   });
 });
