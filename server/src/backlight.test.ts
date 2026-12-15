@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { setBrightness, validBrightness, isFadeAsked } from './backlight.ts';
 
 /** A backlight folder for one test, removed after it, with a panel of this full brightness in it. */
@@ -71,6 +71,23 @@ describe('setBrightness', () => {
     expect(await setBrightness(100, folder)).toBe(1);
     expect(await fading).toBe(1);
     expect(await level()).toBe('200');
+  });
+
+  it('answers once the fade has begun, and fades on after that', async () => {
+    const { folder, level } = await backlight('200');
+    const asked = Date.now();
+    // The app does not wait for the fade, so its request is not held open for it either.
+    expect(await setBrightness(10, folder, 500)).toBe(1);
+    expect(Date.now() - asked).toBeLessThan(250);
+    // Read again when a read lands between the fade's truncate and its write.
+    const settled = async (): Promise<string> => (await level()).trim() || settled();
+    expect(Number(await settled())).toBeGreaterThan(20);
+    await vi.waitFor(
+      async () => {
+        expect(await level()).toBe('20');
+      },
+      { timeout: 3000 }
+    );
   });
 
   it('never turns the backlight off', async () => {

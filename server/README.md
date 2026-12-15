@@ -82,8 +82,8 @@ the Pi's name, `kiosk.env` and its own `config.txt` lines, so the Pi starts as a
 QR code.
 
 `POST /display/brightness` sets that backlight (`backlight.ts`): `{"percent": 40}` is 40% of the panel's own full
-brightness, and never off, which is `kiosk-display`'s. With `"fade": true` it gets there in steps over 1.5 s, and a
-newer request stops the fade. The app uses it for its brightness setting and to fade an idle screen down; on a screen with no backlight it answers 404 and the app darkens its page instead. The kernel lets only root
+brightness, and never off, which is `kiosk-display`'s. With `"fade": true` it gets there in steps over 1.5 s, answering once the
+first step is written rather than after the fade, and a newer request stops the fade. The app uses it for its brightness setting and to fade an idle screen down; on a screen with no backlight it answers 404 and the app darkens its page instead. The kernel lets only root
 write the backlight, so the role's udev rule (`90-kiosk-backlight.rules`) gives it to the `video` group.
 
 ## Sonos
@@ -140,7 +140,8 @@ countdown-server, its `lights` section: Home Assistant's address and up to 32 en
   page (`POST /lights/sign-in`) and the kiosk's browser goes to it, as the app `http://127.0.0.1:7341/`. Home Assistant
   sends the browser back to `GET /lights/callback` with a one-time code and the `state` this service made at the start.
   That request comes from Home Assistant's page, so it has no origin to check: only that state is taken, once, within
-  ten minutes. The browser is then sent on to the app, signed in or not. Away from the app nothing sends heartbeats, so
+  ten minutes. The browser is then sent on to the app's plain address, signed in or not, which keeps what the app
+  remembered from its first load (`?kiosk=1` and the Pi's version). Away from the app nothing sends heartbeats, so
   the watchdog waits those ten minutes longer; a login that never comes back ends with Chromium restarted into the app.
   The kiosk has no keyboard outside the app, so a login page that needs typing needs a USB keyboard for that once.
 - **The app follows the lights.** While signed in, the service follows the allowed lights over Home Assistant's
@@ -298,14 +299,14 @@ kiosk) and every 15 minutes (`web/src/countdown/health.ts`). This service makes 
 | `GET /lights`, `GET /lights/events`    | The status; the status as server-sent events, now and after every change (the app's origin only)             |
 | `POST /lights/set`                     | `{"id", "on", "brightness"?: 1-100, "colour"?}` switches a light (403: not allowed; 409: not signed in; 502) |
 | `POST /lights/sign-in`                 | Starts a sign-in: `{"url"}`, Home Assistant's login page to go to (409: no lights)                           |
-| `GET /lights/callback?code=&state=`    | Where that login comes back to; keeps the sign-in and sends the browser to the app                           |
+| `GET /lights/callback?code=&state=`    | Where that login comes back to; keeps the sign-in and sends the browser to the app's plain address           |
 | `POST /lights/sign-out`                | Forgets the sign-in to Home Assistant                                                                        |
 | `GET /camera`                          | `{"available": true}`: whether the screen has a camera (the app's origin only)                               |
 | `GET /camera/stream`                   | The camera's picture as JPEG frames while the request is open (the app's origin only)                        |
 | `GET /camera/stream?mode=clip`         | The same, 640x480 at 15 frames a second, for a video message (the Messages tab)                              |
 | `GET /wifi/status`                     | `{"ssid"}`: the network the Wi-Fi is on, or null (the app only)                                              |
 | `GET /tailscale/status`                | `{"state"}`: off, not-joined, waiting (for approval), joined or unknown (the app only)                       |
-| `GET /wifi/networks`                   | The Wi-Fi networks in range, strongest first                                                                 |
+| `GET /wifi/networks`                   | The Wi-Fi networks in range, strongest first (the app only)                                                  |
 | `POST /wifi/connect`                   | Joins one (`{"ssid", "password", "hidden", "security"}`)                                                     |
 
 ## Bluetooth speakers
@@ -432,7 +433,7 @@ code path the timer, the screen and `kiosk-rollback` share:
   `Update progress: N% …` lines. `WS /power/update` starts that unit and streams its journal (above), and ends with
   `installed` (with the version) or `done`. The tablet stays usable meanwhile.
 - **Offer.** After an install, and for one waiting from before when someone checks or at 04:30, the updater sets
-  `offeredAt` in its state. `GET /update/status` (no network) says what waits and when it was offered; the app shows
+  `offeredAt` in its state. `GET /update/status` (no network, the app's origin only) says what waits and when it was offered; the app shows
   "Restarting to update" and counts down from 20 seconds. "Not now" leaves it installed until the next night's offer.
   At 04:30 with nothing to offer, the kiosk restarts instead.
 - **Apply.** At the countdown's end and on Restart (`kiosk-restart.service`) the Pi reboots with `tryboot` into the new
@@ -461,7 +462,10 @@ State lives in `/data/the-max-mix/update/state.json`; `sudo kiosk-update check` 
 
 - It listens on 127.0.0.1 only (`server.ts` binds there), apart from the Sonos events port (6329) that the sonos-ts
   library opens on the home network once the app follows the speakers, and the tablet's stream (6330), which answers
-  `GET /tablet.flac` alone (404 otherwise) and sends only what the `kiosk_sonos` sink plays. That port takes events only for the
+  `GET /tablet.flac` alone (404 otherwise) and sends only what the `kiosk_sonos` sink plays. The stream listens on the
+  Pi's Wi-Fi or cable address alone, never Tailscale's or another tunnel's, listens on the new one when that address
+  changes, and serves at most four speakers at once (503 for a fifth). While the setup hotspot runs, ports 80 and 8080
+  on the hotspot's address answer a phone with the hotspot's page (`hotspot-portal.ts`) and nothing else. That port takes events only for the
   subscriptions the Pi holds (anything else gets 412), and otherwise answers just the library's `/status` and `/health`. It answers the app's origin alone
   (CORS), and refuses every POST and every WebSocket whose `Origin` header is not the app's (a browser does not apply CORS
   to a WebSocket), so no other web page can trigger an action.

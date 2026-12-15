@@ -48,8 +48,14 @@ THE MAX MIX is a client-only app: static files that run in the browser. The kios
 - **The app is public static code.** Anyone who runs it can sign in with their own Spotify account, and each browser
   keeps its own login; a shared browser profile is a shared login. Only addresses registered as redirect URIs in the
   Spotify dashboard can sign in.
-- **The kiosk's local service.** `server/` runs as the `kiosk` user and listens on 127.0.0.1:7341 only (the unit
-  also denies every other address). It answers the app's origin alone: CORS names that origin, and every POST and every
+- **The kiosk's local service.** `server/` runs as the `kiosk` user. The app's requests come to 127.0.0.1:7341 only.
+  It also listens on the home network for the Sonos speakers: their events on port 6329, where the sonos-ts library
+  takes events only for the subscriptions the Pi holds, and the tablet's stream on port 6330, on the Pi's Wi-Fi or cable
+  address alone (never Tailscale's), which answers `GET /tablet.flac` and nothing else, to at most four speakers at once.
+  While the setup hotspot runs, ports 80 and 8080 on the hotspot's address give a phone the hotspot's page and nothing of
+  the kiosk's own requests. The unit (`kiosk-server.service`) keeps it to Unix, IP and netlink sockets but has no IP
+  address allow list, since the speakers are wherever the home network puts them. On 127.0.0.1 it answers the app's
+  origin alone: CORS names that origin, and every POST and every
   WebSocket without its `Origin` header is refused (browsers do not apply CORS to a WebSocket), so no other web page can
   trigger an action. The one exception is `POST /csp-report`, which also takes a report with no `Origin` (the Reporting
   API's uploads may carry none) but only writes violation reports to the journal, at most 30 lines a minute. A request names one of a few fixed actions and carries no command: update (a WebSocket that streams
@@ -62,9 +68,9 @@ THE MAX MIX is a client-only app: static files that run in the browser. The kios
   countdown-server, which it keeps in a root-only file under `/run` while `tailscale up` reads it and never logs. The `kiosk` user is in the `systemd-journal` group, so it can read the journal (which
   holds the output of the updater, not secrets). A page on the app's origin can therefore restart or reboot the kiosk, which is a nuisance at worst. Node comes
   from NodeSource's apt archive (Debian's is too old to run TypeScript), whose signing key is committed with the image (`image/rootfs/etc/apt/keyrings`);
-  that archive is trusted like Debian's and Raspberry Pi's. The service's one npm package, `ws`, is installed with
-  `npm ci` from a committed lockfile (`server/package-lock.json`, integrity-checked and
-  watched by Renovate) with install scripts off.
+  that archive is trusted like Debian's and Raspberry Pi's. The service's five npm packages (`@svrooij/sonos`, `dbus-native`,
+  `qrcode-generator`, `ws` and `yaml`, and what they depend on) are installed with `npm ci` from a committed lockfile
+  (`server/package-lock.json`, integrity-checked and watched by Renovate) with install scripts off.
 - **Wi-Fi.** The app's Settings > Wi-Fi joins networks through the local service above, which runs `nmcli` as the
   non-root `kiosk` user; a polkit rule (`50-kiosk-networkmanager.rules`, in the image) lets only that
   user manage NetworkManager connections. Joining a network (`POST /wifi/connect`), and starting the phone setups,

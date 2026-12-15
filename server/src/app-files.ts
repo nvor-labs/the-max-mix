@@ -109,6 +109,9 @@ export function appHeaders(countdownApis?: readonly string[]): Readonly<Record<s
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
     'X-Frame-Options': 'DENY',
+    // Still report-only: rename this header to Content-Security-Policy once
+    // `journalctl _SYSTEMD_USER_UNIT=kiosk-server.service | grep csp` comes back empty on a beta and a stable Pi
+    // (SECURITY.md). Nothing in the repository shows that yet.
     'Content-Security-Policy-Report-Only': contentSecurityPolicy(countdownApis),
     'Reporting-Endpoints': `csp="${CSP_REPORT_URL}"`
   };
