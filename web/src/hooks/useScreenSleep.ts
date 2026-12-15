@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { debugLog } from '../utils/debugLog';
 import { errorMessage } from '../utils/errorMessage';
 import { wakeDisplay } from '../utils/screenSleep';
@@ -67,12 +67,15 @@ export function useScreenSleep({
   );
   const asleep = phase === 'asleep';
   const [lockHeld, setLockHeld] = useState(false);
-  // Bumped by every touch and by wake(), which starts the countdown again.
-  const [activity, setActivity] = useState(0);
+  // Starts the countdown to the next step again, from now: set by the countdown below while one runs. A touch calls it
+  // straight from the event, so it draws nothing again.
+  const restartRef = useRef<() => void>(() => {});
 
   const wake = useCallback(() => {
+    // Awake already, the phase stays as it is and only the countdown starts again; otherwise the phase changing starts
+    // a new one.
+    restartRef.current();
     setPhase('awake');
-    setActivity(count => count + 1);
   }, []);
 
   // Any input while awake starts the countdown again. A key press also wakes: there is no overlay to tap with a
@@ -81,7 +84,8 @@ export function useScreenSleep({
   useEffect(() => {
     if (!enabled) return;
     const onActivity = (event: Event) => {
-      if (phase === 'awake' || event.type === 'keydown' || (phase === 'dimmed' && dimTapThrough)) wake();
+      if (phase === 'awake') restartRef.current();
+      else if (event.type === 'keydown' || (phase === 'dimmed' && dimTapThrough)) wake();
     };
     for (const type of ACTIVITY_EVENTS) window.addEventListener(type, onActivity, { capture: true, passive: true });
     return () => {
@@ -113,12 +117,21 @@ export function useScreenSleep({
     } else {
       [delay, next, reason] = [sleepMs, 'asleep', 'Idle with nothing playing: the screen sleeps'];
     }
-    const timer = setTimeout(() => {
-      debugLog('info', 'screen', reason);
-      setPhase(next);
-    }, delay);
-    return () => clearTimeout(timer);
-  }, [enabled, keepAwake, phase, quiet, backlit, dashboardShown, sleepMs, activity]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const start = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        debugLog('info', 'screen', reason);
+        setPhase(next);
+      }, delay);
+    };
+    start();
+    restartRef.current = start;
+    return () => {
+      clearTimeout(timer);
+      restartRef.current = () => {};
+    };
+  }, [enabled, keepAwake, phase, quiet, backlit, dashboardShown, sleepMs]);
 
   // Music that starts while the screen is dimmed or asleep (from a phone, say) brings it back. Only a touch turns the
   // Pi's output on by itself, so the app asks for it after sleep.

@@ -15,6 +15,8 @@ const KITCHEN: Light = {
   available: true
 };
 const READY: LightsStatus = { state: 'ready', lights: [KITCHEN] };
+// The config's lights section, which is all the service reads from it.
+const LIGHTS = { home_assistant_url: 'http://homeassistant.local:8123', entities: [{ entity_id: 'light.kitchen' }] };
 
 let send: (status: LightsStatus) => void;
 const stopWatching = vi.fn();
@@ -54,18 +56,35 @@ describe('useLights', () => {
     expect(stopWatching).toHaveBeenCalledTimes(1);
   });
 
-  it('does not follow lights the config does not have, and asks again when the config changes', async () => {
+  it('does not follow lights the config does not have, and asks again when the config changes its lights', async () => {
     vi.mocked(kiosk.configureLights).mockResolvedValue({ state: 'off', lights: [] });
-    const { result, rerender } = renderHook(({ config }) => useLights(true, config), { initialProps: { config: 1 } });
+    const initialProps: { config: object } = { config: { style: 'day' } };
+    const { result, rerender } = renderHook(({ config }) => useLights(true, config), { initialProps });
     await waitFor(() => {
       expect(result.current.status?.state).toBe('off');
     });
     expect(kiosk.watchLights).not.toHaveBeenCalled();
     vi.mocked(kiosk.configureLights).mockResolvedValue(READY);
-    rerender({ config: 2 });
+    rerender({ config: { style: 'day', lights: LIGHTS } });
     await waitFor(() => {
       expect(kiosk.watchLights).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('keeps following the lights while the rest of the config changes', async () => {
+    const { result, rerender } = renderHook(({ config }) => useLights(true, config), {
+      initialProps: { config: { style: 'day', display: { brightness: 40 }, lights: LIGHTS } }
+    });
+    await waitFor(() => {
+      expect(result.current.status).toEqual(READY);
+    });
+    rerender({ config: { style: 'night', display: { brightness: 70 }, lights: structuredClone(LIGHTS) } });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(kiosk.configureLights).toHaveBeenCalledTimes(1);
+    expect(kiosk.watchLights).toHaveBeenCalledTimes(1);
+    expect(stopWatching).not.toHaveBeenCalled();
   });
 
   it('switches a light at once, and shows it switched until the service has caught up', async () => {

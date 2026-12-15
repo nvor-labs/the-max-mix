@@ -3,10 +3,37 @@ import type { TouchscreenConfig } from 'countdown-api';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import fixture from '../../../vendor/countdown-api/src/countdown_api/fixtures/touchscreen.json';
 import * as config from '../countdown/config';
+import { deferred } from '../test/deferred';
 import { CONFIG_REFRESH_MS, SAVE_DEBOUNCE_MS, useDeviceConfig } from './useDeviceConfig';
 
 const OWNED = fixture.config as TouchscreenConfig;
 const NIGHT = { ...OWNED.style, skin: 'night' } as const;
+const DAY = { ...OWNED.style, skin: 'day' } as const;
+
+/** A save the test answers when it chooses, as a slow server would. */
+function heldSaves() {
+  const answers: ((result: config.SaveResult) => void)[] = [];
+  const save = vi.spyOn(config, 'saveConfigSection').mockImplementation(
+    () =>
+      new Promise(resolve => {
+        answers.push(resolve);
+      })
+  );
+  /** Answers the save at `index` (in the order they were sent). */
+  const answer = async (index: number, result: config.SaveResult) => {
+    await act(async () => {
+      answers[index]?.(result);
+      await Promise.resolve();
+    });
+  };
+  return { save, answer };
+}
+
+async function debounce() {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(SAVE_DEBOUNCE_MS);
+  });
+}
 
 afterEach(() => {
   vi.useRealTimers();
@@ -116,6 +143,80 @@ describe('useDeviceConfig', () => {
       await vi.advanceTimersByTimeAsync(SAVE_DEBOUNCE_MS);
     });
     expect(result.current.config).toEqual(latest);
+  });
+
+  it('keeps a newer change while the save of an older one to the same section is still out', async () => {
+    const { save, answer } = heldSaves();
+    const { result } = await owned();
+
+    act(() => {
+      result.current.save('style', DAY);
+    });
+    await debounce();
+    expect(save).toHaveBeenCalledTimes(1);
+    act(() => {
+      result.current.save('style', NIGHT);
+    });
+    await answer(0, { saved: { ...OWNED, style: DAY } });
+    expect(result.current.config?.style).toEqual(NIGHT);
+
+    await debounce();
+    expect(save).toHaveBeenLastCalledWith('style', NIGHT);
+    await answer(1, { saved: { ...OWNED, style: NIGHT } });
+    expect(result.current.config?.style).toEqual(NIGHT);
+    expect(result.current.status).toBe('saved');
+  });
+
+  it('does not undo a newer change when the save of an older one fails', async () => {
+    const { answer } = heldSaves();
+    const { result } = await owned();
+
+    act(() => {
+      result.current.save('style', DAY);
+    });
+    await debounce();
+    act(() => {
+      result.current.save('style', NIGHT);
+    });
+    await answer(0, { error: 'failed' });
+    expect(result.current.config?.style).toEqual(NIGHT);
+  });
+
+  it('keeps a change whose save is still out when the config is loaded again', async () => {
+    const { answer } = heldSaves();
+    const { result } = await owned();
+
+    act(() => {
+      result.current.save('style', NIGHT);
+    });
+    await debounce();
+    await act(async () => {
+      result.current.reload();
+      await Promise.resolve();
+    });
+    expect(config.loadDeviceConfig).toHaveBeenCalledTimes(2);
+    expect(result.current.config?.style).toEqual(NIGHT);
+    await answer(0, { saved: { ...OWNED, style: NIGHT } });
+    expect(result.current.config?.style).toEqual(NIGHT);
+  });
+
+  it('keeps a saved change when a load asked for before the save answers after it', async () => {
+    const { answer } = heldSaves();
+    const { result } = await owned();
+    const load = deferred<TouchscreenConfig | null>();
+    vi.mocked(config.loadDeviceConfig).mockReturnValue(load.promise);
+
+    act(() => {
+      result.current.save('style', NIGHT);
+      result.current.reload();
+    });
+    await debounce();
+    await answer(0, { saved: { ...OWNED, style: NIGHT } });
+    await act(async () => {
+      load.resolve(OWNED);
+      await Promise.resolve();
+    });
+    expect(result.current.config?.style).toEqual(NIGHT);
   });
 
   it('changes nothing before someone owns the kiosk', async () => {

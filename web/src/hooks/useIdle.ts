@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 
 // Input that counts as someone using the screen. Capture phase, so nothing in the page can hide it.
 const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'wheel'] as const;
@@ -20,21 +20,20 @@ export function useIdle({
   useEffect(() => {
     onIdleRef.current = onIdle;
   }, [onIdle]);
-  // Bumped by every touch, which starts the countdown again.
-  const [activity, setActivity] = useState(0);
 
-  useEffect(() => {
-    if (!enabled) return;
-    const onActivity = () => setActivity(count => count + 1);
-    for (const type of ACTIVITY_EVENTS) window.addEventListener(type, onActivity, { capture: true, passive: true });
-    return () => {
-      for (const type of ACTIVITY_EVENTS) window.removeEventListener(type, onActivity, { capture: true });
-    };
-  }, [enabled]);
-
+  // A touch starts the countdown again by setting its timer afresh, without drawing the app again.
   useEffect(() => {
     if (!enabled || busy) return;
-    const timer = setTimeout(() => onIdleRef.current(), idleMs);
-    return () => clearTimeout(timer);
-  }, [enabled, busy, idleMs, activity]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const start = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => onIdleRef.current(), idleMs);
+    };
+    start();
+    for (const type of ACTIVITY_EVENTS) window.addEventListener(type, start, { capture: true, passive: true });
+    return () => {
+      clearTimeout(timer);
+      for (const type of ACTIVITY_EVENTS) window.removeEventListener(type, start, { capture: true });
+    };
+  }, [enabled, busy, idleMs]);
 }

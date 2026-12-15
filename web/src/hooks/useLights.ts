@@ -34,8 +34,19 @@ function signIn(): void {
 }
 
 /**
+ * What of the config the lights depend on: whether there is one (someone owns the kiosk) and its `lights` section,
+ * which is all the service reads from it. Null without a config.
+ */
+function lightsPart(config: unknown): string | null {
+  return typeof config === 'object' && config !== null
+    ? JSON.stringify((config as { lights?: unknown }).lights ?? null)
+    : null;
+}
+
+/**
  * The kiosk's lights, while `enabled` (on the kiosk): the service is told where the config is, again whenever
- * `config` changes (the owner may have changed the lights), and followed while the config has lights.
+ * `config` gains or loses its lights or they change (the owner may have changed them), and followed while the config
+ * has lights. A change to the rest of the config (the brightness, the look) keeps the lights followed as they are.
  */
 export function useLights(enabled: boolean, config: unknown): Lights {
   const [status, setStatus] = useState<LightsStatus | null>(null);
@@ -43,6 +54,7 @@ export function useLights(enabled: boolean, config: unknown): Lights {
   const timersRef = useRef(
     new Map<string, { send?: ReturnType<typeof setTimeout>; show?: ReturnType<typeof setTimeout> }>()
   );
+  const lights = lightsPart(config);
 
   useEffect(() => {
     if (!enabled) return;
@@ -57,7 +69,7 @@ export function useLights(enabled: boolean, config: unknown): Lights {
       isCurrent = false;
       stop?.();
     };
-  }, [enabled, config]);
+  }, [enabled, lights]);
 
   useEffect(() => {
     const held = timersRef.current;

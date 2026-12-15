@@ -210,6 +210,26 @@ describe('useScreenSleep', () => {
     expect(result.current.dimmed).toBe(true);
   });
 
+  it('starts the countdown again at a touch or a key without drawing the app again', () => {
+    let renders = 0;
+    const { result } = renderHook(() => {
+      renders += 1;
+      return useScreenSleep(DEFAULTS);
+    });
+    const before = renders;
+    advance(DIM_AFTER_MS - 1000);
+    act(() => {
+      window.dispatchEvent(new Event('pointerdown'));
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
+      window.dispatchEvent(new Event('wheel'));
+    });
+    expect(renders).toBe(before);
+    advance(DIM_AFTER_MS - 1);
+    expect(result.current.dimmed).toBe(false);
+    advance(1);
+    expect(result.current.dimmed).toBe(true);
+  });
+
   it('stays awake while music plays and counts down from when it stops', () => {
     const { result, rerender } = renderSleep({ keepAwake: true });
     advance(IDLE_MS * 3);
