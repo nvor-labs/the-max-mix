@@ -1,18 +1,43 @@
 import { describe, expect, it, vi } from 'vitest';
 import { attachSource, UnplayableError } from './audio';
 
-/** Stands in for hls.js: `supported` says whether the browser has Media Source Extensions. */
+const ERROR = 'hlsError';
+const MEDIA_ERROR = 'mediaError';
+const NETWORK_ERROR = 'networkError';
+
+/**
+ * Stands in for hls.js: `supported` says whether the browser has Media Source Extensions. `fail` raises an error event
+ * as hls.js does.
+ */
 function fakeHls(supported: boolean) {
-  const instance = { loadSource: vi.fn(), attachMedia: vi.fn(), destroy: vi.fn() };
+  const listeners: ((event: string, data: { type: string; fatal: boolean }) => void)[] = [];
+  const instance = {
+    loadSource: vi.fn(),
+    attachMedia: vi.fn(),
+    destroy: vi.fn(),
+    recoverMediaError: vi.fn(),
+    on: vi.fn((event: string, listener: (typeof listeners)[number]) => {
+      if (event === ERROR) listeners.push(listener);
+    })
+  };
   const Hls = Object.assign(
     vi.fn(function FakeHls() {
       return instance;
     }),
-    { isSupported: () => supported }
+    {
+      isSupported: () => supported,
+      Events: { ERROR },
+      ErrorTypes: { MEDIA_ERROR, NETWORK_ERROR }
+    }
   );
   const load = vi.fn(() => Promise.resolve({ default: Hls } as unknown as typeof import('hls.js')));
-  return { instance, load };
+  const fail = (type: string, fatal = true) => {
+    for (const listener of listeners) listener(ERROR, { type, fatal });
+  };
+  return { instance, load, fail };
 }
+
+const HLS = { url: 'https://nrk.example/master.m3u8', format: 'hls' } as const;
 
 describe('attachSource', () => {
   it('plays an MP3 straight in the element, and never loads hls.js', async () => {
@@ -43,6 +68,46 @@ describe('attachSource', () => {
     await attachSource(audio, { url: 'https://nrk.example/master.m3u8', format: 'hls' }, load);
     expect(audio.src).toBe('https://nrk.example/master.m3u8');
     expect(load).not.toHaveBeenCalled();
+  });
+
+  it('leaves hls.js to get over an error that is not fatal', async () => {
+    const audio = new Audio();
+    const onError = vi.fn();
+    audio.addEventListener('error', onError);
+    const { instance, load, fail } = fakeHls(true);
+    await attachSource(audio, HLS, load);
+    fail(NETWORK_ERROR, false);
+    expect(instance.destroy).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('tries once to recover from a fatal media error, then gives up as the element does', async () => {
+    const audio = new Audio();
+    const onError = vi.fn();
+    audio.addEventListener('error', onError);
+    const { instance, load, fail } = fakeHls(true);
+    const release = await attachSource(audio, HLS, load);
+    fail(MEDIA_ERROR);
+    expect(instance.recoverMediaError).toHaveBeenCalledOnce();
+    expect(onError).not.toHaveBeenCalled();
+    fail(MEDIA_ERROR);
+    expect(instance.recoverMediaError).toHaveBeenCalledOnce();
+    expect(instance.destroy).toHaveBeenCalledOnce();
+    expect(onError).toHaveBeenCalledOnce();
+    release();
+    expect(instance.destroy).toHaveBeenCalledOnce();
+  });
+
+  it('gives up on any other fatal error as the element does', async () => {
+    const audio = new Audio();
+    const onError = vi.fn();
+    audio.addEventListener('error', onError);
+    const { instance, load, fail } = fakeHls(true);
+    await attachSource(audio, HLS, load);
+    fail(NETWORK_ERROR);
+    expect(instance.recoverMediaError).not.toHaveBeenCalled();
+    expect(instance.destroy).toHaveBeenCalledOnce();
+    expect(onError).toHaveBeenCalledOnce();
   });
 
   it('cannot play HLS where neither the browser nor hls.js can', async () => {

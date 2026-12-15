@@ -254,6 +254,48 @@ describe('SoloistPlayer', () => {
     expect(on.onState).toHaveBeenLastCalledWith({ isActive: true, paused: true, position: 0, volume: 9 });
   });
 
+  describe('a new song', () => {
+    const lastPosition = (on: ReturnType<typeof handlers>) => defined(on.onState.mock.lastCall)[0]?.position;
+
+    it('starts from its beginning, not where the last song was', async () => {
+      const { on, socket } = await ready();
+      vi.setSystemTime(1_000_000);
+      socket.receive({ type: 'position_sync', position: { position_ms: 120_000, timestamp_ms: 1_000_000, speed: 1 } });
+      vi.setSystemTime(1_002_000);
+      socket.receive({ type: 'track_changed', item: { uri: 'spotify:track:next' } });
+      expect(lastPosition(on)).toBe(0);
+      // It plays on from there until Soloist says where it is.
+      vi.setSystemTime(1_003_000);
+      socket.receive({ type: 'options_changed', options: {} });
+      expect(lastPosition(on)).toBe(1000);
+    });
+
+    it('keeps the position when only the details of the same song arrive', async () => {
+      const { on, socket } = await ready();
+      vi.setSystemTime(1_000_000);
+      socket.receive({ type: 'track_changed', item: { uri: 'spotify:track:next' } });
+      socket.receive({ type: 'position_sync', position: { position_ms: 30_000, timestamp_ms: 1_000_000, speed: 1 } });
+      vi.setSystemTime(1_001_000);
+      socket.receive({
+        type: 'track_changed',
+        item: { uri: 'spotify:track:next', decorations: { identity: { name: 'Next' } } }
+      });
+      expect(lastPosition(on)).toBe(31_000);
+    });
+
+    it('starts where Soloist says when it says so', async () => {
+      const { on, socket } = await ready();
+      vi.setSystemTime(1_000_000);
+      socket.receive({ type: 'position_sync', position: { position_ms: 120_000, timestamp_ms: 1_000_000, speed: 1 } });
+      socket.receive({
+        type: 'track_changed',
+        item: { uri: 'spotify:track:next' },
+        position: { position_ms: 5000, timestamp_ms: 1_000_000, speed: 1 }
+      });
+      expect(lastPosition(on)).toBe(5000);
+    });
+  });
+
   describe('a song without its details', () => {
     const BARE = { uri: 'spotify:track:bare', decorations: { playback: { duration_ms: 1000 } } };
     const stateAsks = (socket: FakeWebSocket) =>
@@ -643,6 +685,28 @@ describe('SoloistPlayer', () => {
     expect(on.onReady).toHaveBeenLastCalledWith('soloist-3');
     vi.mocked(getDevices).mockResolvedValue({ devices: [] });
     await expect(player.refreshDevice()).resolves.toBeNull();
+  });
+
+  it('waits for a lookup already under way when asked to look the device up again', async () => {
+    const lookup = deferred<{ devices: SpotifyDevice[] }>();
+    vi.mocked(getDevices).mockReturnValueOnce(lookup.promise);
+    const { on, player } = connected(false);
+    const refreshed = player.refreshDevice();
+    lookup.resolve({ devices: [SOLOIST] });
+    await expect(refreshed).resolves.toBe('soloist-1');
+    expect(getDevices).toHaveBeenCalledOnce();
+    expect(on.onReady).toHaveBeenCalledExactlyOnceWith('soloist-1');
+  });
+
+  it('looks up a Soloist that signed in under another name while the last lookup was under way', async () => {
+    const lookup = deferred<{ devices: SpotifyDevice[] }>();
+    vi.mocked(getDevices).mockReturnValueOnce(lookup.promise);
+    const { on, socket } = connected(false);
+    vi.mocked(getDevices).mockResolvedValue({ devices: [{ id: 'soloist-2', name: 'Another Kiosk' }] });
+    socket.receive(authState(false, 'Another Kiosk'));
+    lookup.resolve({ devices: [SOLOIST] });
+    await settle();
+    expect(on.onReady).toHaveBeenCalledExactlyOnceWith('soloist-2');
   });
 
   it('ignores what is not a message of its own', async () => {

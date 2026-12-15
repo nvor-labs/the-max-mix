@@ -66,6 +66,8 @@ let cachedAccess: { token: string; clientId: string; expiresAt: number } | null 
 /** Access tokens for people other than the active one, by Spotify ID (see getAccessTokenFor). */
 const otherAccess = new Map<string, { token: string; expiresAt: number }>();
 let refreshing: Promise<string | null> | null = null;
+/** The refreshes under way for people other than the active one, by Spotify ID; concurrent callers share one. */
+const refreshingFor = new Map<string, Promise<string | null>>();
 // Bumped by signOut so that a refresh already under way cannot bring a forgotten login back.
 let generation = 0;
 
@@ -129,6 +131,13 @@ function writePeople(people: People | null): void {
   }
 }
 
+/**
+ * The stored list as last read, by what was stored: the screen asks for the people on every render, and reading the
+ * string again is cheap where parsing it is not. Keyed by the stored string itself, so it follows every change to it,
+ * whoever made it.
+ */
+let lastRead: { raw: string; people: People | null } | null = null;
+
 function readPeople(): People | null {
   let raw: string | null;
   let legacy: string | null = null;
@@ -138,8 +147,13 @@ function readPeople(): People | null {
   } catch {
     return memoryPeople;
   }
+  if (raw !== null && raw === lastRead?.raw) return lastRead.people;
   try {
-    if (raw !== null) return parsePeople(raw);
+    if (raw !== null) {
+      const people = parsePeople(raw);
+      lastRead = { raw, people };
+      return people;
+    }
     const moved = legacy === null ? null : parseLegacyLogin(legacy);
     if (moved) writePeople(moved);
     return moved;
@@ -149,7 +163,7 @@ function readPeople(): People | null {
   }
 }
 
-/** Changes the person with `spotifyId`. */
+/** Changes the person with `spotifyId`. The callers' People objects are shared (readPeople), so they are never changed. */
 function updatePerson(spotifyId: string, change: (person: Person) => Person): void {
   const people = readPeople();
   if (!people) return;
@@ -396,12 +410,30 @@ export async function getAccessTokenFor(spotifyId: string): Promise<string | nul
   if (!person?.spotifyId || !person.refreshToken) return null;
   const cached = otherAccess.get(spotifyId);
   if (cached && Date.now() < cached.expiresAt) return cached.token;
-  const tokens = await requestTokens({ grant_type: 'refresh_token', refresh_token: person.refreshToken }, spotifyId);
-  updatePerson(spotifyId, known => ({ ...known, refreshToken: tokens.refreshToken ?? known.refreshToken }));
-  otherAccess.set(spotifyId, {
-    token: tokens.accessToken,
-    expiresAt: Date.now() + tokens.expiresInMs - EXPIRY_MARGIN_MS
+  const underWay = refreshingFor.get(spotifyId);
+  if (underWay) return underWay;
+  const refresh = refreshOther(spotifyId, person.refreshToken).finally(() => {
+    refreshingFor.delete(spotifyId);
   });
+  refreshingFor.set(spotifyId, refresh);
+  return refresh;
+}
+
+/**
+ * Refreshes the token of someone who is not the active person with their `refreshToken`. The result counts only while
+ * they are still signed in with that login: not once they were removed, everyone signed out, or they signed in again
+ * while Spotify answered.
+ */
+async function refreshOther(spotifyId: string, refreshToken: string): Promise<string | null> {
+  const started = generation;
+  const tokens = await requestTokens({ grant_type: 'refresh_token', refresh_token: refreshToken }, spotifyId);
+  const isSameLogin = () =>
+    readPeople()?.people.some(known => known.spotifyId === spotifyId && known.refreshToken === refreshToken) ?? false;
+  if (!isSameLogin()) return null;
+  // Spotify may rotate the refresh token; it is kept even after a switch of person, as the old one may no longer work.
+  updatePerson(spotifyId, known => ({ ...known, refreshToken: tokens.refreshToken ?? known.refreshToken }));
+  const access = { token: tokens.accessToken, expiresAt: Date.now() + tokens.expiresInMs - EXPIRY_MARGIN_MS };
+  if (started === generation) otherAccess.set(spotifyId, access);
   return tokens.accessToken;
 }
 
@@ -444,18 +476,30 @@ export interface PersonOnKiosk {
   signedIn: boolean;
 }
 
-/** Everyone signed in with the client ID in use, in the order they were added. */
+/** The list peopleOnKiosk last gave, and what it was made from, so that it is made again only after a change. */
+let lastOnKiosk: { from: People | null; clientId: string; people: PersonOnKiosk[] } | null = null;
+
+/**
+ * Everyone signed in with the client ID in use, in the order they were added. The same list while nothing changed:
+ * the screen asks on every render.
+ */
 export function peopleOnKiosk(): PersonOnKiosk[] {
   const people = readPeople();
-  if (people?.clientId !== getClientId()) return [];
-  return people.people.map(({ spotifyId, name, imageUrl, phoneAddress, refreshToken }) => ({
-    spotifyId,
-    name,
-    imageUrl,
-    phoneAddress,
-    active: spotifyId === people.activeId,
-    signedIn: refreshToken !== ''
-  }));
+  const clientId = getClientId();
+  if (lastOnKiosk?.from === people && lastOnKiosk.clientId === clientId) return lastOnKiosk.people;
+  const list =
+    people?.clientId === clientId
+      ? people.people.map(({ spotifyId, name, imageUrl, phoneAddress, refreshToken }) => ({
+          spotifyId,
+          name,
+          imageUrl,
+          phoneAddress,
+          active: spotifyId === people.activeId,
+          signedIn: refreshToken !== ''
+        }))
+      : [];
+  lastOnKiosk = { from: people, clientId, people: list };
+  return list;
 }
 
 /**

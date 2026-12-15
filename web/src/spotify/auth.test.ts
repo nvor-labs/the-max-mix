@@ -768,6 +768,99 @@ describe('spotify/auth', () => {
       expect(peopleOnKiosk().every(person => person.signedIn)).toBe(true);
     });
 
+    describe('a token for someone else', () => {
+      const storedTokenOf = (spotifyId: string) =>
+        (storedJson('maxmix.people')?.['people'] as { spotifyId: string; refreshToken: string }[] | undefined)?.find(
+          person => person.spotifyId === spotifyId
+        )?.refreshToken;
+      /** Has Spotify answer the next refresh only after `meanwhile` ran, as if it happened while Spotify answered. */
+      const answerAfter = (meanwhile: () => void, refreshToken = 'rf2') =>
+        fetchMock.mockImplementationOnce(() => {
+          meanwhile();
+          return Promise.resolve(json({ access_token: 'late', refresh_token: refreshToken, expires_in: 3600 }));
+        });
+
+      beforeEach(() => {
+        setClientId('client-1');
+        localStorage.setItem('maxmix.people', JSON.stringify(twoPeople));
+      });
+
+      it('shares one refresh between concurrent callers', async () => {
+        const { getAccessTokenFor } = await load();
+        fetchMock.mockResolvedValue(json({ access_token: 'af', expires_in: 3600 }));
+        const tokens = await Promise.all([getAccessTokenFor('friend'), getAccessTokenFor('friend')]);
+        expect(tokens).toEqual(['af', 'af']);
+        expect(fetchMock).toHaveBeenCalledOnce();
+      });
+
+      it.each([
+        ['everyone signed out', (auth: Awaited<ReturnType<typeof load>>) => auth.signOut()],
+        ['they were removed', (auth: Awaited<ReturnType<typeof load>>) => auth.removePerson('friend')]
+      ])('does not keep a refresh that finished after %s', async (_, change) => {
+        const auth = await load();
+        answerAfter(() => change(auth));
+        await expect(auth.getAccessTokenFor('friend')).resolves.toBeNull();
+        expect(storedTokenOf('friend')).toBeUndefined();
+        // Back again, they get a token of their own, not the one that came late.
+        localStorage.setItem('maxmix.people', JSON.stringify(twoPeople));
+        fetchMock.mockResolvedValueOnce(json({ access_token: 'af', expires_in: 3600 }));
+        await expect(auth.getAccessTokenFor('friend')).resolves.toBe('af');
+      });
+
+      it('keeps a login they signed in with again while Spotify answered', async () => {
+        const auth = await load();
+        answerAfter(() =>
+          localStorage.setItem(
+            'maxmix.people',
+            JSON.stringify({
+              ...twoPeople,
+              people: [twoPeople.people[0], { ...twoPeople.people[1], refreshToken: 'rf-new' }]
+            })
+          )
+        );
+        await expect(auth.getAccessTokenFor('friend')).resolves.toBeNull();
+        expect(storedTokenOf('friend')).toBe('rf-new');
+      });
+
+      it('keeps a rotated refresh token when someone switched person while Spotify answered', async () => {
+        const auth = await load();
+        answerAfter(() => auth.switchPerson('friend'));
+        await expect(auth.getAccessTokenFor('friend')).resolves.toBe('late');
+        expect(storedTokenOf('friend')).toBe('rf2');
+      });
+    });
+
+    describe('the people as the screen shows them', () => {
+      beforeEach(() => {
+        setClientId('client-1');
+        localStorage.setItem('maxmix.people', JSON.stringify(twoPeople));
+      });
+
+      it('are read once while nothing changes', async () => {
+        const { peopleOnKiosk } = await load();
+        const first = peopleOnKiosk();
+        const parse = vi.spyOn(JSON, 'parse');
+        expect(peopleOnKiosk()).toBe(first);
+        expect(parse).not.toHaveBeenCalled();
+        parse.mockRestore();
+      });
+
+      it('follow every change, whoever stored it', async () => {
+        const { peopleOnKiosk, linkPhone } = await load();
+        const first = peopleOnKiosk();
+        linkPhone('friend', 'CC:DD');
+        expect(peopleOnKiosk().map(person => person.phoneAddress)).toEqual(['AA:BB', 'CC:DD']);
+        localStorage.setItem('maxmix.people', JSON.stringify({ ...twoPeople, activeId: 'friend' }));
+        expect(peopleOnKiosk().map(person => person.active)).toEqual([false, true]);
+        localStorage.clear();
+        expect(peopleOnKiosk()).toEqual([]);
+        localStorage.setItem('maxmix.people', JSON.stringify(twoPeople));
+        expect(peopleOnKiosk()).toEqual(first);
+        setClientId('client-2');
+        expect(peopleOnKiosk()).toEqual([]);
+      });
+    });
+
     describe('checkPerson', () => {
       const stubMe = (status: number) =>
         vi.stubGlobal('fetch', (url: string, init: RequestInit) =>
