@@ -14,8 +14,8 @@ export interface MapTiles {
 /**
  * The kiosk's map extract: getBikesMap (GET /api/devices/bikes/map) with the device secret, or null when the kiosk
  * isn't registered, and the tab draws its pins on the plain ground. Until countdown-server has cut the extract it
- * answers 404, and the map stays empty under the pins. A build that sets VITE_COUNTDOWN_CONFIG=mock reads a local
- * extract instead, VITE_BIKE_MAP_TILES, or none.
+ * answers 404, and the map stays empty under the pins until it reads the extract again (toyMap's RETRY_FIRST_MS). A build
+ * that sets VITE_COUNTDOWN_CONFIG=mock reads a local extract instead, VITE_BIKE_MAP_TILES, or none.
  */
 export function bikeMapTiles(): MapTiles | null {
   if (import.meta.env.VITE_COUNTDOWN_CONFIG === 'mock') {
