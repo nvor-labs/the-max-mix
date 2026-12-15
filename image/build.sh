@@ -378,7 +378,7 @@ pack_app() {
   mkdir -p "$out"
   local app=$out/the-max-mix.app
   # gzip -n leaves the time out of the gzip header, so the same app packs to the same bytes.
-  tar --create --sort=name --numeric-owner --owner=0 --group=0 --mtime="@$SOURCE_DATE_EPOCH" \
+  tar --create --file=- --sort=name --numeric-owner --owner=0 --group=0 --mtime="@$SOURCE_DATE_EPOCH" \
     --directory="$root/opt/the-max-mix" app server shared \
     --directory="$root/usr/lib/the-max-mix" release.env | gzip -n > "$app.tar.gz"
   jq --null-input --arg version "$version" --arg os "$os" \
