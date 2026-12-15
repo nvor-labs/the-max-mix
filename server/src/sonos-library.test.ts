@@ -16,12 +16,14 @@ const fake = vi.hoisted(() => {
     // The songs added with AddMultipleURIsToQueue, as sent.
     batches: [] as { uris: string; metadata: string }[],
     isQueueFailing: false,
+    // Kitchen's address, which the network may change (DHCP).
+    kitchenHost: 'kitchen.lan',
     // The event listeners on each speaker's services, by "host service event".
     listeners: new Map<string, Set<() => void>>()
   };
 });
 vi.mock('@svrooij/sonos', () => {
-  const kitchen = { name: 'Kitchen', host: 'kitchen.lan', port: 1400, uuid: 'RINCON_K' };
+  const kitchen = () => ({ name: 'Kitchen', host: fake.kitchenHost, port: 1400, uuid: 'RINCON_K' });
   const lounge = { name: 'Lounge', host: 'lounge.lan', port: 1400, uuid: 'RINCON_L' };
   const surround = { name: 'Lounge', host: 'sub.lan', port: 1400, uuid: 'RINCON_S', Invisible: true };
   const bedroom = { name: 'Bedroom', host: 'bedroom.lan', port: 1400, uuid: 'RINCON_B' };
@@ -40,6 +42,7 @@ vi.mock('@svrooij/sonos', () => {
   });
   class SonosDevice {
     readonly host: string;
+    readonly port: number;
     SwitchToQueue = () => isCalled(`${this.host} queue`);
     SeekTrack = (track: number) => isCalled(`${this.host} seek ${track}`);
     SeekPosition = (time: string) => isCalled(`${this.host} seek ${time}`);
@@ -47,8 +50,15 @@ vi.mock('@svrooij/sonos', () => {
     Pause = () => isCalled(`${this.host} pause`);
     Next = () => isCalled(`${this.host} next`);
     Previous = () => isCalled(`${this.host} previous`);
-    constructor(host: string) {
+    constructor(host: string, port: number) {
       this.host = host;
+      this.port = port;
+    }
+    get Host() {
+      return this.host;
+    }
+    get Port() {
+      return this.port;
     }
     get AVTransportService() {
       return {
@@ -121,7 +131,7 @@ vi.mock('@svrooij/sonos', () => {
     GetZoneGroupState() {
       if (fake.down.has(this.host)) return Promise.reject(new Error('timeout'));
       return Promise.resolve([
-        { groupId: 'g', name: 'Kitchen + 1', coordinator: kitchen, members: [lounge, kitchen, surround] },
+        { groupId: 'g', name: 'Kitchen + 1', coordinator: kitchen(), members: [lounge, kitchen(), surround] },
         { groupId: 'b', name: 'Bedroom', coordinator: bedroom, members: [bedroom] }
       ]);
     }
@@ -154,6 +164,15 @@ const { forgetSpeaker, library, libraryEvents } = await import('./sonos-library.
 
 const URI = 'spotify:track:1234567890123456789012';
 
+/** Calls the listeners on a speaker's service event ("host service event"). */
+function fire(key: string): void {
+  const listeners = fake.listeners.get(key) ?? [];
+  for (const listener of listeners) listener();
+}
+
+/** How many listeners a speaker's service event has. */
+const count = (key: string) => fake.listeners.get(key)?.size ?? 0;
+
 describe('sonos-library', () => {
   beforeEach(() => {
     fake.calls.length = 0;
@@ -164,6 +183,7 @@ describe('sonos-library', () => {
     fake.meta = { Title: 'Song', Artist: 'Band', TrackUri: `x-sonos-spotify:${URI}`, AlbumArtUri: '/getaa?s=1' };
     fake.state = 'PLAYING';
     fake.media = 'x-rincon-queue:RINCON_K#0';
+    fake.kitchenHost = 'kitchen.lan';
     forgetSpeaker();
   });
 
@@ -304,7 +324,8 @@ describe('sonos-library', () => {
   });
 
   it('fetches the artwork from the coordinator', async () => {
-    const fetchMock = vi.fn(() => Promise.resolve(new Response('png', { headers: { 'Content-Type': 'image/png' } })));
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const fetchMock = vi.fn(() => Promise.resolve(new Response(png, { headers: { 'Content-Type': 'image/png' } })));
     vi.stubGlobal('fetch', fetchMock);
     expect((await library.art('Lounge'))?.type).toBe('image/png');
     expect((fetchMock.mock.calls[0] as unknown as [URL])[0].href).toBe('http://kitchen.lan:1400/getaa?s=1');
@@ -323,10 +344,6 @@ describe('sonos-library', () => {
     if (!kitchen) throw new Error('no Kitchen');
     const onEvent = vi.fn();
     const stop = libraryEvents.listen(kitchen, 'transport', onEvent);
-    const fire = (key: string) => {
-      const listeners = fake.listeners.get(key) ?? new Set();
-      for (const listener of listeners) listener();
-    };
     const listeners = fake.listeners.get('kitchen.lan transport serviceEvent');
     fire('kitchen.lan transport serviceEvent');
     expect(onEvent).toHaveBeenCalledOnce();
@@ -338,5 +355,39 @@ describe('sonos-library', () => {
     libraryEvents.listen(kitchen, 'topology', onEvent)();
     libraryEvents.listen(kitchen, 'volume', onEvent)();
     expect(fake.listeners.get('kitchen.lan volume serviceEvent')?.size).toBe(0);
+  });
+
+  it('moves a speaker’s events to its new address when it is followed there', () => {
+    const kitchen = { uuid: 'RINCON_K', name: 'Kitchen', host: 'kitchen.lan', port: 1400 };
+    const onEvent = vi.fn();
+    const stopTransport = libraryEvents.listen(kitchen, 'transport', onEvent);
+    // The router gave Kitchen another address.
+    const stopVolume = libraryEvents.listen({ ...kitchen, host: 'kitchen-2.lan' }, 'volume', onEvent);
+    expect(count('kitchen.lan transport serviceEvent')).toBe(0);
+    expect(count('kitchen.lan transport subscriptionError')).toBe(0);
+    fire('kitchen-2.lan transport serviceEvent');
+    fire('kitchen-2.lan volume serviceEvent');
+    expect(onEvent).toHaveBeenCalledTimes(2);
+    stopTransport();
+    stopVolume();
+    expect(count('kitchen-2.lan transport serviceEvent')).toBe(0);
+    expect(count('kitchen-2.lan volume serviceEvent')).toBe(0);
+    // Followed again later, from yet another address: that one is used, not one kept from before.
+    libraryEvents.listen({ ...kitchen, host: 'kitchen-3.lan' }, 'transport', onEvent)();
+    expect(fake.listeners.has('kitchen-3.lan transport serviceEvent')).toBe(true);
+  });
+
+  it('moves a followed speaker’s events when the household says it has a new address', async () => {
+    const [kitchen] = await libraryEvents.coordinators();
+    if (!kitchen) throw new Error('no Kitchen');
+    const onEvent = vi.fn();
+    const stop = libraryEvents.listen(kitchen, 'transport', onEvent);
+    fake.kitchenHost = 'kitchen-2.lan';
+    await library.groups();
+    expect(count('kitchen.lan transport serviceEvent')).toBe(0);
+    fire('kitchen-2.lan transport serviceEvent');
+    expect(onEvent).toHaveBeenCalledOnce();
+    stop();
+    expect(count('kitchen-2.lan transport serviceEvent')).toBe(0);
   });
 });

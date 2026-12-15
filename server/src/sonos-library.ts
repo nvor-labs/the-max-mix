@@ -23,7 +23,7 @@ export function forgetSpeaker(): void {
 }
 
 /** The household's groups, read from the speaker found before or, when that one does not answer, a newly found one. */
-async function zoneGroups(): Promise<ZoneGroups> {
+async function readZoneGroups(): Promise<ZoneGroups> {
   if (known.speaker) {
     try {
       return await new SonosDevice(known.speaker.host, known.speaker.port).GetZoneGroupState();
@@ -34,6 +34,16 @@ async function zoneGroups(): Promise<ZoneGroups> {
   const found = await new SonosDeviceDiscovery().SearchOne(DISCOVERY_SECONDS);
   const groups = await new SonosDevice(found.host, found.port).GetZoneGroupState();
   known.speaker = { host: found.host, port: found.port };
+  return groups;
+}
+
+/**
+ * The household's groups. Each read also moves the events of a speaker followed at an address it no longer has to the
+ * one it has now, so a speaker the router gave another address (DHCP) is not followed at the old one for good.
+ */
+async function zoneGroups(): Promise<ZoneGroups> {
+  const groups = await readZoneGroups();
+  for (const group of groups) for (const member of group.members) followAtNewAddress(member);
   return groups;
 }
 
@@ -322,9 +332,6 @@ export const library: SonosOperations = {
   }
 };
 
-/** The speakers followed for events, kept so each event subscription stays with the device that holds it. */
-const followed = new Map<string, SonosDevice>();
-
 function serviceOf(device: SonosDevice, service: SonosService) {
   switch (service) {
     case 'topology': {
@@ -339,6 +346,52 @@ function serviceOf(device: SonosDevice, service: SonosService) {
   }
 }
 
+/** What one listen() hands on: a kind of event, and what to call for each event and each failed subscription. */
+interface Listener {
+  service: SonosService;
+  onEvent: () => void;
+  onError: (error: unknown) => void;
+}
+
+/**
+ * A speaker followed for events: the device that holds its subscriptions (the library subscribes when a service's first
+ * listener comes and ends that with its last), and the listeners on it.
+ */
+interface Followed {
+  device: SonosDevice;
+  listeners: Set<Listener>;
+}
+
+/** The speakers followed for events, by id, kept so each event subscription stays with the device that holds it. */
+const followed = new Map<string, Followed>();
+
+function attach(device: SonosDevice, { service, onEvent, onError }: Listener): void {
+  const events = serviceOf(device, service).Events;
+  events.on(ServiceEvents.SubscriptionError, onError);
+  events.on(ServiceEvents.ServiceEvent, onEvent);
+}
+
+function detach(device: SonosDevice, { service, onEvent, onError }: Listener): void {
+  const events = serviceOf(device, service).Events;
+  events.off(ServiceEvents.ServiceEvent, onEvent);
+  events.off(ServiceEvents.SubscriptionError, onError);
+}
+
+/**
+ * Moves a followed speaker's listeners to a device at its address now, when the router gave it another one (DHCP).
+ * The old device loses its last listeners, which ends its subscriptions; the new one subscribes at the new address.
+ */
+function followAtNewAddress(speaker: SonosSpeaker): void {
+  const entry = followed.get(speaker.uuid);
+  if (!entry || (entry.device.Host === speaker.host && entry.device.Port === speaker.port)) return;
+  const device = deviceOf(speaker);
+  for (const listener of entry.listeners) {
+    detach(entry.device, listener);
+    attach(device, listener);
+  }
+  entry.device = device;
+}
+
 /** The speakers' events through the library: it subscribes on the first listener and ends that with the last. */
 export const libraryEvents: SonosEventSource = {
   coordinators: async () =>
@@ -349,22 +402,25 @@ export const libraryEvents: SonosEventSource = {
       port
     })),
   listen: (speaker, service, onEvent) => {
-    const device = followed.get(speaker.uuid) ?? deviceOf(speaker);
-    followed.set(speaker.uuid, device);
-    const events = serviceOf(device, service).Events;
-    const handler = () => {
-      onEvent();
+    followAtNewAddress(speaker);
+    const entry = followed.get(speaker.uuid) ?? { device: deviceOf(speaker), listeners: new Set<Listener>() };
+    followed.set(speaker.uuid, entry);
+    const listener: Listener = {
+      service,
+      onEvent: () => {
+        onEvent();
+      },
+      onError: (error: unknown) => {
+        console.warn(
+          `sonos: ${service} events from ${speaker.name} failed: ${error instanceof Error ? error.message : String(error)}`
+        );
+      }
     };
-    const onError = (error: unknown) => {
-      console.warn(
-        `sonos: ${service} events from ${speaker.name} failed: ${error instanceof Error ? error.message : String(error)}`
-      );
-    };
-    events.on(ServiceEvents.SubscriptionError, onError);
-    events.on(ServiceEvents.ServiceEvent, handler);
+    entry.listeners.add(listener);
+    attach(entry.device, listener);
     return () => {
-      events.off(ServiceEvents.ServiceEvent, handler);
-      events.off(ServiceEvents.SubscriptionError, onError);
+      detach(entry.device, listener);
+      entry.listeners.delete(listener);
     };
   }
 };
