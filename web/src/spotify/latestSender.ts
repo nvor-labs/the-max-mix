@@ -6,7 +6,10 @@
  */
 export interface LatestSender<T> {
   push: (value: T) => Promise<boolean>;
-  /** Drops a value still waiting (it resolves false) and the timer; for unmounting. */
+  /**
+   * Drops a value still waiting (it resolves false) and the timer, and keeps a send already under way from calling
+   * `onIdle`; for unmounting. Values pushed after it are sent as before.
+   */
   cancel: () => void;
 }
 
@@ -19,6 +22,8 @@ export function createLatestSender<T>(
   let inFlight = false;
   let lastSentAt = -Infinity;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // Bumped by cancel, so a send that started before it does not call onIdle when it finishes.
+  let epoch = 0;
 
   const pump = () => {
     if (inFlight || !pending || timer !== undefined) return;
@@ -34,13 +39,14 @@ export function createLatestSender<T>(
     pending = null;
     inFlight = true;
     lastSentAt = Date.now();
+    const sentIn = epoch;
     void send(value)
       .catch(() => false)
       .then(ok => {
         inFlight = false;
         for (const resolve of resolvers) resolve(ok);
         if (pending) pump();
-        else if (timer === undefined) onIdle?.();
+        else if (timer === undefined && sentIn === epoch) onIdle?.();
       });
   };
 
@@ -54,6 +60,7 @@ export function createLatestSender<T>(
         pump();
       }),
     cancel: () => {
+      epoch += 1;
       clearTimeout(timer);
       timer = undefined;
       const waiting = pending?.resolvers ?? [];

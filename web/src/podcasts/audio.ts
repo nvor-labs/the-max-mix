@@ -15,7 +15,9 @@ export class UnplayableError extends Error {
 }
 
 /**
- * Gives `audio` the episode's audio. Returns what lets it go again. `loadHls` is for the tests.
+ * Gives `audio` the episode's audio. Returns what lets it go again. `loadHls` is for the tests. When hls.js cannot go
+ * on (a fatal error it could not get over), the element gets an `error` event, as it does when it fails to play an
+ * MP3, rather than stalling.
  */
 export async function attachSource(
   audio: HTMLAudioElement,
@@ -33,10 +35,28 @@ export async function attachSource(
   const { default: Hls } = await loadHls();
   if (!Hls.isSupported()) throw new UnplayableError('this browser cannot play HLS');
   const hls = new Hls();
+  let isDestroyed = false;
+  const destroy = () => {
+    if (isDestroyed) return;
+    isDestroyed = true;
+    hls.destroy();
+  };
+  let hasRecovered = false;
+  hls.on(Hls.Events.ERROR, (_event, data) => {
+    if (!data.fatal) return;
+    // A broken media buffer can often be rebuilt: tried once, as hls.js suggests.
+    if (!hasRecovered && data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+      hasRecovered = true;
+      hls.recoverMediaError();
+      return;
+    }
+    destroy();
+    audio.dispatchEvent(new Event('error'));
+  });
   hls.loadSource(source.url);
   hls.attachMedia(audio);
   return () => {
-    hls.destroy();
+    destroy();
     release();
   };
 }

@@ -187,7 +187,8 @@ export class SoloistPlayer {
   // Its Spotify device id, once the Web API listed it.
   #deviceId: string | null = null;
   #lookup: ReturnType<typeof setTimeout> | undefined;
-  #isLookingUp = false;
+  // The lookup under way, which another one waits for rather than starting a second.
+  #lookingUp: Promise<string | null> | null = null;
   #lookupWait = DEVICE_RETRY_MS;
   // The latest playback Soloist reported.
   #status = '';
@@ -393,23 +394,28 @@ export class SoloistPlayer {
       });
   }
 
-  async #findDevice(): Promise<string | null> {
-    if (this.#isLookingUp || !this.#isLoggedIn || this.#deviceName === null) return this.#deviceId;
+  #findDevice(): Promise<string | null> {
+    if (this.#lookingUp) return this.#lookingUp;
+    if (!this.#isLoggedIn || this.#deviceName === null) return Promise.resolve(this.#deviceId);
     // Not against a Web API that refuses: that only spends the requests the quota or the cooldown is about.
     if (isSpotifyQuotaExceeded() || getSpotifyRetryDelay() > 0) {
       this.#lookUpLater();
-      return null;
+      return Promise.resolve(null);
     }
-    this.#isLookingUp = true;
-    const name = this.#deviceName;
+    const lookup = this.#lookUp(this.#deviceName).finally(() => {
+      this.#lookingUp = null;
+    });
+    this.#lookingUp = lookup;
+    return lookup;
+  }
+
+  async #lookUp(name: string): Promise<string | null> {
     let found: string | null = null;
     try {
       const { devices } = await getDevices();
       found = devices.find(device => device.name === name)?.id ?? null;
     } catch {
       // Tried again below, like a list that does not hold it yet.
-    } finally {
-      this.#isLookingUp = false;
     }
     // Soloist went, or another one came, while Spotify answered.
     if (!this.#isStillFor(name)) return null;
@@ -546,7 +552,14 @@ export class SoloistPlayer {
         break;
       }
       case 'track_changed': {
+        const isNewSong = text(recordOf(message['item'])['uri']) !== text(recordOf(this.#item)['uri']);
         this.#item = message['item'];
+        // Soloist says where a new song is a moment later; until then it starts from the beginning, not from where the
+        // last one was. The same song again only brings its details.
+        const speed = this.#position?.speed ?? 0;
+        const position = positionOf(message['position']);
+        if (position) this.#position = position;
+        else if (isNewSong) this.#position = { position_ms: 0, timestamp_ms: Date.now(), speed };
         break;
       }
       case 'options_changed': {
@@ -623,7 +636,10 @@ export class SoloistPlayer {
     this.#open();
   }
 
-  /** Looks Soloist up in Spotify's device list again (its id went stale); resolves with its id, or null. */
+  /**
+   * Looks Soloist up in Spotify's device list again (its id went stale); resolves with its id, or null. A lookup already
+   * under way is waited for rather than started again.
+   */
   refreshDevice(): Promise<string | null> {
     clearTimeout(this.#lookup);
     this.#lookup = undefined;
