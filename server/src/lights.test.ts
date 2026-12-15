@@ -5,7 +5,7 @@ import { fetchLightsConfig, Lights, parseLightsConfig, validConfigRequest, valid
 import type { ConfigRequest, LightsConfig, LightsStatus } from './lights.ts';
 
 const HOME = 'https://home.example';
-const REQUEST: ConfigRequest = { server: 'https://countdown.run', secret: 'device-secret' };
+const REQUEST: ConfigRequest = { server: 'https://api.countdown.run', secret: 'device-secret' };
 const CONFIG: LightsConfig = {
   url: HOME,
   lights: [
@@ -41,7 +41,9 @@ interface Following {
 const nextOf = <T>(answers: T[], fallback: T): T => (answers.length > 1 ? answers.shift() : answers[0]) ?? fallback;
 
 /** Lights with a fake Home Assistant: `tokens` are what each refresh answers, in turn (the last one again after). */
-function lights(options: { session?: Session | null; tokens?: TokenResult[]; calls?: CallResult[] } = {}) {
+function lights(
+  options: { session?: Session | null; tokens?: TokenResult[]; calls?: CallResult[]; hasOwnClock?: boolean } = {}
+) {
   let session = options.session === undefined ? SESSION : options.session;
   const tokens = options.tokens ?? [{ accessToken: 'access-1', expiresInMs: 1_800_000, refreshToken: null }];
   const results = options.calls ?? ['done'];
@@ -82,7 +84,7 @@ function lights(options: { session?: Session | null; tokens?: TokenResult[]; cal
     exchange,
     refresh,
     retryMs: 1000,
-    now: () => now
+    ...(!options.hasOwnClock && { now: () => now })
   });
   const statuses: LightsStatus[] = [];
   subject.add(status => {
@@ -145,10 +147,24 @@ describe('parseLightsConfig', () => {
 
 describe('the requests', () => {
   it('takes a server and a secret for the config', () => {
-    expect(validConfigRequest({ server: 'https://countdown.run/api', secret: 'device-secret' })).toEqual(REQUEST);
-    expect(validConfigRequest({ server: 'countdown.run', secret: 'device-secret' })).toBeNull();
-    expect(validConfigRequest({ server: 'https://countdown.run', secret: 'two words' })).toBeNull();
+    expect(validConfigRequest({ server: 'https://api.countdown.run/api', secret: 'device-secret' })).toEqual(REQUEST);
+    const build = { server: 'https://api.countdown.build', secret: 'device-secret' };
+    expect(validConfigRequest(build)).toEqual(build);
+    expect(validConfigRequest({ server: 'api.countdown.run', secret: 'device-secret' })).toBeNull();
+    expect(validConfigRequest({ server: 'https://api.countdown.run', secret: 'two words' })).toBeNull();
     expect(validConfigRequest(null)).toBeNull();
+  });
+
+  it('takes only a countdown-server it knows, since the device secret goes there', () => {
+    for (const server of ['https://evil.example', 'https://countdown.run', 'https://api.countdown.run:8443']) {
+      expect(validConfigRequest({ server, secret: 'device-secret' })).toBeNull();
+    }
+    const allowed = new Set(['https://api.example']);
+    expect(validConfigRequest({ server: 'https://api.example/x', secret: 'device-secret' }, allowed)).toEqual({
+      server: 'https://api.example',
+      secret: 'device-secret'
+    });
+    expect(validConfigRequest(REQUEST, allowed)).toBeNull();
   });
 
   it('takes on, off and a brightness for a light', () => {
@@ -200,7 +216,7 @@ describe('fetchLightsConfig', () => {
     vi.stubGlobal('fetch', fetched);
     expect(await fetchLightsConfig(REQUEST)).toEqual({ url: HOME, lights: [{ id: 'light.kitchen', name: 'Worktop' }] });
     const [url, init] = fetched.mock.calls[0] ?? [];
-    expect((url as URL).href).toBe('https://countdown.run/api/devices/config');
+    expect((url as URL).href).toBe('https://api.countdown.run/api/devices/config');
     expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer device-secret');
   });
 
@@ -384,10 +400,9 @@ describe('Lights', () => {
     await subject.configure(REQUEST);
     expect(await subject.finishSignIn('made-up', 'code-1')).toBe(false);
     const stateOf = () => new URL(subject.startSignIn(CLIENT) ?? '').searchParams.get('state') ?? '';
-    const first = stateOf();
-    expect(await subject.finishSignIn('made-up', 'code-1')).toBe(false);
-    // A wrong answer used the sign-in up.
-    expect(await subject.finishSignIn(first, 'code-1')).toBe(false);
+    const used = stateOf();
+    expect(await subject.finishSignIn(used, 'code-1')).toBe(true);
+    expect(await subject.finishSignIn(used, 'code-1')).toBe(false);
     const late = stateOf();
     setNow(10 * 60_000 + 1);
     expect(await subject.finishSignIn(late, 'code-1')).toBe(false);
@@ -396,7 +411,33 @@ describe('Lights', () => {
     expect(earlier).not.toBe(newer);
     expect(await subject.finishSignIn(newer, 'code-1')).toBe(true);
     expect(await subject.finishSignIn(newer, 'code-1')).toBe(false);
-    expect(exchange).toHaveBeenCalledTimes(1);
+    expect(exchange).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the sign-in that was started when a callback comes with another state', async () => {
+    // The callback comes from Home Assistant's page and so from no origin, so anyone can send one: a wrong state must
+    // not throw away the sign-in the owner is in the middle of.
+    const { subject, exchange } = lights({ session: null });
+    await subject.configure(REQUEST);
+    const state = new URL(subject.startSignIn(CLIENT) ?? '').searchParams.get('state') ?? '';
+    expect(await subject.finishSignIn('made-up', 'code-1')).toBe(false);
+    expect(await subject.finishSignIn('', 'code-1')).toBe(false);
+    expect(exchange).not.toHaveBeenCalled();
+    expect(await subject.finishSignIn(state, 'code-1')).toBe(true);
+  });
+
+  it('times a sign-in on a clock that the wall clock setting itself does not move', async () => {
+    vi.useFakeTimers();
+    const { subject } = lights({ session: null, hasOwnClock: true });
+    await subject.configure(REQUEST);
+    const stateOf = () => new URL(subject.startSignIn(CLIENT) ?? '').searchParams.get('state') ?? '';
+    const state = stateOf();
+    // A Pi without a real-time clock boots with a stale time, which jumps when NTP syncs.
+    vi.setSystemTime(Date.now() + 60 * 60_000);
+    expect(await subject.finishSignIn(state, 'code-1')).toBe(true);
+    const late = stateOf();
+    vi.advanceTimersByTime(10 * 60_000 + 1);
+    expect(await subject.finishSignIn(late, 'code-1')).toBe(false);
   });
 
   it('stays signed out when Home Assistant does not take the code', async () => {

@@ -12,3 +12,9 @@ Type=oneshot
 ExecCondition=/bin/sh -c 'ip route show default | grep -q .'
 ExecStart=/usr/local/sbin/kiosk-soloist-update
 TimeoutStartSec=10min
+# It needs the network, /data and the kiosk user (to try the build), and nothing in anyone's home.
+# cspell:ignore Tunables
+PrivateTmp=yes
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes

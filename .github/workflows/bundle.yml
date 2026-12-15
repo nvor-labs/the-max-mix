@@ -146,10 +146,14 @@ jobs:
           CHANNEL: ${{ inputs.channel }}
           PUBLISH: ${{ inputs.sign }}
         run: |
+          # The action exported the key to the rest of the job, but the steps below have no use for it, so they do not
+          # get it, even when this one fails.
+          echo "RAUC_SIGNING_KEY_B64=" >> "$GITHUB_ENV"
           rm -rf "$RUNNER_TEMP/secrets"
           mkdir "$RUNNER_TEMP/artefacts"
           tar --extract --zstd --file="$RUNNER_TEMP/artefacts.tar.zst" --directory="$RUNNER_TEMP/artefacts"
           key=$RUNNER_TEMP/signing.key.pem
+          trap 'rm -f "$key"' EXIT
           if [[ $PUBLISH == true ]]; then
             if [[ -z ${RAUC_SIGNING_KEY_B64:-} ]]; then
               echo "::error::OpenBao gave no RAUC_SIGNING_KEY_B64 (secret/the-max-mix/rauc#signing_key_base64)"
@@ -173,7 +177,7 @@ jobs:
             sudo env RAUC_KEY="$key" RAUC_CERT="$RAUC_CERT" RAUC_KEYRING="$RAUC_CERT" image/build.sh promote \
               "$RUNNER_TEMP/out/the-max-mix.raucb" v0.0.0 production "$RUNNER_TEMP/promoted"
           fi
-          sudo rm -f "$key"
+          rm -f "$key"
       # What promote must change, and only that: the app's config.json and release.env, in the bundle and the app alone.
       - name: Check the promoted bundle
         if: ${{ !inputs.sign }}

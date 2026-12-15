@@ -52,7 +52,7 @@ const CSP_REPORT_URL = `http://${KIOSK}/csp-report`;
  * countdown-server's screens' API when the release's config.json names none that can be read: both servers' (the dev
  * one, countdown.build, that check builds and beta use, and the production one, countdown.run, that stable uses).
  */
-const COUNTDOWN_APIS = ['https://api.countdown.build', 'https://api.countdown.run'];
+export const COUNTDOWN_APIS = ['https://api.countdown.build', 'https://api.countdown.run'];
 /** Spotify's Web API and the token endpoint the app signs in with (web/src/spotify). */
 const SPOTIFY_API = ['https://api.spotify.com', 'https://accounts.spotify.com'];
 /**

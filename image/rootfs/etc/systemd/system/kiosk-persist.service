@@ -6,6 +6,8 @@ Description=THE MAX MIX state folders on /data
 DefaultDependencies=no
 Requires=data.mount
 After=data.mount
+# A new source under /var/lib is copied from /var/lib's overlay once it is mounted, never while it mounts.
+After=var-lib.mount
 Before=local-fs.target
 
 [Service]

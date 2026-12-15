@@ -20,7 +20,7 @@ EnvironmentFile=-/data/the-max-mix/kiosk.env
 # How far the screen is turned and how much bigger it is drawn (KIOSK_SCREEN_ROTATION, KIOSK_SCREEN_SCALE), which
 # screen-setup.ts writes as kiosk.service starts, before it restarts this service: for the size GET /screen answers
 # (screen.ts), and for kiosk-display when this service wakes the screen.
-EnvironmentFile=-/run/kiosk/screen.env
+EnvironmentFile=-/run/the-max-mix/screen.env
 # From the app in use, which app-node finds once as this service starts. It also sets KIOSK_APP_DIR, the web app this
 # service serves (app-files.ts), to that same app, so an open page never loses a file to a newer one: the updater
 # restarts the kiosk, and this service with it, to change over.

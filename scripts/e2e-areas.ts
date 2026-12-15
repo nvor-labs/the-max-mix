@@ -204,7 +204,7 @@ export const AREAS: Area[] = [
     tag: 'app',
     title: 'The app as a whole',
     sources: [
-      /^web\/src\/components\/(TabletView|TabBackdrop)\.tsx$/,
+      /^web\/src\/components\/(TabletView|TabBackdrop|ErrorBoundary)\.tsx$/,
       /^web\/src\/(main|App)\.tsx$/,
       /^web\/src\/brand\.ts$/,
       /^web\/vite\.config\.ts$/

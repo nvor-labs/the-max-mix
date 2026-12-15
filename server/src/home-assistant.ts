@@ -4,9 +4,11 @@
 // is made from it when needed. Lights are switched over the REST API and followed over the WebSocket API
 // (subscribe_entities, which takes the entities to follow; state_changed cannot be filtered by entity).
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { isIP } from 'node:net';
 import path from 'node:path';
 import { WebSocket } from 'ws';
 import type { RawData } from 'ws';
+import { monotonicNow } from './watchdog.ts';
 
 const FETCH_TIMEOUT_MS = 15_000;
 /** An access token this close to its end is replaced before it is used. */
@@ -50,11 +52,43 @@ function originOf(value: unknown, protocols: readonly string[]): string | null {
 /** An https address's origin, or null when it is not one: what goes there never goes over plain HTTP. */
 export const httpsOrigin = (value: unknown): string | null => originOf(value, ['https:']);
 
+/** An IPv4 address's four numbers, or null when it is not one. */
+function ipv4Of(host: string): number[] | null {
+  return isIP(host) === 4 ? host.split('.').map(Number) : null;
+}
+
+/**
+ * Whether `host` (as a URL gives it: lower case, IPv4 in dotted form, IPv6 in brackets) is the Pi itself or a
+ * link-local address: loopback, "this host" (0.0.0.0), `localhost` and its subdomains, 169.254.0.0/16 and fe80::/10,
+ * also as IPv4-mapped IPv6 addresses.
+ */
+function isOwnOrLinkLocal(host: string): boolean {
+  const name = host.replace(/\.$/, '');
+  if (name === 'localhost' || name.endsWith('.localhost')) return true;
+  let ip = name.startsWith('[') ? name.slice(1, -1) : name;
+  // The URL parser writes an IPv4-mapped address in hex (::ffff:7f00:1); its last 32 bits are the IPv4 address.
+  const mapped = /^::ffff:([\da-f]{1,4}):([\da-f]{1,4})$/.exec(ip);
+  if (mapped) {
+    const [high, low] = [Number.parseInt(mapped[1] ?? '', 16), Number.parseInt(mapped[2] ?? '', 16)];
+    ip = [high >> 8, high & 0xff, low >> 8, low & 0xff].join('.');
+  }
+  const ipv4 = ipv4Of(ip);
+  if (ipv4) return ipv4[0] === 127 || ipv4[0] === 0 || (ipv4[0] === 169 && ipv4[1] === 254);
+  if (isIP(ip) !== 6) return false;
+  return ip === '::1' || ip === '::' || /^fe[89ab][\da-f]?:/.test(ip);
+}
+
 /**
  * Home Assistant's origin from its address, or null when it is not a web address. Plain http is taken too: many are
- * reached that way at home (homeassistant.local:8123), as Home Assistant's own apps reach them.
+ * reached that way at home (homeassistant.local:8123, or its address on the home network), as Home Assistant's own
+ * apps reach them. The Pi itself and link-local addresses are not: Home Assistant does not run on the kiosk, and
+ * there the address would only reach the kiosk's own services (this one, Soloist, Chromium's DevTools) or a cloud's
+ * metadata service, with the token sent along.
  */
-export const homeAssistantOrigin = (value: unknown): string | null => originOf(value, ['https:', 'http:']);
+export function homeAssistantOrigin(value: unknown): string | null {
+  const origin = originOf(value, ['https:', 'http:']);
+  return origin === null || isOwnOrLinkLocal(new URL(origin).hostname) ? null : origin;
+}
 
 function parseSession(value: unknown): Session | null {
   if (typeof value !== 'object' || value === null) return null;
@@ -377,7 +411,8 @@ export class AccessTokens {
   constructor(
     session: Session,
     refresh: (session: Session) => Promise<TokenResult> = refreshAccess,
-    now: () => number = Date.now
+    /** A monotonic clock (monotonicNow), which times the access token. */
+    now: () => number = monotonicNow
   ) {
     this.#session = session;
     this.#refresh = refresh;

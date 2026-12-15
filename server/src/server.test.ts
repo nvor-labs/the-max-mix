@@ -476,7 +476,7 @@ describe('GET /speakers', () => {
 });
 
 describe('the lights', () => {
-  const config = { server: 'https://countdown.run/api', secret: 'device-secret' };
+  const config = { server: 'https://api.countdown.run/api', secret: 'device-secret' };
 
   it('reads the config from the server asked for, and answers where the lights stand', async () => {
     const { deps, lightCalls } = fakes();
@@ -484,7 +484,7 @@ describe('the lights', () => {
     const response = await post(base, '/lights/config', { body: config });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(LIGHTS);
-    expect(lightCalls).toEqual([{ server: 'https://countdown.run', secret: 'device-secret' }]);
+    expect(lightCalls).toEqual([{ server: 'https://api.countdown.run', secret: 'device-secret' }]);
     const status = await fetch(`${base}/lights`, { headers: { Origin: ORIGIN } });
     expect(await status.json()).toEqual(LIGHTS);
   });
@@ -563,7 +563,7 @@ describe('the lights', () => {
 });
 
 describe('POST /soloist/person', () => {
-  const body = { person: 'nikolai', server: 'https://countdown.run/api', secret: 'device-secret' };
+  const body = { person: 'nikolai', server: 'https://api.countdown.run/api', secret: 'device-secret' };
 
   it('runs Soloist for the person, with the server origin', async () => {
     const { deps, soloistRequests } = fakes();
@@ -571,7 +571,9 @@ describe('POST /soloist/person', () => {
     const response = await post(base, '/soloist/person', { body });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ state: 'playing' });
-    expect(soloistRequests).toEqual([{ person: 'nikolai', server: 'https://countdown.run', secret: 'device-secret' }]);
+    expect(soloistRequests).toEqual([
+      { person: 'nikolai', server: 'https://api.countdown.run', secret: 'device-secret' }
+    ]);
   });
 
   it('answers why Soloist is not playing', async () => {
@@ -585,7 +587,7 @@ describe('POST /soloist/person', () => {
     const base = await start(deps);
     expect((await post(base, '/soloist/person', { body: { ...body, person: '../x' } })).status).toBe(400);
     // eslint-disable-next-line sonarjs/no-clear-text-protocols, unicorn/prefer-https -- plain http is what it refuses
-    const plain = await post(base, '/soloist/person', { body: { ...body, server: 'http://countdown.run' } });
+    const plain = await post(base, '/soloist/person', { body: { ...body, server: 'http://api.countdown.run' } });
     expect(plain.status).toBe(400);
     const elsewhere = await post(base, '/soloist/person', { origin: 'https://evil.example', body });
     expect(elsewhere.status).toBe(403);

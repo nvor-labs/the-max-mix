@@ -46,6 +46,37 @@ describe('homeAssistantOrigin', () => {
     expect(homeAssistantOrigin('ftp://home.example')).toBeNull();
     expect(homeAssistantOrigin('homeassistant.local')).toBeNull();
   });
+
+  /* eslint-disable sonarjs/no-clear-text-protocols -- plain http is what it takes, and what is refused */
+  it('takes an address on the home network', () => {
+    expect(homeAssistantOrigin('http://192.168.1.20:8123')).toBe('http://192.168.1.20:8123');
+    expect(homeAssistantOrigin('http://10.0.0.5:8123/')).toBe('http://10.0.0.5:8123');
+    expect(homeAssistantOrigin('http://172.16.4.2:8123')).toBe('http://172.16.4.2:8123');
+    expect(homeAssistantOrigin('http://[fd00::20]:8123')).toBe('http://[fd00::20]:8123');
+    expect(homeAssistantOrigin('https://ha.example.localhost.example')).toBe('https://ha.example.localhost.example');
+  });
+
+  it('refuses the Pi itself and link-local addresses, where its own services and the cloud metadata ones are', () => {
+    for (const address of [
+      'http://localhost:8123',
+      'http://LOCALHOST.:8123',
+      'http://ha.localhost:8123',
+      'http://127.0.0.1:7341',
+      'http://127.1.2.3',
+      'http://2130706433:9222',
+      'http://0.0.0.0:7342',
+      'http://[::1]:8123',
+      'http://[::]:8123',
+      'http://[::ffff:127.0.0.1]:8123',
+      'http://169.254.169.254',
+      'http://[fe80::1]:8123',
+      'http://[febf::1]:8123',
+      'http://[::ffff:169.254.1.1]'
+    ]) {
+      expect(homeAssistantOrigin(address), address).toBeNull();
+    }
+  });
+  /* eslint-enable sonarjs/no-clear-text-protocols */
 });
 
 describe('httpsOrigin', () => {
@@ -151,6 +182,22 @@ describe('AccessTokens', () => {
     expect(await tokens.get()).toEqual({ token: 'access-0' });
     tokens.drop();
     expect(await tokens.get()).toEqual({ error: 'refused' });
+  });
+
+  it('times a token on a clock that the wall clock setting itself does not move', async () => {
+    vi.useFakeTimers();
+    try {
+      const refresh = vi.fn((): Promise<TokenResult> => Promise.resolve({ error: 'failed' }));
+      const tokens = new AccessTokens(SESSION, refresh);
+      tokens.keep('access-0', 1_800_000);
+      // A Pi without a real-time clock boots with a stale time, which jumps when NTP syncs.
+      vi.setSystemTime(Date.now() + 60 * 60_000);
+      expect(await tokens.get()).toEqual({ token: 'access-0' });
+      vi.advanceTimersByTime(1_800_000);
+      expect(await tokens.get()).toEqual({ error: 'failed' });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

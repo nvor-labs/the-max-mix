@@ -33,9 +33,10 @@ EnvironmentFile=-/run/the-max-mix/app/release.env
 ExecStartPre=-+/usr/local/lib/the-max-mix/app-node screen-mode.ts --correct
 # How to show the screen that is plugged in (KIOSK_ROTATION and KIOSK_SCALE, or the screen's own settings when they are
 # empty), and its mode on the boot partition's kernel command line (KIOSK_VIDEO_MODE, or the screen's own): writes
-# /run/kiosk/screen.env, read below and by kiosk-server, and the touch screen's rotation (the + runs it as root, the -
-# ignores a failure, which leaves the screen as it is). See server/src/screen-setup.ts.
-ExecStartPre=-+/usr/local/lib/the-max-mix/app-node screen-setup.ts --rotation=${KIOSK_ROTATION} --scale=${KIOSK_SCALE} --video-mode=${KIOSK_VIDEO_MODE} --cmdline=/boot/firmware/cmdline.txt
+# /run/the-max-mix/screen.env, read below and by kiosk-server, and the touch screen's rotation (the + runs it as root,
+# the - ignores a failure, which leaves the screen as it is). The folder belongs to root (tmpfiles.d/kiosk.conf): this
+# unit's root commands load the file too. See server/src/screen-setup.ts.
+ExecStartPre=-+/usr/local/lib/the-max-mix/app-node screen-setup.ts --rotation=${KIOSK_ROTATION} --scale=${KIOSK_SCALE} --video-mode=${KIOSK_VIDEO_MODE} --cmdline=/boot/firmware/cmdline.txt --env=/run/the-max-mix/screen.env
 # Show VT 7 (the + runs this as root). Cage cannot take the display while another VT is in front.
 ExecStartPre=+/usr/bin/chvt 7
 # The kiosk-server user unit outlives a restart of this service, so it would keep the screen settings it read before:
@@ -61,7 +62,7 @@ Environment=KIOSK_SCREEN_OFF_AFTER=10
 Environment=KIOSK_APP_ORIGIN=http://127.0.0.1:7341
 # KIOSK_SCREEN_ROTATION and KIOSK_SCREEN_SCALE, from screen-setup.ts above, for kiosk-session and kiosk-display, which
 # turn the output and have Cage draw everything bigger. systemd reads the file when it starts Cage, after it was written.
-EnvironmentFile=-/run/kiosk/screen.env
+EnvironmentFile=-/run/the-max-mix/screen.env
 ExecStart=/usr/bin/cage -d -- /usr/local/bin/kiosk-session
 Restart=always
 RestartSec=2

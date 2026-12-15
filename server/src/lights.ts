@@ -5,6 +5,7 @@
 // switch every entity. This follows the allowed lights while it is signed in, and tells the app of each change (GET
 // /lights/events), so its buttons stay right when a light is switched some other way.
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { COUNTDOWN_APIS } from './app-files.ts';
 import {
   AccessTokens,
   applyEntityEvent,
@@ -24,6 +25,7 @@ import type {
   SessionStore,
   TokenResult
 } from './home-assistant.ts';
+import { monotonicNow } from './watchdog.ts';
 
 const FETCH_TIMEOUT_MS = 15_000;
 const MAX_TEXT = 512;
@@ -77,12 +79,24 @@ export interface ConfigRequest {
 const isToken = (value: unknown): value is string =>
   typeof value === 'string' && value.length <= MAX_TEXT && /^[!-~]+$/.test(value);
 
-/** The body of POST /lights/config as a request, or null when it is not one. */
-export function validConfigRequest(body: unknown): ConfigRequest | null {
+/**
+ * The countdown-server origins the device secret may go to: both servers' screens' API (app-files.ts), unless the
+ * caller names its own.
+ */
+const COUNTDOWN_API_ORIGINS: ReadonlySet<string> = new Set(COUNTDOWN_APIS);
+
+/**
+ * The body of POST /lights/config as a request, or null when it is not one. Its server has to be one of
+ * `allowedServers`, since the device secret is sent there.
+ */
+export function validConfigRequest(
+  body: unknown,
+  allowedServers: ReadonlySet<string> = COUNTDOWN_API_ORIGINS
+): ConfigRequest | null {
   if (typeof body !== 'object' || body === null) return null;
   const { server, secret } = body as Record<string, unknown>;
   const origin = httpsOrigin(server);
-  return origin !== null && isToken(secret) ? { server: origin, secret } : null;
+  return origin !== null && allowedServers.has(origin) && isToken(secret) ? { server: origin, secret } : null;
 }
 
 /** The config's lights; null when the config has none; `failed` when the config could not be read. */
@@ -181,6 +195,7 @@ export interface LightsOptions {
   exchange?: (url: string, clientId: string, code: string) => Promise<TokenResult>;
   refresh?: (session: Session) => Promise<TokenResult>;
   retryMs?: number;
+  /** A monotonic clock (monotonicNow), which times a sign-in. */
   now?: () => number;
 }
 
@@ -220,7 +235,7 @@ export class Lights {
       exchange: exchangeCode,
       refresh: refreshAccess,
       retryMs: RETRY_MS,
-      now: Date.now,
+      now: monotonicNow,
       ...options
     };
     this.#retryMs = this.#options.retryMs;
@@ -413,14 +428,15 @@ export class Lights {
   /**
    * Finishes the sign-in that was started, with the `state` and one-time code the login came back with, and keeps the
    * sign-in. The state is what shows the login was this kiosk's own: only the one made at the start is taken, once and
-   * in time. Answers whether the kiosk is now signed in.
+   * in time. Anyone can send the callback, so one with another state leaves the started sign-in as it was. Answers
+   * whether the kiosk is now signed in.
    */
   async finishSignIn(state: string, code: string): Promise<boolean> {
     const started = this.#signIn;
+    if (started === null || !isSameSecret(started.state, state)) return false;
     this.#signIn = null;
     const config = this.#config;
-    const isOwn = started !== null && this.#options.now() <= started.expiresAt && isSameSecret(started.state, state);
-    if (!config || !started || !isOwn) return false;
+    if (!config || this.#options.now() > started.expiresAt) return false;
     const { clientId } = started;
     const result = await this.#options.exchange(config.url, clientId, code);
     if ('error' in result || result.refreshToken === null) return false;

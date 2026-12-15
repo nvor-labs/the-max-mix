@@ -117,16 +117,53 @@ export function formatTime(ms: number): string {
 
 const MAX_ART_BYTES = 2_000_000;
 
+/** The raster pictures served as artwork, by how their files begin. Never SVG, which can hold a script. */
+const PICTURES: { type: string; matches: (head: Buffer) => boolean }[] = [
+  { type: 'image/jpeg', matches: head => head.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])) },
+  {
+    type: 'image/png',
+    matches: head => head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+  },
+  { type: 'image/gif', matches: head => ['GIF87a', 'GIF89a'].includes(head.toString('latin1', 0, 6)) },
+  {
+    type: 'image/webp',
+    matches: head => head.toString('latin1', 0, 4) === 'RIFF' && head.toString('latin1', 8, 12) === 'WEBP'
+  }
+];
+
+/** The body, read up to `limit` bytes; null when it is longer, without reading the rest. */
+async function readUpTo(response: Response, limit: number): Promise<Buffer | null> {
+  if (Number(response.headers.get('content-length') ?? 0) > limit) {
+    await response.body?.cancel();
+    return null;
+  }
+  if (!response.body) return Buffer.alloc(0);
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  for await (const chunk of response.body) {
+    length += chunk.length;
+    // Leaving the loop early cancels the body, which closes the connection.
+    if (length > limit) return null;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
 /**
  * Fetches a song's artwork from a speaker, which serves it over plain HTTP on its own address. Only a picture from that
- * speaker (`origin`, e.g. "http://192.0.2.4:1400") is fetched; anything else, or a failed fetch, is null.
+ * speaker (`origin`, e.g. "http://192.0.2.4:1400") is fetched, and a redirect is not followed. The picture's type is
+ * taken from its first bytes, since speakers do not always name it: only JPEG, PNG, GIF and WebP are served. Anything
+ * else, a failed answer or one over 2 MB is null.
  */
 export async function fetchArt(url: string, origin: string): Promise<SonosArt | null> {
   const resolved = new URL(url, origin);
   if (resolved.origin !== origin) return null;
-  const response = await fetch(resolved, { signal: AbortSignal.timeout(5000) });
-  const type = response.headers.get('content-type') ?? '';
-  if (!response.ok || !type.startsWith('image/')) return null;
-  const body = Buffer.from(await response.arrayBuffer());
-  return body.length <= MAX_ART_BYTES ? { type, body } : null;
+  const response = await fetch(resolved, { redirect: 'manual', signal: AbortSignal.timeout(5000) });
+  if (!response.ok) {
+    await response.body?.cancel();
+    return null;
+  }
+  const body = await readUpTo(response, MAX_ART_BYTES);
+  const type = body && PICTURES.find(picture => picture.matches(body))?.type;
+  return body && type ? { type, body } : null;
 }

@@ -1,0 +1,8 @@
+# Started when kiosk-health.service fails or hangs (its OnFailure=). On a new slot's first boot, reboots into the old
+# slot, as a failed health check would; on any other boot, does nothing. Needs neither Node nor D-Bus.
+[Unit]
+Description=Leave a THE MAX MIX update whose health check could not run
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/the-max-mix/health-fallback
