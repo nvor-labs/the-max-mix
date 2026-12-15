@@ -1,9 +1,11 @@
 #!/bin/bash
 # Usage: kiosk-ssh-keys GITHUB_USER ADMIN_USER
-# Makes ADMIN_USER's authorized_keys the public keys of GITHUB_USER (https://github.com/<name>.keys). Run by
+# Puts the public keys of GITHUB_USER (https://github.com/<name>.keys) in ADMIN_USER's authorized_keys. Run by
 # kiosk-ssh-keys.timer, so a key added or removed on GitHub reaches the Pi within the timer's interval whether or not any
-# release came out. A failed download (no network, GitHub down) leaves the keys that are there: the file is replaced only
-# by a complete answer.
+# release came out. GitHub's keys go in a block of their own, which each run replaces; any other key in the file (the
+# ones the first boot took in from Raspberry Pi Imager, or one added by hand) stays. A failed download (no network,
+# GitHub down) or an answer without a single key in it leaves the keys that are there: the file is replaced only when
+# GitHub's answer holds at least one key.
 set -euo pipefail
 
 if (($# != 2)); then
@@ -22,11 +24,30 @@ if [[ -z $home || ! -d $home/.ssh ]]; then
   echo "kiosk-ssh-keys: $admin has no ~/.ssh yet; nothing to do" >&2
   exit 0
 fi
+keys=$home/.ssh/authorized_keys
+begin='# kiosk-ssh-keys: the keys from GitHub, replaced each time it runs'
+end='# kiosk-ssh-keys: end of the keys from GitHub'
 
+download=$(mktemp "$home/.ssh/.github-keys.XXXXXX")
 temporary=$(mktemp "$home/.ssh/.authorized_keys.XXXXXX")
-trap 'rm -f "$temporary"' EXIT
-curl --fail --silent --show-error --max-time 10 --retry 2 --output "$temporary" "https://github.com/$github.keys"
+trap 'rm -f "$download" "$temporary"' EXIT
+curl --fail --silent --show-error --proto =https --max-time 10 --retry 2 --output "$download" \
+  "https://github.com/$github.keys"
+if [[ ! -s $download ]] || ! ssh-keygen -lf "$download" > /dev/null 2>&1; then
+  echo "kiosk-ssh-keys: GitHub's answer for $github holds no key; keeping the keys there are" >&2
+  exit 1
+fi
+
+{
+  if [[ -e $keys ]]; then
+    awk -v begin="$begin" -v end="$end" '$0 == begin { skip = 1; next } $0 == end { skip = 0; next } !skip' "$keys"
+  fi
+  echo "$begin"
+  # awk ends the last line with a newline, which GitHub's answer may leave out.
+  awk 1 "$download"
+  echo "$end"
+} > "$temporary"
 chown "$admin:$admin" "$temporary"
 chmod 0600 "$temporary"
-mv -f "$temporary" "$home/.ssh/authorized_keys"
-echo "kiosk-ssh-keys: $admin now has the $(grep -c . "$home/.ssh/authorized_keys" || true) key(s) of $github"
+mv -f "$temporary" "$keys"
+echo "kiosk-ssh-keys: $admin now has the $(grep -c . "$download" || true) key(s) of $github"

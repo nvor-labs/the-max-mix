@@ -27,10 +27,16 @@ esac
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-curl --fail --silent --show-error --location --max-time 300 --retry 2 --output "$work/soloist.tar.gz" \
-  "https://soloist-builds.spotifycdn.com/soloist_release_$arch.tar.gz"
-tar -xzf "$work/soloist.tar.gz" -C "$work" soloist
-if ! version=$("$work/soloist" --version 2>&1); then
+# cspell:ignore redir
+# HTTPS only, redirects included: the build is run (and then installed for the kiosk user to run), so it must come
+# from Spotify.
+curl --fail --silent --show-error --location --proto =https --proto-redir =https --max-time 300 --retry 2 \
+  --output "$work/soloist.tar.gz" "https://soloist-builds.spotifycdn.com/soloist_release_$arch.tar.gz"
+# Root would otherwise give the file the owner the archive names.
+tar -xzf "$work/soloist.tar.gz" -C "$work" --no-same-owner soloist
+# Tried as the kiosk user, who runs it, never as root. mktemp made the folder for root alone.
+chmod 0755 "$work" "$work/soloist"
+if ! version=$(runuser -u kiosk -- "$work/soloist" --version 2>&1); then
   echo "kiosk-soloist-update: the downloaded build does not run: $version" >&2
   exit 1
 fi

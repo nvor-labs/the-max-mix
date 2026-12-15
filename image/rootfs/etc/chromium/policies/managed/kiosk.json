@@ -1,5 +1,5 @@
 {
-  "DefaultGeolocationSetting": 1,
+  "DefaultGeolocationSetting": 2,
   "AudioCaptureAllowedUrls": ["http://127.0.0.1:7341"],
   "TranslateEnabled": false,
   "PasswordManagerEnabled": false,
