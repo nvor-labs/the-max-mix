@@ -324,8 +324,8 @@ export default defineConfig([
       ...vitest.configs.recommended.rules,
       // Vitest's expect takes a message as its second argument.
       'vitest/valid-expect': ['error', { maxArgs: 2 }],
-      // A helper named expect… asserts too.
-      'vitest/expect-expect': ['error', { assertFunctionNames: ['expect', 'expect*'] }],
+      // A helper named expect… asserts too (beside the rule's own expect and assert).
+      'vitest/expect-expect': ['error', { assertFunctionNames: ['expect', 'expect*', 'assert'] }],
       'vitest/no-disabled-tests': 'error',
       'vitest/no-test-prefixes': 'error',
       'vitest/no-done-callback': 'error',

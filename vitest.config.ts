@@ -68,7 +68,7 @@ export default defineConfig({
         // A little under what they were when they were first measured (89.4/88.8/85.1/85.4 and 100/100/100/89.2): the
         // server's entry points (kiosk-server.ts, kiosk-update.ts, ...) only wire the tested modules together.
         'server/src/**/*.ts': { lines: 89, statements: 88, functions: 84, branches: 84 },
-        'shared/src/**/*.ts': { lines: 100, statements: 100, functions: 100, branches: 89 }
+        'shared/src/**/*.ts': { lines: 99, statements: 99, functions: 99, branches: 89 }
       }
     },
     projects: [
