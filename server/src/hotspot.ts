@@ -177,7 +177,7 @@ export class Hotspot {
     try {
       this.portal = await this.options.listen(host);
     } catch (error) {
-      await this.takeDown();
+      await this.giveUp();
       throw new HotspotError('The setup page could not be started.', { cause: error });
     }
     // A name reaches only port 80; on another port the code needs the address and port.
@@ -188,7 +188,7 @@ export class Hotspot {
       [wifiQr, urlQr] = await Promise.all([qrRows(wifiQrText(HOTSPOT_SSID, password)), qrRows(url)]);
     } catch (error) {
       // Without its codes the tablet cannot show how to join, and nothing would end the hotspot or close its page.
-      await this.takeDown();
+      await this.giveUp();
       throw new HotspotError('The setup page could not be started.', { cause: error });
     }
     this.info = { ssid: HOTSPOT_SSID, password, url, wifiQr, urlQr };
@@ -215,6 +215,12 @@ export class Hotspot {
 
   private async restorePrevious(): Promise<void> {
     if (this.previous) await this.nmcli(['connection', 'up', 'uuid', this.previous]);
+  }
+
+  /** Takes down a hotspot that came up but could not be finished, and puts back the network it replaced. */
+  private async giveUp(): Promise<void> {
+    await this.takeDown();
+    await this.restorePrevious();
   }
 
   /** Whether the hotspot is up and a phone may still choose a network on its page. */

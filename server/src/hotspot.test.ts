@@ -163,20 +163,22 @@ describe('server/hotspot', () => {
     expect(hotspot.status().state).toBe('idle');
   });
 
-  it('takes it down again when its page could not be served, and can be started again', async () => {
+  it('takes it down again when its page could not be served, puts the earlier network back, and can be started again', async () => {
     const listen = vi.fn().mockRejectedValueOnce(new Error('no port')).mockResolvedValue({ port: 80, close: vi.fn() });
     const { hotspot, calls } = setup(base, { listen });
     await expect(hotspot.start()).rejects.toThrow('The setup page could not be started.');
     expect(commands(calls)).toContain('connection down id');
+    expect(calls.at(-1)).toEqual(['nmcli', 'connection', 'up', 'uuid', 'aaaa-1111']);
     await expect(hotspot.start()).resolves.toMatchObject({ ssid: HOTSPOT_SSID });
   });
 
-  it('takes it down again when its QR codes could not be made, and can be started again', async () => {
+  it('takes it down again when its QR codes could not be made, puts the earlier network back, and can be started again', async () => {
     vi.mocked(qrRows).mockRejectedValueOnce(new Error('no qrcode-generator'));
     const { hotspot, calls, closed, listen } = setup(base);
     await expect(hotspot.start()).rejects.toThrow('The setup page could not be started.');
     expect(closed).toHaveBeenCalledOnce();
-    expect(commands(calls).slice(-2)).toEqual(['connection down id', 'connection delete id']);
+    expect(commands(calls).slice(-3)).toEqual(['connection down id', 'connection delete id', 'connection up uuid']);
+    expect(calls.at(-1)).toEqual(['nmcli', 'connection', 'up', 'uuid', 'aaaa-1111']);
     expect(hotspot.status().state).toBe('idle');
     // Nothing is left to end it later: no timer, and the page is closed.
     await vi.advanceTimersByTimeAsync(10 * 60 * 1000);

@@ -108,7 +108,7 @@ export const isValidPsk = (password: string): boolean =>
  * the place of a network's name, as - or -- and any start of the option's name (-a, --show). Nothing marks an
  * argument as not an option, so a network named so cannot be joined with nmcli; any other name that starts with - can.
  */
-export function isNmcliOption(value: string): boolean {
+function isNmcliOption(value: string): boolean {
   const name = value.replace(/^--?/, '');
   return name !== value && name !== '' && ['ask', 'show-secrets'].some(option => option.startsWith(name));
 }
