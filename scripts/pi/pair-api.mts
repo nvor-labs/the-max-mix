@@ -4,26 +4,26 @@
 import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
-const SERVICE = 'http://127.0.0.1:7341';
 const unit = readFileSync('/etc/systemd/user/kiosk-server.service', 'utf8');
 const origin = /KIOSK_APP_ORIGIN=(\S+)/.exec(unit)?.[1] ?? '';
 if (!origin) throw new Error('No KIOSK_APP_ORIGIN in kiosk-server.service');
 
+const SERVICE = 'http://127.0.0.1:7341';
 type Fields = Record<string, unknown>;
-const post = async (path: string, body?: unknown) => {
+const post = async (path: string, body?: unknown): Promise<Response> => {
   const response = await fetch(`${SERVICE}${path}`, {
     method: 'POST',
     headers: { Origin: origin, 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body)
+    ...(body !== undefined && { body: JSON.stringify(body) })
   });
   const text = await response.text();
   console.log(`POST ${path} -> ${response.status} ${text}`);
-  return response.ok;
+  return response;
 };
+
+if (!(await post('/bluetooth/pair-phone')).ok) process.exit(1);
 const report = async (): Promise<Fields> =>
   (await (await fetch(`${SERVICE}/bluetooth/monitor`, { headers: { Origin: origin } })).json()) as Fields;
-
-if (!(await post('/bluetooth/pair-phone'))) process.exit(1);
 console.log('Open Settings > Bluetooth on the phone. Type a number and Enter to pair; Ctrl+C stops.');
 let nearby: { address: string; name: string }[] = [];
 let last = '';
@@ -40,14 +40,15 @@ for (;;) {
   if (pairing['state'] === 'scanning') {
     nearby = (pairing['nearby'] as { address: string; name: string }[] | undefined) ?? [];
     const shown = nearby.map((device, index) => `${index + 1}. ${device.name} (${device.address})`).join('\n');
-    if (shown !== last)
+    if (shown !== last) {
       console.log(`\n--- ${String(pairing['secondsLeft'])} s left ---\n${shown || '(nothing named yet)'}`);
+    }
     last = shown;
   } else {
     const line = JSON.stringify(pairing);
     if (line !== last) console.log(line);
     last = line;
-    if (pairing['state'] === 'paired' || pairing['state'] === 'failed' || pairing['state'] === 'idle') {
+    if ((['paired', 'failed', 'idle'] as unknown[]).includes(pairing['state'])) {
       console.log(`Saved phones: ${JSON.stringify(phones)}`);
       process.exit(pairing['state'] === 'paired' ? 0 : 1);
     }

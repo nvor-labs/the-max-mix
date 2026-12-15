@@ -36,7 +36,7 @@ describe('autoboot.txt', () => {
 
   it('reads the firmware’s big-endian numbers', () => {
     expect(deviceTreeNumber(new Uint8Array([0, 0, 0, 3]))).toBe(3);
-    expect(() => deviceTreeNumber(new Uint8Array([1]))).toThrow();
+    expect(() => deviceTreeNumber(new Uint8Array([1]))).toThrow('The device tree value is too short.');
   });
 });
 

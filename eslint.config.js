@@ -20,13 +20,17 @@ import tseslint from 'typescript-eslint';
 // The app lives in web/src/; everything else (scripts, e2e, the config files) is repository tooling.
 const APP_FILES = ['web/src/**/*.{ts,tsx}'];
 const APP_TEST_FILES = ['web/src/**/*.test.{ts,tsx}'];
-const TOOLING_FILES = ['**/*.{js,mjs,cjs,ts}'];
+// Every file the unit project in vitest.config.ts runs: the app's tests, and those of the Pi's server, the code both
+// share and the scripts.
+const UNIT_TEST_FILES = [...APP_TEST_FILES, '{server,shared,scripts}/**/*.test.ts'];
+// scripts/pi/*.mts are the probes run by hand on a Pi.
+const TOOLING_FILES = ['**/*.{js,mjs,cjs,ts,mts}'];
 const TOOLING_IGNORES = ['web/src/**'];
 
-// The test runners expose these; a call to any of them with `.only`, `.skip` or `.todo`, or with that option, would
-// silently disable other tests once merged.
+// The test runners expose these; a call to any of them with `.only`, `.skip` or `.todo` (or Playwright's flag for a
+// broken test), or with that option, would silently disable other tests once merged.
 const TEST_FUNCTIONS = 'test|it|describe|suite';
-const LEFTOVER_TEST_FLAGS = 'only|skip|todo';
+const LEFTOVER_TEST_FLAGS = 'only|skip|todo|fixme';
 
 // Rules the tooling and the app share, so the two halves of this config cannot drift apart.
 /** @type {import('eslint').Linter.RulesRecord} */
@@ -167,14 +171,20 @@ export default defineConfig([
     }
   },
   {
-    // Leftover `.only` / `.skip` / `.todo` would silently disable the rest of a suite.
-    files: ['web/src/test/**/*.{ts,tsx}', '**/*.test.{ts,tsx}'],
+    // Leftover `.only` / `.skip` / `.todo` would silently disable the rest of a suite, in the unit tests and in the e2e
+    // specs alike.
+    files: ['web/src/test/**/*.{ts,tsx}', '**/*.test.{ts,tsx}', 'e2e/**/*.spec.ts'],
     rules: {
       'no-restricted-syntax': [
         'error',
         {
           selector: `CallExpression[callee.type="MemberExpression"][callee.object.name=/^(${TEST_FUNCTIONS})$/][callee.property.name=/^(${LEFTOVER_TEST_FLAGS})$/]`,
-          message: 'Remove the leftover .only / .skip / .todo so every test runs.'
+          message: 'Remove the leftover .only / .skip / .todo / .fixme so every test runs.'
+        },
+        {
+          // Playwright's groups: `test.describe.skip(...)`.
+          selector: `CallExpression[callee.type="MemberExpression"][callee.object.type="MemberExpression"][callee.object.object.name="test"][callee.object.property.name="describe"][callee.property.name=/^(${LEFTOVER_TEST_FLAGS})$/]`,
+          message: 'Remove the leftover .only / .skip / .todo / .fixme so every test runs.'
         },
         {
           selector: `CallExpression[callee.name=/^(${TEST_FUNCTIONS})$/] > ObjectExpression > Property[key.name=/^(${LEFTOVER_TEST_FLAGS})$/]`,
@@ -194,6 +204,19 @@ export default defineConfig([
     // the root, with the root's Vitest, so that is not a package the server is missing.
     files: ['server/**/*.test.ts', 'server/src/fixtures.ts'],
     rules: { 'n/no-extraneous-import': ['error', { allowModules: ['vitest'] }] }
+  },
+  {
+    // The probes run by hand on a Pi: dbus-native, which they load from the installed server, has no types, so every
+    // BlueZ call is `any`; and each step waits for the Pi's answer before the next, loops included.
+    files: ['scripts/pi/*.mts'],
+    rules: {
+      '@typescript-eslint/no-unsafe-argument': 'off',
+      '@typescript-eslint/no-unsafe-assignment': 'off',
+      '@typescript-eslint/no-unsafe-call': 'off',
+      '@typescript-eslint/no-unsafe-member-access': 'off',
+      '@typescript-eslint/no-unsafe-return': 'off',
+      'no-await-in-loop': 'off'
+    }
   },
   {
     // The e2e specs hand Playwright init scripts that run in the browser, where localStorage and navigator are not the
@@ -294,10 +317,15 @@ export default defineConfig([
     }
   },
   {
-    files: APP_TEST_FILES,
+    // Vitest's rules for every unit test, the tooling's as well as the app's: they all run in the same Vitest project.
+    files: UNIT_TEST_FILES,
     ...vitest.configs.recommended,
     rules: {
       ...vitest.configs.recommended.rules,
+      // Vitest's expect takes a message as its second argument.
+      'vitest/valid-expect': ['error', { maxArgs: 2 }],
+      // A helper named expect… asserts too.
+      'vitest/expect-expect': ['error', { assertFunctionNames: ['expect', 'expect*'] }],
       'vitest/no-disabled-tests': 'error',
       'vitest/no-test-prefixes': 'error',
       'vitest/no-done-callback': 'error',

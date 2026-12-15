@@ -224,7 +224,7 @@ describe('importImager', () => {
       wifi: ['Café/Guest']
     });
     expect(await readdir(path.join(data, DATA_PATHS.connections))).toEqual(['Café_Guest.nmconnection']);
-    await expect(stat(path.join(data, DATA_PATHS.adminHome))).rejects.toThrow();
+    await expect(stat(path.join(data, DATA_PATHS.adminHome))).rejects.toThrow('ENOENT');
   });
 
   it('does nothing without Imager files', async () => {

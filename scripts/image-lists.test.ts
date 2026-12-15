@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { checkPackages, checkPersistList, checkUnits, type RootfsUnit } from './image-lists.ts';
+import { checkPackages, checkPersistList, checkScreens, checkUnits, type RootfsUnit } from './image-lists.ts';
 
 describe('checkPackages', () => {
   it('accepts packages, purges and comments', () => {
@@ -78,6 +78,61 @@ describe('checkUnits', () => {
   it('flags an installable unit in the rootfs that is not listed', () => {
     expect(checkUnits('enable kiosk.service\n', rootfs)).toEqual([
       'kiosk-server.service has an [Install] section but is not listed, so nothing would start it'
+    ]);
+  });
+});
+
+describe('checkScreens', () => {
+  it('accepts screens the Pi finds by itself, and one with an image and config lines of its own', () => {
+    expect(
+      checkScreens(
+        JSON.stringify([
+          { name: 'Touch Display 2', description: 'Found by itself', pis: ['pi5-64bit', 'pi4-64bit'] },
+          { name: 'Waveshare', pis: ['pi5-64bit'], image: 'waveshare-101d', config: ['# DSI0', 'dtoverlay=x,dsi0'] },
+          { name: 'HDMI screen', pis: ['pi4-64bit'], image: null, config: [] }
+        ])
+      )
+    ).toEqual([]);
+  });
+
+  it('flags a file that is not a list of screens', () => {
+    expect(checkScreens('[')).toEqual([expect.stringMatching(/^not JSON: /)]);
+    expect(checkScreens('{"name": "HDMI screen"}')).toEqual(['expected a list of screens']);
+    expect(checkScreens('["HDMI screen"]')).toEqual(['screen 1: not an object']);
+  });
+
+  it('flags a screen with no name or Pis, or a bad image name', () => {
+    expect(
+      checkScreens(
+        JSON.stringify([
+          { pis: [], description: 7 },
+          { name: 'Big', pis: 'pi5-64bit', image: 'Big Screen', config: ['dtoverlay=big'] }
+        ])
+      )
+    ).toEqual([
+      'screen 1: no name',
+      'screen 1: the description is not text',
+      'screen 1: no pis, the Imager tags of the Pis it goes with',
+      'screen 2: no pis, the Imager tags of the Pis it goes with',
+      'screen 2: "Big Screen" is not an image name: lower case letters, digits and - only'
+    ]);
+  });
+
+  it('flags config lines without an image, an image without config lines, and an image used twice', () => {
+    expect(
+      checkScreens(
+        JSON.stringify([
+          { name: 'A', pis: ['pi5-64bit'], config: ['dtoverlay=a'] },
+          { name: 'B', pis: ['pi5-64bit'], image: 'b', config: ['  ', ''] },
+          { name: 'C', pis: ['pi5-64bit'], image: 'c', config: 'dtoverlay=c' },
+          { name: 'D', pis: ['pi5-64bit'], image: 'b', config: ['dtoverlay=d'] }
+        ])
+      )
+    ).toEqual([
+      'screen 1: config lines but no image of its own to put them on',
+      'screen 2: an image of its own but no config lines for it',
+      'screen 3: config is not a list of config.txt lines',
+      'screen 4: the image "b" is already screen 2\'s'
     ]);
   });
 });

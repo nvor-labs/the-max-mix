@@ -30,6 +30,8 @@ const logFile = path.join(home, `bt-probe-${started}.jsonl`);
 const namesFile = path.join(home, `bt-probe-${started}-names.tsv`);
 
 type Properties = Record<string, unknown>;
+/** A property's value as the names file shows it: a string as it is, anything else as JSON. */
+const show = (value: unknown): string => (typeof value === 'string' ? value : JSON.stringify(value));
 
 appendFileSync(namesFile, 'time\tseconds_since_first_heard\taddress\taddress_type\tbearer\tfield\told\tnew\tpath\n');
 const firstHeard = new Map<string, number>();
@@ -43,14 +45,14 @@ function noteNames(objectPath: string, changed: Properties): void {
   const known = names.get(objectPath) ?? {};
   const props = view.get(objectPath)?.[DEVICE] ?? changed;
   for (const field of FIELDS) {
-    if (!(field in changed)) continue;
-    const value = changed[field] === undefined ? '' : String(changed[field]);
+    if (!Object.hasOwn(changed, field)) continue;
+    const value = changed[field] === undefined ? '' : show(changed[field]);
     if (value === (known[field] ?? '')) continue;
     const seconds = ((now - (firstHeard.get(objectPath) ?? now)) / 1000).toFixed(1);
     const bearer = 'Class' in props ? 'classic' : 'le';
     appendFileSync(
       namesFile,
-      `${new Date(now).toISOString()}\t${seconds}\t${String(props['Address'] ?? '')}\t${String(props['AddressType'] ?? 'public')}\t${bearer}\t${field}\t${known[field] ?? ''}\t${value}\t${objectPath}\n`
+      `${new Date(now).toISOString()}\t${seconds}\t${String(props.Address ?? '')}\t${String(props.AddressType ?? 'public')}\t${bearer}\t${field}\t${known[field] ?? ''}\t${value}\t${objectPath}\n`
     );
     known[field] = value;
   }
@@ -92,28 +94,37 @@ const quietly = async (work: PromiseLike<unknown>) => {
 const view = await bus.objects('org.bluez', '/');
 const lastHeard = new Map<string, number>();
 const devices = (): Record<string, Properties> => view.filter(DEVICE);
-const adapterAddress = text(view.get(ADAPTER)?.['org.bluez.Adapter1']?.['Address']);
+const adapterAddress = text(view.get(ADAPTER)?.['org.bluez.Adapter1']?.Address);
 
 record('start', { mode, adapterAddress, devices: devices(), adapter: view.get(ADAPTER) });
 view.on('added', (objectPath: string, interfaces: Record<string, Properties>) => {
-  if (interfaces[DEVICE]) {
-    lastHeard.set(objectPath, Date.now());
-    record('added', { path: objectPath, properties: interfaces[DEVICE] });
-    noteNames(objectPath, interfaces[DEVICE]);
-  }
+  const properties = interfaces[DEVICE];
+  if (!properties) return;
+  lastHeard.set(objectPath, Date.now());
+  record('added', { path: objectPath, properties });
+  noteNames(objectPath, properties);
 });
-view.on('removed', (objectPath: string, names: string[]) => record('removed', { path: objectPath, interfaces: names }));
+view.on('removed', (objectPath: string, removed: string[]) => {
+  record('removed', { path: objectPath, interfaces: removed });
+});
 view.on('changed', (objectPath: string, iface: string, changed: Properties, invalidated: string[]) => {
   if (iface !== DEVICE && iface !== 'org.bluez.Adapter1') return;
   if ('RSSI' in changed || 'ManufacturerData' in changed) lastHeard.set(objectPath, Date.now());
   if (iface === DEVICE) noteNames(objectPath, changed);
   // Signal strength alone is noisy: keep it out of the log unless something else changed too.
   const keys = Object.keys(changed).filter(key => key !== 'RSSI');
-  if (keys.length > 0 || mode === 'watch') record('changed', { path: objectPath, iface, changed, invalidated });
-  if ('Name' in changed || 'Alias' in changed || 'Address' in changed || 'Paired' in changed || 'Bonded' in changed) {
-    console.log(`  ${objectPath}: ${JSON.stringify(Object.fromEntries(keys.map(key => [key, changed[key]])))}`);
-  }
+  if (mode === 'watch' || keys.length > 0) record('changed', { path: objectPath, iface, changed, invalidated });
+  const isWorthPrinting = ['Name', 'Alias', 'Address', 'Paired', 'Bonded'].some(key => Object.hasOwn(changed, key));
+  if (!isWorthPrinting) return;
+  const shown = Object.fromEntries(keys.map(key => [key, changed[key]]));
+  console.log(`  ${objectPath}: ${JSON.stringify(shown)}`);
 });
+
+/** Whether a folder in /var/lib/bluetooth/<adapter> is named for a device's address (AA:BB:CC:DD:EE:FF). */
+const isAddress = (name: string) => {
+  const parts = name.split(':');
+  return parts.length === 6 && parts.every(part => /^[\dA-F]{2}$/.test(part));
+};
 
 /** The section names (never the keys) of each bond BlueZ stored for this adapter. Needs root. */
 function bonds(): Record<string, string[]> {
@@ -121,11 +132,11 @@ function bonds(): Record<string, string[]> {
   const found: Record<string, string[]> = {};
   try {
     for (const entry of readdirSync(dir)) {
-      if (!/^([\dA-F]{2}:){5}[\dA-F]{2}$/.test(entry)) continue;
+      if (!isAddress(entry)) continue;
       try {
         const info = readFileSync(path.join(dir, entry, 'info'), 'utf8');
         const name = /^Name=(.*)$/m.exec(info)?.[1] ?? '';
-        found[entry] = [`Name=${name}`, ...[...info.matchAll(/^\[(.+)\]$/gm)].map(match => match[1] ?? '')];
+        found[entry] = [`Name=${name}`, ...Array.from(info.matchAll(/^\[(.+)\]$/gm), match => match[1] ?? '')];
       } catch {
         // No info file: not bonded.
       }
@@ -145,8 +156,9 @@ async function scan(transport: string): Promise<void> {
 }
 const stopScan = () => quietly(call(ADAPTER, 'org.bluez.Adapter1', 'StopDiscovery'));
 
+const nothing = (): null => null;
+
 async function registerAgent(): Promise<void> {
-  const nothing = (): null => null;
   const agent = dbus.defineInterface({
     name: 'org.bluez.Agent1',
     methods: {
@@ -206,9 +218,13 @@ const finish = async (code = 0): Promise<never> => {
 };
 process.on('SIGINT', () => void finish());
 
-const row = (props: Properties) =>
-  `${text(props['Name']) || '-'} | alias ${text(props['Alias'])} | ${text(props['Address'])} (${text(props['AddressType']) || 'public'})` +
-  ` | ${'Class' in props ? 'classic' : 'le'} | ${text(props['Icon']) || '-'} | ${typeof props['RSSI'] === 'number' ? `${props['RSSI']} dBm` : ''}`;
+const row = (props: Properties) => {
+  const rssi = typeof props['RSSI'] === 'number' ? `${props['RSSI']} dBm` : '';
+  return (
+    `${text(props['Name']) || '-'} | alias ${text(props['Alias'])} | ${text(props['Address'])} (${text(props['AddressType']) || 'public'})` +
+    ` | ${'Class' in props ? 'classic' : 'le'} | ${text(props['Icon']) || '-'} | ${rssi}`
+  );
+};
 
 async function pick(): Promise<void> {
   await registerAgent();
@@ -221,7 +237,7 @@ async function pick(): Promise<void> {
     const now = Date.now();
     shown = Object.entries(devices())
       .filter(([objectPath, props]) => !props['Paired'] && now - (lastHeard.get(objectPath) ?? 0) < 30_000)
-      .sort(([, a], [, b]) => Number(b['RSSI'] ?? -999) - Number(a['RSSI'] ?? -999))
+      .toSorted(([, a], [, b]) => Number(b['RSSI'] ?? -999) - Number(a['RSSI'] ?? -999))
       .slice(0, 25);
     console.log(`\n--- ${new Date().toLocaleTimeString()} ---`);
     for (const [index, [, props]] of shown.entries()) console.log(`${String(index + 1).padStart(2)}. ${row(props)}`);
@@ -258,11 +274,11 @@ async function pick(): Promise<void> {
     const result = {
       frozenName: frozen.name || frozen.alias,
       addressAtTap: `${frozen.address} (${frozen.addressType})`,
-      addressNow: `${text(after['Address'])} (${text(after['AddressType'])})`,
-      nameNow: text(after['Name']),
-      paired: after['Paired'],
-      bonded: after['Bonded'],
-      connected: after['Connected'],
+      addressNow: `${text(after.Address)} (${text(after.AddressType)})`,
+      nameNow: text(after.Name),
+      paired: after.Paired,
+      bonded: after.Bonded,
+      connected: after.Connected,
       bondsBefore: before,
       bondsAfter: bonds()
     };
@@ -276,26 +292,31 @@ async function pick(): Promise<void> {
   }
 }
 
+/** Prints and logs when each paired device was last heard. */
+function reportPresence(): void {
+  const now = Date.now();
+  console.log(`\n--- ${new Date().toLocaleTimeString()} ---`);
+  for (const [objectPath, props] of Object.entries(devices())) {
+    if (!props['Paired'] && !props['Bonded']) continue;
+    const heard = lastHeard.get(objectPath);
+    const ago = heard ? `heard ${Math.round((now - heard) / 1000)} s ago` : 'not heard';
+    console.log(`${row(props)} | ${props['Connected'] ? 'connected | ' : ''}${ago}`);
+    record('presence', {
+      path: objectPath,
+      address: props['Address'],
+      name: props['Name'],
+      heardAgoMs: heard ? now - heard : null
+    });
+  }
+}
+
 async function watch(): Promise<void> {
   say('Every 30 s: LE scan for 8 s, then when each paired device was last heard. Ctrl+C quits.');
   for (;;) {
     await quietly(scan('le'));
     await sleep(8000);
     await stopScan();
-    const now = Date.now();
-    console.log(`\n--- ${new Date().toLocaleTimeString()} ---`);
-    for (const [objectPath, props] of Object.entries(devices())) {
-      if (!props['Paired'] && !props['Bonded']) continue;
-      const heard = lastHeard.get(objectPath);
-      const line = `${row(props)} | ${props['Connected'] ? 'connected | ' : ''}${heard ? `heard ${Math.round((now - heard) / 1000)} s ago` : 'not heard'}`;
-      console.log(line);
-      record('presence', {
-        path: objectPath,
-        address: props['Address'],
-        name: props['Name'],
-        heardAgoMs: heard ? now - heard : null
-      });
-    }
+    reportPresence();
     await sleep(22_000);
   }
 }

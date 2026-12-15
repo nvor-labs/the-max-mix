@@ -268,8 +268,7 @@ describe('server/hotspot', () => {
       await choose(hotspot);
       await choose(hotspot, { ...request, ssid: 'Other' });
       await vi.advanceTimersByTimeAsync(1500);
-      expect(connect).toHaveBeenCalledOnce();
-      expect(connect).toHaveBeenCalledWith(request);
+      expect(connect).toHaveBeenCalledExactlyOnceWith(request);
     });
 
     it('can be started again after a failure', async () => {

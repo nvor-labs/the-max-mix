@@ -1,6 +1,6 @@
-// The checks for the image's lists (image/packages.txt, image/persist.list, image/units.txt), which the image build
-// reads. Each check takes the file's text and returns its problems, one message each, or none. check-image.ts runs them
-// in CI; this file only parses.
+// The checks for the image's lists (image/packages.txt, image/persist.list, image/units.txt, image/screens.json), which
+// the image build reads. Each check takes the file's text and returns its problems, one message each, or none.
+// check-image.ts runs them in CI; this file only parses.
 import path from 'node:path';
 
 interface Line {
@@ -176,4 +176,86 @@ export function checkUnits(text: string, rootfsUnits: RootfsUnit[]): string[] {
     ...problems,
     ...unlisted.map(unit => `${unit.name} has an [Install] section but is not listed, so nothing would start it`)
   ];
+}
+
+/** A screen in image/screens.json, before it is checked. */
+interface ScreenEntry {
+  name?: unknown;
+  description?: unknown;
+  pis?: unknown;
+  image?: unknown;
+  config?: unknown;
+}
+
+// A card's name ends the file name it is downloaded as (the-max-mix-<image>.img.zst).
+const IMAGE_NAME = /^[a-z0-9-]+$/;
+
+const isTextList = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every(item => typeof item === 'string');
+
+/** The screen's image, '' when it has none (missing or null, as image/build.sh's `.image // ""`). */
+const imageOf = (screen: unknown): unknown =>
+  typeof screen === 'object' && screen !== null ? ((screen as ScreenEntry).image ?? '') : '';
+
+function screenProblems(screen: unknown): string[] {
+  if (typeof screen !== 'object' || screen === null || Array.isArray(screen)) {
+    return ['not an object'];
+  }
+  const { name, description, pis } = screen as ScreenEntry;
+  const config = (screen as ScreenEntry).config ?? [];
+  const image = imageOf(screen);
+  const problems: string[] = [];
+  if (typeof name !== 'string' || name.trim() === '') {
+    problems.push('no name');
+  }
+  if (description !== undefined && typeof description !== 'string') {
+    problems.push('the description is not text');
+  }
+  if (!isTextList(pis) || pis.length === 0) {
+    problems.push('no pis, the Imager tags of the Pis it goes with');
+  }
+  if (typeof image !== 'string' || (image !== '' && !IMAGE_NAME.test(image))) {
+    problems.push(`${JSON.stringify(image)} is not an image name: lower case letters, digits and - only`);
+  }
+  if (!isTextList(config)) {
+    problems.push('config is not a list of config.txt lines');
+  } else if (image === '' && config.length > 0) {
+    problems.push('config lines but no image of its own to put them on');
+  } else if (image !== '' && config.every(line => line.trim() === '')) {
+    problems.push('an image of its own but no config lines for it');
+  }
+  return problems;
+}
+
+/**
+ * image/screens.json, which the card build (image/build.sh card) reads: a list of screens, each with a name and the
+ * Pis it goes with, and an image of its own exactly when it has config.txt lines of its own, no two screens sharing one.
+ */
+export function checkScreens(text: string): string[] {
+  let screens: unknown;
+  try {
+    screens = JSON.parse(text);
+  } catch (error) {
+    return [`not JSON: ${(error as Error).message}`];
+  }
+  if (!Array.isArray(screens)) {
+    return ['expected a list of screens'];
+  }
+  const problems = screens.flatMap((screen: unknown, index) =>
+    screenProblems(screen).map(problem => `screen ${index + 1}: ${problem}`)
+  );
+  const owners = new Map<unknown, number>();
+  for (const [index, screen] of screens.entries()) {
+    const image = imageOf(screen);
+    if (image === '') {
+      continue;
+    }
+    const earlier = owners.get(image);
+    if (earlier === undefined) {
+      owners.set(image, index + 1);
+    } else {
+      problems.push(`screen ${index + 1}: the image ${JSON.stringify(image)} is already screen ${earlier}'s`);
+    }
+  }
+  return problems;
 }

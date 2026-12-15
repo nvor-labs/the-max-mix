@@ -5,8 +5,9 @@
   // Files those do not reach directly (scripts/*.ts) are entries via package.json scripts.
   // ShellCheck and editorconfig-checker are system binaries installed separately (apt/brew/CI download), not npm dependencies.
   // The Pi's services are started by their systemd units (image/rootfs): kiosk-server, the updater, the health check,
-  // RAUC's boot backend, the first-boot setup, the join of the tailnet and the classic Bluetooth ping. The updater runs screen-mode.ts itself. scripts/pi/*.mts are run by hand
-  // on a Pi over SSH.
+  // RAUC's boot backend, the first-boot setup, the join of the tailnet, the classic Bluetooth ping and the screen's setup
+  // as the kiosk starts (kiosk.service). The updater runs screen-mode.ts itself. scripts/pi/*.mts are run by hand on a Pi
+  // over SSH.
   "workspaces": {
     ".": {
       "entry": [
@@ -18,6 +19,7 @@
         "server/src/kiosk-first-boot.ts",
         "server/src/kiosk-tailscale-join.ts",
         "server/src/kiosk-bt-ping.ts",
+        "server/src/screen-setup.ts",
         "scripts/pi/*.mts"
       ]
     },

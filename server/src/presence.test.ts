@@ -319,6 +319,8 @@ describe('scanLe', () => {
 
   it('rejects when there is no adapter', async () => {
     await (await client()).ownName('org.bluez');
-    await expect(scanLe(new AbortController().signal, await client())).rejects.toThrow();
+    await expect(scanLe(new AbortController().signal, await client())).rejects.toThrow(
+      'No handler for "SetDiscoveryFilter"'
+    );
   });
 });

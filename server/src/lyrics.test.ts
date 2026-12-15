@@ -286,7 +286,7 @@ describe('server/lyrics', () => {
     const skipped = new AbortController();
     const asked = lookup(query, skipped.signal);
     skipped.abort();
-    await expect(asked).rejects.toThrow();
+    await expect(asked).rejects.toThrow('The operation was aborted');
     expect(find).not.toHaveBeenCalled();
     const kept = new AbortController();
     await expect(lookup(query, kept.signal)).resolves.toBe(hit);

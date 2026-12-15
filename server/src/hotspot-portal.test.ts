@@ -170,7 +170,7 @@ describe('server/hotspot-portal', () => {
       );
       await listener.close();
       await closed;
-      await expect(fetch(`http://127.0.0.1:${listener.port}/`)).rejects.toThrow();
+      await expect(fetch(`http://127.0.0.1:${listener.port}/`)).rejects.toThrow('fetch failed');
     });
   });
 });

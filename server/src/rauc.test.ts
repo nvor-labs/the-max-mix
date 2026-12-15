@@ -119,11 +119,12 @@ describe('raucOverDbus', () => {
     const { bus, removed, connection } = fakeRauc(null);
     const rauc = await raucOverDbus(bus);
     const installing = rauc.install('https://example.test/b.raucb', vi.fn());
-    const rejection = expect(installing).rejects.toThrow('RAUC did not finish the install in 40 minutes.');
+    // Handled from the start, so it is not an unhandled rejection while the clock runs; checked below.
+    void installing.catch(vi.fn());
     await vi.advanceTimersByTimeAsync(INSTALL_TIMEOUT_MS - 1000);
     expect(removed).toEqual([]);
     await vi.advanceTimersByTimeAsync(1000);
-    await rejection;
+    await expect(installing).rejects.toThrow('RAUC did not finish the install in 40 minutes.');
     expect(removed).toHaveLength(2);
     expect(connection.listenerCount('close')).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
