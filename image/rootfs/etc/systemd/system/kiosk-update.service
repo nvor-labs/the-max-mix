@@ -12,3 +12,7 @@ Type=oneshot
 # cleanly rather than failing; joining a real network starts it again (50-kiosk-online).
 ExecCondition=/bin/sh -c 'ip route show default | grep -q .'
 ExecStart=/usr/local/sbin/kiosk-update run
+# A oneshot has no start timeout of its own. An install that streams the whole bundle over weak Wi-Fi can take half an
+# hour; rauc.ts gives up on one after 40 minutes, and this stops anything else that hangs. The updater's lock in /run
+# names this run's pid, so the next run takes it over.
+TimeoutStartSec=45min

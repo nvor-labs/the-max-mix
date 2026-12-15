@@ -73,7 +73,12 @@ function pi(options: { state?: Partial<UpdateState>; trial?: boolean; booted?: s
       previous: null as string | null,
       isTrial: false,
       isSigned: true,
+      /** Another updater holds the lock. */
       isLocked: false,
+      /** This one holds it. */
+      isHeld: false,
+      /** How long each lock() was willing to wait. */
+      waits: [] as number[],
       fetched: [] as string[],
       pruned: [] as string[][]
     },
@@ -87,6 +92,8 @@ function pi(options: { state?: Partial<UpdateState>; trial?: boolean; booted?: s
     log: [] as string[],
     /** The lines logged at warning priority. */
     warnings: [] as string[],
+    /** The states written without the lock. */
+    unlockedWrites: [] as UpdateState[],
     operation: 'idle',
     slots: [
       { name: 'rootfs.0', class: 'rootfs', bootname: 'a', state: 'booted', bundleVersion: null },
@@ -124,6 +131,7 @@ function pi(options: { state?: Partial<UpdateState>; trial?: boolean; booted?: s
     rauc,
     readText: file => Promise.resolve(file === STATE_FILE ? JSON.stringify(world.state) : (world.files[file] ?? null)),
     writeState: next => {
+      if (!world.apps.isHeld) world.unlockedWrites.push(next);
       world.state = next;
       return Promise.resolve();
     },
@@ -168,8 +176,17 @@ function pi(options: { state?: Partial<UpdateState>; trial?: boolean; booted?: s
         world.apps.pruned.push(kept);
         return Promise.resolve();
       },
-      lock: () => Promise.resolve(!world.apps.isLocked),
-      unlock: () => Promise.resolve()
+      lock: (waitMs = 0) => {
+        world.apps.waits.push(waitMs);
+        if (world.apps.isHeld) return Promise.reject(new Error('The lock was taken twice.'));
+        if (world.apps.isLocked) return Promise.resolve(false);
+        world.apps.isHeld = true;
+        return Promise.resolve(true);
+      },
+      unlock: () => {
+        world.apps.isHeld = false;
+        return Promise.resolve();
+      }
     },
     health: () => Promise.resolve(world.wrong),
     run: argv => {
@@ -847,5 +864,117 @@ describe('a release that changed only the app', () => {
     await expect(run(io, 'manual')).resolves.toBeNull();
     expect(world.apps.fetched).toEqual([]);
     expect(world.log).toEqual(['An update is already being installed.']);
+  });
+});
+
+/** Runs `step` and checks it wrote the state only while it held the lock, and gave the lock back. */
+async function isLockedThrough(made: ReturnType<typeof pi>, step: (io: UpdateIO) => Promise<unknown>) {
+  await step(made.io);
+  expect(made.world.unlockedWrites).toEqual([]);
+  expect(made.world.apps.isHeld).toBe(false);
+}
+
+describe('one updater at a time', () => {
+  it('holds the lock wherever it writes the state, and gives it back', async () => {
+    const tried = { pending: { version: 'v1.0.1+bbb', slot: 'b', tried: true } };
+    await isLockedThrough(pi(), io => run(io, 'manual'));
+    await isLockedThrough(pi(), io => run(io, 'nightly'));
+    await isLockedThrough(pi({ state: { pending: { version: 'v1.0.1+bbb', slot: 'b', tried: false } } }), restart);
+    await isLockedThrough(appPi(), update);
+    await isLockedThrough(pi(), rollback);
+    await isLockedThrough(appPi(), async io => {
+      await update(io);
+      await rollback(io);
+    });
+    await isLockedThrough(pi({ state: tried }), afterBoot);
+    await isLockedThrough(pi({ booted: 'b', trial: true, state: tried }), io => keep(io, 'trial'));
+    await isLockedThrough(pi({ booted: 'b', trial: true, state: tried }), io => giveUp(io, 'trial', 'no heartbeat'));
+  });
+
+  it('gives the lock back when a step fails', async () => {
+    const waiting = pi({ state: { pending: { version: 'v1.0.1+bbb', slot: 'b', tried: false } } });
+    waiting.world.isTrybootBroken = true;
+    await expect(restart(waiting.io)).rejects.toThrow('reboot failed');
+    expect(waiting.world.apps.isHeld).toBe(false);
+
+    const broken = pi();
+    broken.io.rauc.install = () => Promise.reject(new Error('The download broke off.'));
+    await expect(run(broken.io, 'manual')).rejects.toThrow('The download broke off.');
+    expect(broken.world.apps.isHeld).toBe(false);
+  });
+
+  it('waits for another updater before it applies, rolls back or settles a boot, and gives up after a while', async () => {
+    for (const step of [apply, restart, rollback, afterBoot]) {
+      const { io, world } = pi({ state: { pending: { version: 'v1.0.1+bbb', slot: 'b', tried: false } } });
+      world.apps.isLocked = true;
+      // eslint-disable-next-line no-await-in-loop
+      await expect(step(io), step.name).rejects.toThrow('Another update step is still running.');
+      expect(world.apps.waits[0]).toBe(0);
+      expect(world.apps.waits[1]).toBeGreaterThanOrEqual(60_000);
+      expect(world.log).toEqual(['Waiting for another update step to finish.']);
+      expect(world.ran).toEqual([]);
+      expect(world.marks).toEqual([]);
+    }
+  });
+
+  it('settles a boot only after a check for updates that started first has finished', async () => {
+    const { io, world } = pi({ state: { pending: { version: 'v1.0.1+bbb', slot: 'b', tried: true } } });
+    world.apps.isLocked = true;
+    const { lock } = io.apps;
+    io.apps.lock = async (waitMs = 0) => {
+      // The check ends while the boot waits.
+      if (waitMs > 0) world.apps.isLocked = false;
+      return lock(waitMs);
+    };
+    await expect(afterBoot(io)).resolves.toBe('normal');
+    expect(world.apps.waits[1]).toBeGreaterThan(40 * 60_000);
+    expect(world.state).toMatchObject({ pending: null, failed: ['v1.0.1+bbb'] });
+  });
+
+  it('does not wait for the lock to check for updates', async () => {
+    const { io, world } = pi();
+    world.apps.isLocked = true;
+    await expect(run(io, 'nightly')).resolves.toBeNull();
+    expect(world.apps.waits).toEqual([0]);
+  });
+
+  it('restarts the kiosk at night only after giving the lock back', async () => {
+    const { io, world } = pi();
+    world.remote.pointer = null;
+    const held: boolean[] = [];
+    io.run = argv => {
+      held.push(world.apps.isHeld);
+      world.ran.push(argv);
+      return Promise.resolve();
+    };
+    await run(io, 'nightly');
+    expect(world.ran).toEqual([['/usr/bin/systemctl', 'restart', 'kiosk.service']]);
+    expect(held).toEqual([false]);
+    expect(world.state.nightly).toMatchObject({ result: 'up_to_date' });
+  });
+
+  it('lets the new app check for updates while the install holds the lock', async () => {
+    const { io, world } = appPi();
+    const realRun = io.run;
+    const checked: string[] = [];
+    io.run = async argv => {
+      if (argv.at(-1) === 'check') checked.push((await check(io)).result);
+      return realRun(argv);
+    };
+    await expect(run(io, 'manual')).resolves.toMatchObject({ result: 'installed' });
+    expect(checked).toEqual(['available']);
+    expect(world.apps.isHeld).toBe(false);
+  });
+
+  it('keeps what was written while the bundle was inspected', async () => {
+    const { io, world } = pi();
+    const nightly = { at: 5, result: 'up_to_date' } as const;
+    io.rauc.inspect = url => {
+      world.inspected.push(url);
+      world.state = { ...world.state, nightly };
+      return Promise.resolve(world.remote.version);
+    };
+    await check(io, true);
+    expect(world.state).toMatchObject({ nightly, seen: { url: BUNDLE, version: 'v1.0.1+bbb' } });
   });
 });

@@ -53,6 +53,17 @@ const SYSTEMCTL = '/usr/bin/systemctl';
 const NODE = '/usr/bin/node';
 /** Logged just before the reboot into a newly installed slot. */
 const RESTART_LINE = 'Restarting into the update.';
+/**
+ * How long a restart or a rollback waits for another update step (a check for updates, an install) to finish before
+ * it gives up: a check takes seconds, and a person can try again.
+ */
+const STEP_LOCK_WAIT_MS = 2 * 60_000;
+/**
+ * How long the boot's health check waits to settle the tried update: as long as a whole run can take
+ * (kiosk-update.service stops one after 45 minutes; rauc.ts stops an install after 40), as it must not give up on a new
+ * slot meanwhile.
+ */
+const BOOT_LOCK_WAIT_MS = 45 * 60_000;
 
 /**
  * Where a release version (`v1.2.3`, `v1.2.3-beta`, `v1.2.3-beta.2`, each with an optional `+<commit>`) comes in the
@@ -148,8 +159,12 @@ export interface Apps {
   use: (version: string | null, previous: string | null) => Promise<void>;
   /** Removes every app on /data but these. */
   prune: (keep: string[]) => Promise<void>;
-  /** One updater at a time: false when another holds the lock. */
-  lock: () => Promise<boolean>;
+  /**
+   * One updater at a time: takes the lock, waiting up to `waitMs` for another updater to finish; false when another
+   * still holds it. A lock whose updater has ended (it crashed, or systemd stopped it) is taken over.
+   */
+  lock: (waitMs?: number) => Promise<boolean>;
+  /** Gives the lock back, when this updater holds it. */
   unlock: () => Promise<void>;
 }
 
@@ -386,7 +401,8 @@ async function look(io: UpdateIO, shouldRemember: boolean): Promise<{ checked: C
     latest = state.seen.version;
   } else {
     latest = await io.rauc.inspect(url);
-    if (shouldRemember) await io.writeState({ ...state, seen: { url, version: latest } });
+    // Reading the bundle can take a minute, so the state is read again rather than written back as it was.
+    if (shouldRemember) await io.writeState({ ...(await readState(io)), seen: { url, version: latest } });
   }
   let result: CheckResult = 'available';
   if (latest === null) result = 'none';
@@ -526,10 +542,30 @@ async function install(io: UpdateIO): Promise<Checked> {
 }
 
 /**
+ * Runs `step` while it holds the updater's lock, so no other update step writes the state or changes the slots or apps
+ * meanwhile. Waits up to `waitMs` for one that runs; rejects when it is still running then.
+ */
+async function locked<T>(io: UpdateIO, waitMs: number, step: () => Promise<T>): Promise<T> {
+  if (!(await io.apps.lock())) {
+    io.log('Waiting for another update step to finish.');
+    if (!(await io.apps.lock(waitMs))) throw new Error('Another update step is still running. Try again later.');
+  }
+  try {
+    return await step();
+  } finally {
+    await io.apps.unlock();
+  }
+}
+
+/**
  * Reboots once into the installed slot (tryboot) when one waits, or changes over to the app that waits and restarts
  * the kiosk: 'restarting', or 'none' when nothing waits.
  */
 export async function apply(io: UpdateIO): Promise<'restarting' | 'none'> {
+  return locked(io, STEP_LOCK_WAIT_MS, () => applyLocked(io));
+}
+
+async function applyLocked(io: UpdateIO): Promise<'restarting' | 'none'> {
   const state = await readState(io);
   if (!state.pending || state.pending.tried) return 'none';
   if (state.pending.over !== undefined) return applyApp(io, state, state.pending);
@@ -570,33 +606,38 @@ export async function run(io: UpdateIO, mode: RunMode): Promise<Checked | null> 
     io.log('An update is already being installed.');
     return null;
   }
-  const waiting = (await readState(io)).pending;
   let done: Checked | null = null;
+  let installed: string | null;
+  // Everything that writes the state holds the lock, until the last write.
   try {
-    done = await install(io);
-  } catch (error) {
-    // At night an update installed earlier is still offered, and the kiosk still restarts, when the channel is out of
-    // reach.
-    if (mode !== 'nightly') throw error;
-    io.warn(`Could not update: ${error instanceof Error ? error.message : String(error)}`);
+    const waiting = (await readState(io)).pending;
+    try {
+      done = await install(io);
+    } catch (error) {
+      // At night an update installed earlier is still offered, and the kiosk still restarts, when the channel is out of
+      // reach.
+      if (mode !== 'nightly') throw error;
+      io.warn(`Could not update: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (done?.result === 'up-to-date') {
+      io.log(`Up to date (${done.current ?? 'unknown version'}).`);
+    } else if (done?.result === 'failed') {
+      io.log(`${done.latest ?? ''} failed on this Pi before, so it is not installed again.`);
+    }
+    // An update installed earlier is offered again, to a person who checks and every night.
+    installed = (await status(io)).installed;
+    if (installed !== null) await offer(io);
+    if (mode === 'nightly') {
+      const isNew = installed !== null && done?.result === 'installed' && waiting?.version !== installed;
+      const nightly: NightlyRun = { at: io.now(), result: nightlyResult(done, installed, isNew) };
+      if (installed !== null) nightly.version = installed;
+      await io.writeState({ ...(await readState(io)), nightly });
+    }
   } finally {
     await io.apps.unlock();
   }
-  if (done?.result === 'up-to-date') {
-    io.log(`Up to date (${done.current ?? 'unknown version'}).`);
-  } else if (done?.result === 'failed') {
-    io.log(`${done.latest ?? ''} failed on this Pi before, so it is not installed again.`);
-  }
-  // An update installed earlier is offered again, to a person who checks and every night.
-  const installed = (await status(io)).installed;
-  if (installed !== null) await offer(io);
-  if (mode !== 'nightly') return done;
-  const isNew = installed !== null && done?.result === 'installed' && waiting?.version !== installed;
-  const nightly: NightlyRun = { at: io.now(), result: nightlyResult(done, installed, isNew) };
-  if (installed !== null) nightly.version = installed;
-  // Before the restart below, which may end this run's unit with the kiosk.
-  await io.writeState({ ...(await readState(io)), nightly });
-  if (installed === null) await io.run([SYSTEMCTL, 'restart', 'kiosk.service']);
+  // After the lock is given back: the restart may end this run's unit with the kiosk.
+  if (mode === 'nightly' && installed === null) await io.run([SYSTEMCTL, 'restart', 'kiosk.service']);
   return done;
 }
 
@@ -639,6 +680,10 @@ async function settleApp(io: UpdateIO): Promise<void> {
  * Pi did not come back up on (a hang, a panic, a failed health check) is a failed version.
  */
 export async function afterBoot(io: UpdateIO): Promise<'trial' | 'normal'> {
+  return locked(io, BOOT_LOCK_WAIT_MS, () => afterBootLocked(io));
+}
+
+async function afterBootLocked(io: UpdateIO): Promise<'trial' | 'normal'> {
   await settleApp(io);
   const state = await readState(io);
   const pending = state.pending;
@@ -662,21 +707,25 @@ export async function afterBoot(io: UpdateIO): Promise<'trial' | 'normal'> {
 export async function keep(io: UpdateIO, boot: 'trial' | 'normal'): Promise<void> {
   await io.rauc.mark('good', 'booted');
   if (boot !== 'trial') return;
-  const state = await readState(io);
-  io.log(`Kept ${state.pending?.version ?? 'the update'}.`);
-  await io.writeState({ ...state, pending: null });
+  await locked(io, BOOT_LOCK_WAIT_MS, async () => {
+    const state = await readState(io);
+    io.log(`Kept ${state.pending?.version ?? 'the update'}.`);
+    await io.writeState({ ...state, pending: null });
+  });
 }
 
 /** The health check failed: on a trial boot, mark the slot bad and reboot into the old one. */
 export async function giveUp(io: UpdateIO, boot: 'trial' | 'normal', reason: string): Promise<void> {
   io.warn(`Not healthy: ${reason}`);
   if (boot !== 'trial') return;
-  const state = await readState(io);
-  const version = state.pending?.version ?? (await bootedVersion(io)) ?? 'unknown';
-  io.warn(`Going back to the previous version; ${version} is not installed again.`);
-  await io.rauc.mark('bad', 'booted');
-  await io.writeState({ ...withFailed(state, version, io.now()), pending: null });
-  await io.run([SYSTEMCTL, 'reboot']);
+  await locked(io, BOOT_LOCK_WAIT_MS, async () => {
+    const state = await readState(io);
+    const version = state.pending?.version ?? (await bootedVersion(io)) ?? 'unknown';
+    io.warn(`Going back to the previous version; ${version} is not installed again.`);
+    await io.rauc.mark('bad', 'booted');
+    await io.writeState({ ...withFailed(state, version, io.now()), pending: null });
+    await io.run([SYSTEMCTL, 'reboot']);
+  });
 }
 
 /**
@@ -685,6 +734,10 @@ export async function giveUp(io: UpdateIO, boot: 'trial' | 'normal', reason: str
  * behind counts as failed, so the timer does not put it back.
  */
 export async function rollback(io: UpdateIO): Promise<void> {
+  await locked(io, STEP_LOCK_WAIT_MS, () => rollbackLocked(io));
+}
+
+async function rollbackLocked(io: UpdateIO): Promise<void> {
   const inUse = await io.apps.inUse();
   if (inUse !== null) {
     // The version before this one differed in the app alone: back to that app, or to the image's own.
