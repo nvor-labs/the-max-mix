@@ -1,0 +1,56 @@
+/* The kiosk's sleep screen (components/SleepScreen.tsx): black over everything, catching the tap that wakes it. */
+.sleep-screen {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: #000;
+  touch-action: none;
+}
+.sleep-screen::backdrop {
+  background: #000;
+}
+.sleep-screen-button {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+/* Dimmed: half black over the page, faded in; going on to sleep turns it fully black. */
+.sleep-screen,
+.sleep-screen::backdrop {
+  transition: background 600ms;
+}
+.sleep-screen-dimmed {
+  background: rgb(0 0 0 / 50%);
+  animation: sleep-screen-dim 1s ease-out;
+}
+.sleep-screen-dimmed::backdrop,
+.sleep-screen-clear::backdrop {
+  background: transparent;
+}
+/* Dimmed but bright enough to see (components/SleepScreen's DimLayer): half black, and every tap goes through it. */
+.dim-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgb(0 0 0 / 50%);
+  pointer-events: none;
+  animation: sleep-screen-dim 1s ease-out;
+}
+/* Dimmed by the backlight: the layer only takes the tap that wakes the screen. */
+.sleep-screen-clear {
+  background: transparent;
+}
+@keyframes sleep-screen-dim {
+  from {
+    background: transparent;
+  }
+}

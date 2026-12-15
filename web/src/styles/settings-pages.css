@@ -1,0 +1,285 @@
+/*
+  The quiet hours on the day (QuietHoursTimeline): the band from one end to the other, wrapping past midnight, a mark at
+  the time now, and a handle at each end with its time above it. The day is clipped to its rounded track; the handles
+  and their times stand out of it.
+*/
+.quiet-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 38px;
+}
+.quiet-timeline-track {
+  position: relative;
+  height: 64px;
+  cursor: pointer;
+  touch-action: none;
+}
+.quiet-timeline-day {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface-raised);
+}
+.quiet-timeline-tick {
+  position: absolute;
+  top: 14px;
+  bottom: 14px;
+  width: 1px;
+  background: var(--border);
+}
+.quiet-timeline-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.quiet-timeline-now {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: var(--ink);
+}
+.quiet-timeline-handle {
+  position: absolute;
+  top: 50%;
+  left: var(--at);
+  width: 22px;
+  height: 52px;
+  margin: -26px 0 0 -11px;
+  border-radius: 11px;
+  background: var(--play-fill);
+  box-shadow: var(--glow);
+}
+/* A finger-sized grip round the slim handle. */
+.quiet-timeline-handle::before {
+  content: '';
+  position: absolute;
+  inset: -6px -16px;
+}
+.quiet-timeline-handle-time {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+.quiet-timeline-hours {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.quiet-timeline-readout {
+  font-size: 17px;
+}
+.settings-wide-button {
+  width: 100%;
+  padding: 0 20px;
+  font-size: 18px;
+}
+/*
+  The Spotify page's people as faces (SpotifySettings): a ring round the chosen one, a dot for whether their login
+  works, a tick on the one playing, and a dashed face to add someone. The chosen person's login, phone and removal sit
+  under the row.
+*/
+.person-faces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 18px;
+}
+.settings-panel .person-face {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+}
+.person-face:disabled {
+  opacity: 0.4;
+}
+.person-face-ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 88px;
+  height: 88px;
+  padding: 4px;
+  border: 3px solid transparent;
+  border-radius: 50%;
+  transition: border-color 160ms;
+}
+.person-face[aria-pressed='true'] .person-face-ring {
+  border-color: var(--accent);
+  box-shadow: var(--glow);
+}
+.person-face-picture {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.person-face-blank {
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  color: var(--muted);
+}
+.person-face-add {
+  border: 2px dashed var(--border);
+  color: var(--muted);
+}
+.person-face-dot {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: currentcolor;
+  box-shadow: 0 0 0 3px var(--surface);
+}
+.person-face-active {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 28px;
+  height: 28px;
+  padding: 2px;
+  border-radius: 50%;
+  background: var(--play-fill);
+  color: var(--accent-ink);
+  stroke-width: 2.5;
+}
+.person-face-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.person-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 12px 12px 20px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--surface-raised);
+}
+.person-detail-about {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 8em;
+}
+.person-detail-name {
+  max-width: 100%;
+  font-size: 18px;
+  font-weight: 750;
+}
+/*
+  The lyrics' look, previewed with the lyrics panel's own classes: three lines at the size the panel gives a large
+  screen, two sung and one to come, aligned as chosen.
+*/
+.lyrics-preview {
+  padding: 14px 24px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+}
+.lyrics-preview .lyrics-list {
+  overflow: hidden;
+  padding: 0;
+  mask-image: none;
+}
+.lyrics-preview .lyrics-list.is-synced .lyrics-line {
+  font-size: calc(38px * var(--lyrics-scale, 0.7));
+}
+.lyrics-look {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 28px;
+}
+.lyrics-size-glyph {
+  font-weight: 750;
+  line-height: 1;
+}
+.settings-person-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border: 1px solid;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.settings-person-sign-in {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 60px;
+  padding: 0 16px;
+  border-radius: 16px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.settings-error {
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, currentcolor 40%, var(--surface));
+  border-radius: 14px;
+  background: color-mix(in srgb, currentcolor 8%, var(--surface));
+  overflow-wrap: anywhere;
+}
+/* The About page's facts about the screen: a name and its value on each line, divided by hairlines. */
+.about-facts {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 16px;
+}
+.about-fact {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 48px;
+  padding: 12px 0;
+  font-size: 17px;
+}
+.about-fact + .about-fact {
+  border-top: 1px solid var(--border);
+}
+.about-fact dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
+}

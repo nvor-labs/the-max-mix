@@ -1,0 +1,275 @@
+/*
+  The first-time setup wizard (components/setup/SetupWizard.tsx): Settings' two columns over the whole screen, the
+  chapters on the left (ticked once done, the current one lit like Settings' current page) and the chapter on the right.
+*/
+.setup-wizard.settings-panel {
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  border: 0;
+  border-radius: 0;
+}
+/* Adding a person, signing in again and pairing a phone (PersonWizard.tsx): the same, as a dialog over the app. */
+.app-dialog.setup-wizard {
+  max-height: none;
+  margin: 0;
+  overflow: hidden;
+}
+/* Its way out, at the foot of the chapters: a quiet row of their size. */
+.setup-wizard-close {
+  min-height: 60px;
+  margin-top: auto;
+  color: var(--muted);
+  font-size: 19px;
+}
+.setup-wizard-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 4px 12px;
+}
+.setup-wizard-mark {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.setup-wizard-mark .lucide {
+  width: 26px;
+  height: 26px;
+}
+.setup-wizard-name {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.setup-wizard-chapter {
+  min-height: 60px;
+  font-size: 19px;
+}
+.setup-wizard-chapter[aria-current='step'] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  box-shadow: var(--glow);
+  font-weight: 750;
+}
+.setup-wizard-chapter:is([aria-current='step'], .is-done) svg {
+  color: var(--accent);
+}
+.setup-wizard-chapter.is-done {
+  color: var(--muted);
+}
+.setup-wizard-body {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.setup-wizard-center {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 32px;
+  min-height: 0;
+}
+.setup-wizard-code {
+  width: min(60vh, 440px);
+  height: min(60vh, 440px);
+  border-radius: 24px;
+}
+:is(.setup-wizard, .setup-welcome) .setup-wizard-button {
+  min-width: 240px;
+  min-height: 60px;
+  border-radius: 16px;
+  font-size: 20px;
+  font-weight: 700;
+}
+/* Start is the welcome's one thing to tap, so it is larger than the chapters' buttons. */
+.setup-welcome .setup-wizard-button {
+  min-width: 340px;
+  min-height: 84px;
+  border-radius: 22px;
+  font-size: 28px;
+}
+/* The phones the Pi hears and the code to accept: a centred column, not stretched across the page. */
+.setup-wizard-presence {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-self: center;
+  width: min(100%, 640px);
+  min-height: 0;
+}
+/* What to do with the list, over it. */
+.app-modal-panel .setup-wizard-presence .setup-wizard-lead {
+  align-self: center;
+  margin-bottom: 20px;
+}
+/* The list's outline shows from the start, so the page isn't blank while the Pi listens; the spinner sits in it. */
+.setup-wizard-presence .pair-phone-nearby {
+  position: relative;
+  flex: 0 1 auto;
+  min-height: 240px;
+  margin: 0;
+  padding: 12px;
+  border: 2px solid var(--border);
+  border-radius: 20px;
+}
+.setup-wizard-presence .pair-phone-nearby[aria-busy='true']::before,
+.setup-wizard-presence .pair-phone-nearby:empty::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 44px;
+  height: 44px;
+  margin: auto;
+  border: 4px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+/* The one line a chapter says about itself, over its QR code or steps. */
+.app-modal-panel .setup-wizard-lead {
+  max-width: 640px;
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.4;
+  text-align: center;
+}
+.app-modal-panel .setup-wizard-complete {
+  margin: 0;
+  font-size: 32px;
+  font-weight: 800;
+}
+.setup-wizard-pick {
+  gap: 24px;
+}
+/*
+  The Wi-Fi chapter on a kiosk with a camera (SetupWizard.tsx's WifiByCamera): the drawing or what the camera sees, and
+  under it the quiet way out to every other way of joining a network.
+*/
+.setup-wizard-wifi {
+  gap: 24px;
+}
+.setup-wizard-aside {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 0.7em;
+}
+.setup-wizard-camera {
+  width: min(70vh, 520px);
+  text-align: center;
+}
+.setup-wizard-camera .wifi-scan-picture {
+  margin: 0 0 12px;
+}
+/* Small on purpose: a way out for the few who need it, not something the page asks of everyone. */
+.setup-wizard-other {
+  min-height: 48px;
+  padding: 0 16px;
+  color: var(--muted);
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* On a short screen (1024x600) the phone is drawn smaller, so the button under it stays on the page. */
+@media (height <= 640px) {
+  .wifi-share {
+    zoom: 0.7;
+  }
+}
+/* The welcome before the chapters: the mark large, what setup involves, and Start. */
+.setup-welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  padding: 24px 48px;
+  border: 0;
+  border-radius: 0;
+  text-align: center;
+}
+.setup-welcome-logo {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+}
+.setup-welcome-name {
+  font-size: 64px;
+}
+.setup-welcome-mark {
+  width: 120px;
+  height: 120px;
+  border-radius: 32px;
+}
+.setup-welcome-mark .lucide {
+  width: 72px;
+  height: 72px;
+}
+.setup-welcome-title {
+  margin: 0;
+  font-size: 40px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.app-modal-panel .setup-welcome-text {
+  max-width: 640px;
+  /* Room above and below, on top of the page's own gap, so the words stand apart from the title and Start. */
+  margin: 20px 0 28px;
+  color: var(--muted);
+  font-size: 22px;
+  line-height: 1.45;
+}
+/* The 7" screen: a smaller logo, text and drawn phone, so all of it fits. */
+@media (height < 760px) {
+  .spotify-pick {
+    width: 230px;
+    height: 330px;
+  }
+  .setup-welcome-mark {
+    width: 72px;
+    height: 72px;
+    border-radius: 20px;
+  }
+  .setup-welcome-mark .lucide {
+    width: 44px;
+    height: 44px;
+  }
+  .setup-welcome-name {
+    font-size: 40px;
+  }
+  .setup-welcome-title {
+    font-size: 30px;
+  }
+  .app-modal-panel .setup-welcome-text {
+    font-size: 18px;
+  }
+}
+.setup-wizard-presence .phone-picker-option {
+  min-height: 72px;
+  font-size: 20px;
+}
+.setup-wizard-presence .pair-phone-pairing-name {
+  font-size: 26px;
+}
+/* Settings › People sizes its faces as buttons; the paired face here is a picture. */
+.setup-wizard .pair-phone-face .person-face {
+  display: inline-grid;
+  width: 160px;
+  height: 160px;
+  background: var(--surface-raised);
+  color: var(--accent);
+  font-size: 68px;
+}

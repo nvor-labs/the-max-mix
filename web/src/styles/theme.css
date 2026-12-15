@@ -1,0 +1,158 @@
+.tablet-container {
+  /* The height of the tab bar floating on the Spotify and Settings tabs (.app-tab-panel, in app-shell.css). */
+  --float-bar: 64px;
+
+  width: 100%;
+  min-height: 100svh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+  isolation: isolate;
+  user-select: none;
+  background: var(--page);
+  color: var(--ink);
+  color-scheme: dark;
+  /* Synced lyrics still to come; set here so it follows the theme's own muted and page colours. */
+  --lyric-ahead: color-mix(in srgb, var(--muted) 55%, var(--page));
+  transition:
+    --dynamic-accent 1.5s ease,
+    --dynamic-from 1.5s ease,
+    --dynamic-to 1.5s ease,
+    --dynamic-mark-from 1.5s ease,
+    --dynamic-mark-to 1.5s ease,
+    --dynamic-mark-ink 1.5s ease,
+    --dynamic-lyric 1.5s ease;
+}
+/*
+  Colour choices from the settings (web/src/utils/themeColour.ts), each bright enough to read on the navy, with a white icon
+  on the play button unless it is light. Each has a gradient (--colour-fill) for what it fills: the play button, the
+  logo's tile and the selected choices; words and thin lines keep the flat colour. Forest is the default in :root.
+*/
+.tablet-container[data-colour='forest'] {
+  --colour-fill: linear-gradient(135deg, #6cc070, #2e8b6e);
+}
+.tablet-container[data-colour='navy'] {
+  --lyric-sung: #6fa8ff;
+  --accent: #5b8def;
+  --colour-fill: linear-gradient(135deg, #6fa8ff, #4a5fd9);
+}
+.tablet-container[data-colour='teal'] {
+  --lyric-sung: #3cc0b0;
+  --accent: #2a9d9d;
+  --colour-fill: linear-gradient(135deg, #3cc0b0, #1f7fa0);
+}
+.tablet-container[data-colour='plum'] {
+  --lyric-sung: #e070b8;
+  --accent: #c25ea8;
+  --colour-fill: linear-gradient(135deg, #e070b8, #9a4a9e);
+}
+.tablet-container[data-colour='terracotta'] {
+  --lyric-sung: #f0894a;
+  --accent: #dd6b3d;
+  --colour-fill: linear-gradient(135deg, #f0894a, #c9483a);
+}
+.tablet-container[data-colour='pink'] {
+  --lyric-sung: #ff8cc6;
+  --accent: #ff69b4;
+  --accent-ink: #3b1a2a;
+  --colour-fill: linear-gradient(135deg, #ff8cc6, #ff4f9a);
+}
+.tablet-container[data-colour='yellow'] {
+  --lyric-sung: #f5c842;
+  --accent: #e0b020;
+  --accent-ink: #1f1a05;
+  --colour-fill: linear-gradient(135deg, #f5c842, #e09a1a);
+}
+/* Black would vanish on the navy, so it is a silver. */
+.tablet-container[data-colour='black'] {
+  --lyric-sung: #f0f2f7;
+  --accent: #dfe3ee;
+  --accent-ink: #111;
+  --colour-fill: linear-gradient(135deg, #f0f2f7, #aab3c5);
+}
+/*
+  Dynamic, when it is on, follows the album art: TabletView sets these colours from the cover's two dominant colours
+  while music plays (dynamicPalette in web/src/utils/themeColour.ts), and from the chosen colour once the music has stopped
+  for a while (basePalette). Registered as colours so they cross-fade, with Forest's as their initial values.
+*/
+@property --dynamic-accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #4a9d5e;
+}
+@property --dynamic-from {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #4a9d5e;
+}
+@property --dynamic-to {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #4a9d5e;
+}
+@property --dynamic-lyric {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #6cc070;
+}
+@property --dynamic-accent-ink {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #fff;
+}
+/* The Max Mix logo's tile (.dashboard-brand-mark) with Dynamic on: the cover's gradient, else the chosen colour. */
+@property --dynamic-mark-from {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #4a9d5e;
+}
+@property --dynamic-mark-to {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #4a9d5e;
+}
+@property --dynamic-mark-ink {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #fff;
+}
+.tablet-container[data-colour] {
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  --focus: color-mix(in srgb, var(--accent) 60%, #fff);
+  --play-fill: var(--colour-fill, var(--accent));
+  --glow: 0 0 14px color-mix(in srgb, var(--accent) 30%, transparent);
+  /*
+    The Max Mix logo's tile (.dashboard-brand-mark): the chosen colour as the play button shows it, set on the container
+    so the photo tabs' own highlights don't reach it. With Dynamic on (next rule) it runs the cover's gradient instead
+    and fades back to the chosen colour (basePalette).
+  */
+  --mark-fill: var(--play-fill);
+  --mark-ink: var(--accent-ink);
+}
+/* Violet: the title and highlights in violet, the play button running pink to violet, and its own focus and glow. */
+.tablet-container[data-colour='violet'] {
+  --accent: #a95be8;
+  --colour-fill: linear-gradient(135deg, #e94dae, #913fcb);
+  --lyric-sung: #c48af0;
+  --focus: #de9eff;
+  --glow: 0 0 14px rgb(193 77 225 / 30%);
+}
+.tablet-container[data-colour][data-dynamic] {
+  --mark-fill: linear-gradient(135deg, var(--dynamic-mark-from), var(--dynamic-mark-to));
+  --mark-ink: var(--dynamic-mark-ink);
+}
+/*
+  Dynamic: the cover's colours as TabletView works them out for the dark (lighter, softened shades), after the colours
+  so it wins over them. The play button runs a gradient between the cover's two colours, as Violet's runs pink to violet.
+*/
+.tablet-container[data-dynamic] {
+  --accent: var(--dynamic-accent);
+  --accent-ink: var(--dynamic-accent-ink);
+  --accent-soft: color-mix(in srgb, var(--dynamic-accent) 14%, transparent);
+  --focus: color-mix(in srgb, var(--dynamic-accent) 60%, #fff);
+  --play-fill: linear-gradient(135deg, var(--dynamic-from), var(--dynamic-to));
+  --glow: 0 0 14px color-mix(in srgb, var(--dynamic-accent) 30%, transparent);
+  --lyric-sung: var(--dynamic-lyric);
+}

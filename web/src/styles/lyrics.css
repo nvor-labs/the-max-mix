@@ -1,0 +1,64 @@
+.lyrics-list {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+  overscroll-behavior: contain;
+  scroll-behavior: smooth;
+  mask-image: linear-gradient(transparent, #000 10%, #000 85%, transparent);
+  padding: 8px 4px 40%;
+  list-style: none;
+}
+.lyrics-line {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: -0.3px;
+  padding: 5px 0;
+  overflow-wrap: anywhere;
+  transition: color 300ms;
+}
+/*
+  Synced lyrics fill the panel with about two lines above the current one and four below it, so the type is sized from the
+  panel's height, and from its width so that a wide panel does not wrap every line. Every line keeps that size; a line lights up when it is reached and stays lit, so the next line is
+  always where the eye left it.
+*/
+.lyrics-list.is-synced .lyrics-line {
+  font-size: calc(clamp(20px, min(8.4cqh, 6.4cqw), 40px) * var(--lyrics-scale, 0.7));
+  line-height: 1.2;
+  letter-spacing: -0.5px;
+  padding: 0.2em 0;
+  color: var(--lyric-ahead);
+}
+.lyrics-list[data-following='false'] {
+  scroll-behavior: auto;
+}
+/*
+  Sung lines take one solid, bright shade of the chosen colour, or with Dynamic on of the album art's; lines still to
+  come are a softer white.
+*/
+.lyrics-list.is-synced .lyrics-line.is-reached,
+.lyrics-list.is-synced .lyrics-word.is-reached {
+  color: var(--lyric-sung);
+}
+/* Sync mode (the Lyrics button tapped again): every line is a button; tapping the one being sung moves the song's timing to match. */
+.lyrics-sync-line {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+}
+.lyrics-sync-line:active {
+  color: var(--accent);
+}
+/* Where the source times each word, the line being sung lights up word by word. */
+.lyrics-word {
+  transition: color 150ms;
+}

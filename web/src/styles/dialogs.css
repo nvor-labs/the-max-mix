@@ -1,0 +1,150 @@
+.app-dialog {
+  margin: auto;
+  width: calc(100% - 32px);
+  /* The kiosk's on-screen keyboard (web/src/keyboard) sets --keyboard-height while it shows; the dialog sits above it. */
+  bottom: var(--keyboard-height, 0);
+  max-height: calc(100dvh - 32px - var(--keyboard-height, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.app-dialog:not([open]) {
+  display: none;
+}
+.app-dialog::backdrop {
+  background: var(--backdrop);
+  backdrop-filter: blur(12px);
+}
+body:has(.app-dialog[open]) {
+  overflow: hidden;
+}
+.app-modal-panel .modal-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0 calc(var(--spacing) * -6) 12px;
+  padding: calc(var(--spacing) * 6) calc(var(--spacing) * 6) 12px;
+  border-radius: 23px 23px 0 0;
+  background: var(--surface);
+}
+.app-modal-panel {
+  /*
+    Sized for fingers on the 7-inch kiosk, where 60 px is about 9 mm. Every modal builds on Tailwind's spacing and type
+    steps, so scaling those here enlarges padding, gaps, icons, row heights and text in all of them together.
+  */
+  --spacing: 5px;
+  --text-xs: 16px;
+  --text-sm: 18px;
+  --text-lg: 24px;
+  max-width: 680px;
+  /* The sticky header carries the top padding, so scrolled content never shows in a gap above it. */
+  padding-top: 0;
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--ink);
+  color-scheme: inherit;
+}
+.text-muted {
+  color: var(--muted);
+}
+.text-accent {
+  color: var(--accent);
+}
+.modal-icon-button {
+  background: var(--surface-raised);
+  border-color: var(--border);
+}
+.modal-option {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--ink);
+}
+.modal-option:hover,
+.modal-icon-button:hover {
+  background: var(--surface-raised);
+}
+.modal-option[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.colour-swatch {
+  background: var(--swatch);
+}
+.music-choice-art {
+  flex-shrink: 0;
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  object-fit: cover;
+  display: grid;
+  place-items: center;
+}
+.music-search {
+  background: var(--surface-raised);
+  border-color: var(--border);
+  color: var(--ink);
+}
+.music-search:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+/*
+  A fixed size on every tab, so the dialog stays put while results come and go; only the results scroll. Pinned to the
+  top, so the results stay put under a finger when the on-screen keyboard closes and the dialog grows.
+*/
+.app-dialog.music-picker {
+  height: min(680px, calc(100dvh - 32px - var(--keyboard-height, 0px)));
+  margin-top: 16px;
+  overflow: hidden;
+}
+.app-dialog.music-picker[open] {
+  display: flex;
+  flex-direction: column;
+}
+.music-picker-results {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.music-choice-liked {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.colour-swatch[aria-pressed='true'] {
+  box-shadow:
+    0 0 0 3px var(--surface),
+    0 0 0 5px var(--swatch-ring);
+}
+.status-success {
+  color: var(--success);
+}
+.status-warning {
+  color: var(--warning);
+}
+.status-danger,
+.modal-option.modal-confirm-armed {
+  color: var(--danger);
+}
+.modal-status,
+.modal-option.modal-confirm-armed {
+  background: color-mix(in srgb, currentcolor 8%, var(--surface));
+  border-color: color-mix(in srgb, currentcolor 40%, var(--surface));
+}
+.spotify-sign-in {
+  background: var(--spotify-brand);
+  color: var(--spotify-brand-ink);
+}
+.spotify-sign-in:hover {
+  filter: brightness(0.95);
+}
+.app-modal-panel button {
+  min-width: 60px;
+  min-height: 60px;
+}
+.app-modal-panel p {
+  font-size: 16px;
+  line-height: 1.5;
+}
+.app-modal-panel .button {
+  font-size: var(--text-sm);
+}

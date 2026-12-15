@@ -1,0 +1,212 @@
+/* The Countdown page's search box, which opens the stop search over the whole screen. */
+.countdown-search-button {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 0 18px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface-raised);
+  color: var(--muted);
+  font-size: 18px;
+  text-align: left;
+}
+/* The boards Group by route gives, under its switch: the 2x GIF at a quarter of its width, a third on the 10" screen. */
+.countdown-grouping-preview {
+  display: block;
+  width: 242px;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+@media (width >= 1200px) and (height >= 760px) {
+  .countdown-grouping-preview {
+    width: 322px;
+  }
+}
+/*
+  How a board changes stop (ArrivalsTransitionSettings): each choice a panel playing that change on a real board, its
+  name under it, two to a row; the chosen one ringed in the accent.
+*/
+.transition-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.settings-panel .transition-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 6px 10px;
+  border: 2px solid var(--border);
+  border-radius: 20px;
+  background: var(--surface-raised);
+  color: var(--ink);
+  transition:
+    background 160ms,
+    border-color 160ms;
+}
+.transition-choice[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: var(--glow);
+}
+.transition-choice-picture {
+  display: contents;
+}
+.transition-choice-preview {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 400 / 161;
+  border-radius: 14px;
+}
+.transition-choice-name {
+  font-size: 18px;
+  font-weight: 700;
+}
+.transition-choice[aria-pressed='true'] .transition-choice-name {
+  color: var(--accent);
+}
+/*
+  The stop search fills the screen above the on-screen keyboard, so nothing it shows is hidden behind it: the search
+  box and Done along the top, and the results scrolling under them.
+*/
+.app-dialog.stop-search {
+  inset: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: none;
+  height: calc(100dvh - var(--keyboard-height, 0px));
+  max-height: none;
+  margin: 0;
+  padding: 12px 16px 0;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+}
+.app-dialog.stop-search:not([open]) {
+  display: none;
+}
+.stop-search-bar {
+  display: flex;
+  flex-shrink: 0;
+  gap: 12px;
+}
+.stop-search-field {
+  position: relative;
+  flex: 1;
+}
+.stop-search-icon {
+  position: absolute;
+  top: 50%;
+  left: 16px;
+  width: 22px;
+  height: 22px;
+  color: var(--muted);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.stop-search-field .music-search {
+  height: 56px;
+  padding: 0 16px 0 50px;
+  font-size: 20px;
+}
+.stop-search .stop-search-done {
+  flex-shrink: 0;
+  min-width: 120px;
+  min-height: 56px;
+  border-radius: 14px;
+  font-size: 18px;
+}
+.stop-search-results {
+  flex: 1;
+  min-height: 0;
+  padding-bottom: 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.stop-search-results .search-dialog-results {
+  margin-top: 0;
+}
+.search-result:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.search-result-added {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+  font-weight: 700;
+}
+.countdown-saved {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* A stop's name with, for a London bus stop, its letter after it: white on a red disc, as on the stop's flag. */
+.stop-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.stop-letter {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #d6362b;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  /* Centred on the letter itself (its cap height), not on the font's line box, whatever the font's metrics. */
+  text-box: trim-both cap alphabetic;
+}
+.countdown-stop {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 64px;
+  padding: 4px;
+}
+.countdown-stop-handle,
+.countdown-stop-remove {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 48px;
+  height: 52px;
+  border-radius: 12px;
+  color: var(--muted);
+}
+.countdown-stop-handle {
+  touch-action: none;
+  cursor: grab;
+}
+.countdown-stop-handle:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.countdown-stop-remove:active {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+/* While a stop is dragged the stops it passes slide out of its way; the dragged one follows the finger, lifted. */
+.countdown-saved.is-reordering .countdown-stop {
+  transition: transform 160ms ease;
+}
+.countdown-saved.is-reordering .countdown-stop.is-dragged {
+  z-index: 1;
+  transition: none;
+  background: var(--surface-raised);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--shadow) 18%, transparent);
+}
