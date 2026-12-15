@@ -93,12 +93,14 @@ export function useAutoSwitch({
   }, [asleep, isPlaying, isBusy, onSwitch]);
   const isRunningRef = useRef(false);
   const isMountedRef = useRef(true);
-  useEffect(
-    () => () => {
+  // Set here as well as unset in the cleanup: StrictMode mounts the hook twice, and the first cleanup would otherwise
+  // leave every check cancelled.
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
       isMountedRef.current = false;
-    },
-    []
-  );
+    };
+  }, []);
   const isCancelled = () => !isMountedRef.current;
 
   // A check that began asleep carries on when the screen wakes, and stands for the wake's own check.

@@ -70,7 +70,10 @@ describe('takeHandover', () => {
     expect(local.getItem('maxmix.people')).toBe('[1]');
     expect(local.getItem('maxmix.kiosk')).toBe('true');
     expect(local.getItem(TAKEN_KEY)).toBe('1');
-    expect(fetchSpy).toHaveBeenLastCalledWith('http://127.0.0.1:7341/handover/done', { method: 'POST' });
+    expect(fetchSpy).toHaveBeenLastCalledWith('http://127.0.0.1:7341/handover/done', {
+      method: 'POST',
+      signal: expect.any(AbortSignal) as unknown
+    });
     await takeHandover(local, LOCAL);
     expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
@@ -83,6 +86,60 @@ describe('takeHandover', () => {
     const local = storage({});
     await takeHandover(local, LOCAL);
     expect(local.getItem(TAKEN_KEY)).toBeNull();
+  });
+});
+
+/**
+ * A kiosk service that takes the request and never answers `stalled`, with the timeout's clock run by the test: `timeUp`
+ * ends the wait as `AbortSignal.timeout` would.
+ */
+function stalledService(stalled: (url: string) => boolean) {
+  const clock = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(clock.signal);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      (url: string, init?: RequestInit) =>
+        new Promise<Response>((resolve, reject) => {
+          if (!stalled(url)) {
+            resolve(
+              url.endsWith('/handover') ? Response.json({ items: { 'maxmix.people': '[1]' } }) : new Response(null)
+            );
+            return;
+          }
+          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason as Error));
+        })
+    )
+  );
+  return { timeout, timeUp: () => clock.abort(new DOMException('The operation timed out.', 'TimeoutError')) };
+}
+
+describe('takeHandover with a stalled service', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('gives up after five seconds, so the app starts, and tries again next time', async () => {
+    const { timeout, timeUp } = stalledService(() => true);
+    const local = storage({});
+    const taking = takeHandover(local, LOCAL);
+    timeUp();
+    await taking;
+    expect(timeout).toHaveBeenCalledWith(5000);
+    expect(local.getItem(TAKEN_KEY)).toBeNull();
+  });
+
+  it('keeps what it took when the service does not say it deleted them', async () => {
+    const { timeUp } = stalledService(url => url.endsWith('/handover/done'));
+    const local = storage({});
+    const taking = takeHandover(local, LOCAL);
+    await vi.waitFor(() => {
+      expect(fetch).toHaveBeenCalledTimes(2);
+    });
+    timeUp();
+    await taking;
+    expect(local.getItem('maxmix.people')).toBe('[1]');
+    expect(local.getItem(TAKEN_KEY)).toBe('1');
   });
 });
 

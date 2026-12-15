@@ -217,6 +217,14 @@ export default function Location({
   const [isLocating, setIsLocating] = useState(false);
   // What the server said of where the touchscreen seems to be, for when nothing found since says otherwise.
   const seemsInUsRef = useRef(false);
+  // Which tap of Use my location is the one still wanted: typing the postcode, or leaving the step, wants none.
+  const locateRef = useRef(0);
+  useEffect(
+    () => () => {
+      locateRef.current += 1;
+    },
+    []
+  );
   const code = codeOf(isUs);
 
   useEffect(() => {
@@ -278,9 +286,10 @@ export default function Location({
   const skip = async () => {
     if (await busy(() => skipLocation(deviceId))) onSkipped();
   };
-  const near = async (coords: GeolocationCoordinates) => {
+  const near = async (coords: GeolocationCoordinates, ask: number) => {
     const phone = { latitude: coords.latitude, longitude: coords.longitude };
     const answer = await postcodesNear(deviceId, { ...phone, accuracy: coords.accuracy });
+    if (ask !== locateRef.current) return;
     setIsLocating(false);
     switch (answer.kind) {
       case 'postcodes': {
@@ -308,10 +317,15 @@ export default function Location({
     }
   };
   const locate = () => {
+    locateRef.current += 1;
+    const ask = locateRef.current;
     setIsLocating(true);
     navigator.geolocation.getCurrentPosition(
-      position => void near(position.coords),
+      position => {
+        if (ask === locateRef.current) void near(position.coords, ask);
+      },
       () => {
+        if (ask !== locateRef.current) return;
         setIsLocating(false);
         setPage({ name: 'type', typed: '', phone: null, note: 'wizard.no_position' });
       },
@@ -325,7 +339,16 @@ export default function Location({
     </button>
   );
   const typeButton = (label: StringId, phone: BikePosition | null) => (
-    <button type="button" className="button is-quiet" onClick={() => setPage({ name: 'type', typed: '', phone })}>
+    <button
+      type="button"
+      className="button is-quiet"
+      onClick={() => {
+        // The owner types it instead: where the phone is, found later, is not wanted.
+        locateRef.current += 1;
+        setIsLocating(false);
+        setPage({ name: 'type', typed: '', phone });
+      }}
+    >
       {t(label, { code })}
     </button>
   );

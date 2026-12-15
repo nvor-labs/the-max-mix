@@ -36,7 +36,10 @@ export default function BoardSlot({ slot, board, transition }: Readonly<BoardSlo
   const fromRef = useRef<HTMLDivElement>(null);
   const toRef = useRef<HTMLDivElement>(null);
   const transitionRef = useRef(transition);
-  transitionRef.current = transition;
+  // A layout effect, before the one below that reads it: the board and the transition can change in the same render.
+  useLayoutEffect(() => {
+    transitionRef.current = transition;
+  }, [transition]);
   useLayoutEffect(() => {
     const from = fromRef.current;
     const to = toRef.current;

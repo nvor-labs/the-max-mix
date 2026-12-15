@@ -75,7 +75,6 @@ export async function extractArtColours(imageUrl?: string | null): Promise<ArtCo
   return new Promise<ArtColours | null>(resolve => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    img.src = imageUrl;
 
     img.onload = () => {
       try {
@@ -96,5 +95,7 @@ export async function extractArtColours(imageUrl?: string | null): Promise<ArtCo
     img.onerror = () => {
       resolve(null);
     };
+    // Last, once both handlers are in place.
+    img.src = imageUrl;
   });
 }

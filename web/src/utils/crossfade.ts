@@ -66,5 +66,6 @@ export function flyAcross(
     source.style.viewTransitionName = '';
     if (target) target.style.viewTransitionName = '';
   };
-  void transition.finished.finally(clear);
+  // `finished` rejects when the fly is cut short; `finally` would pass that on as an unhandled rejection.
+  void transition.finished.then(clear).catch(clear);
 }

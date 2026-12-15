@@ -132,12 +132,20 @@ function RecordStep({
       stopPicture = drawn.stop;
     }
     onSound();
-    const recorder = new ClipRecorder(stream, kind, done => {
+    let recorder: ClipRecorder;
+    try {
+      recorder = new ClipRecorder(stream, kind, done => {
+        stopPicture?.();
+        recordingRef.current = null;
+        setElapsedMs(null);
+        onRecordedRef.current(done);
+      });
+    } catch (error) {
+      // The browser would not record the stream: the camera's picture stops being drawn, and the page says so.
       stopPicture?.();
-      recordingRef.current = null;
-      setElapsedMs(null);
-      onRecordedRef.current(done);
-    });
+      setProblem(microphoneProblem(error));
+      return;
+    }
     recordingRef.current = { recorder, ...(stopPicture && { stopPicture }) };
     setElapsedMs(0);
   };

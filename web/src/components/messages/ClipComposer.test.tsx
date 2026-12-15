@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClipRecorder, openMicrophone, pictureTrack } from '../../clips/recorder';
 import type { Recording } from '../../clips/recorder';
@@ -60,9 +61,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function compose(hasCamera = false) {
+function compose(hasCamera = false, wrapper?: typeof StrictMode) {
   const props = { onClose: vi.fn(), onSent: vi.fn(), onSound: vi.fn() };
-  render(<ClipComposer hasCamera={hasCamera} {...props} />);
+  render(<ClipComposer hasCamera={hasCamera} {...props} />, { wrapper });
   return props;
 }
 
@@ -225,5 +226,32 @@ describe('ClipComposer', () => {
     expect(screen.getByRole('meter', { name: 'Microphone level' })).toHaveValue(40);
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(close).toHaveBeenCalled();
+  });
+
+  it('keeps the recording to play back under StrictMode, which runs effects twice in development', async () => {
+    compose(false, StrictMode);
+    await recordVoice();
+    act(() => finish(RECORDING));
+    expect(screen.getByText('0:00 / 0:04')).toBeInTheDocument();
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+  });
+
+  it('stops drawing the camera picture, and says so, when the recording cannot start', async () => {
+    const stopPicture = vi.fn();
+    vi.mocked(pictureTrack).mockReturnValue({
+      track: track('video') as unknown as MediaStreamTrack,
+      stop: stopPicture
+    });
+    vi.mocked(ClipRecorder).mockImplementation(function () {
+      throw new DOMException('', 'NotSupportedError');
+    });
+    compose(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Video' }));
+    await settle();
+    fireEvent.load(screen.getByRole('img', { name: 'What the camera sees' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Record' }));
+    expect(stopPicture).toHaveBeenCalledOnce();
+    expect(screen.getByRole('alert')).toHaveTextContent('microphone');
+    expect(screen.getByRole('button', { name: 'Record' })).toBeEnabled();
   });
 });
