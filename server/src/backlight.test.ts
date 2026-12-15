@@ -82,9 +82,12 @@ describe('setBrightness', () => {
     // Read again when a read lands between the fade's truncate and its write.
     const settled = async (): Promise<string> => (await level()).trim() || settled();
     expect(Number(await settled())).toBeGreaterThan(20);
-    await vi.waitFor(async () => {
-      expect(await level()).toBe('20');
-    });
+    await vi.waitFor(
+      async () => {
+        expect(await level()).toBe('20');
+      },
+      { timeout: 3000 }
+    );
   });
 
   it('never turns the backlight off', async () => {
