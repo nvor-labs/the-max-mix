@@ -8,6 +8,15 @@ import { runCommand } from './run-command.ts';
 import type { Run } from './run-command.ts';
 
 const LIST_TIMEOUT_MS = 10_000;
+/** How long no camera is believed before asking again, since rpicam-hello may fail once (on a busy first boot, say). */
+export const RECHECK_MS = 60_000;
+/** A stopped rpicam-vid gets this long to quit before it is killed. */
+export const KILL_AFTER_MS = 2000;
+/**
+ * The longest a new rpicam-vid waits for the one before it to end. A Pi 5 camera takes one process at a time, so the new
+ * one waits; but one that never ends must not keep the camera off for good.
+ */
+export const EXIT_WAIT_MS = 5000;
 /** The camera goes off after this long however many are watching, so it is never left on. */
 const MAX_WATCH_MS = 3 * 60_000;
 /** A frame is some hundred kilobytes; more than this without the end of one is not a JPEG stream. */
@@ -70,7 +79,8 @@ const COMMANDS: Record<CameraMode, readonly string[]> = { scan: STREAM_COMMAND, 
 export interface CameraProcess {
   stdout: { on: (event: 'data', listener: (chunk: Buffer) => void) => unknown };
   on: (event: 'close' | 'error', listener: () => void) => unknown;
-  kill: () => unknown;
+  /** SIGTERM when no signal is given. */
+  kill: (signal?: NodeJS.Signals) => unknown;
 }
 
 export type Start = (argv: readonly string[]) => CameraProcess;
@@ -120,11 +130,22 @@ export interface Viewer {
   end: () => void;
 }
 
+/** A stopped rpicam-vid that may still hold the camera, and the timers that kill it and stop waiting for it. */
+interface Quitting {
+  process: CameraProcess;
+  kill: NodeJS.Timeout;
+  giveUp: NodeJS.Timeout;
+}
+
 export class Camera {
   private found: Promise<boolean> | undefined;
   private readonly viewers = new Set<Viewer>();
-  private running: CameraProcess | undefined;
+  /** The rpicam-vid whose frames the viewers get. */
+  private running: { process: CameraProcess; mode: CameraMode } | undefined;
+  /** The mode the newest viewer asked for. */
   private mode: CameraMode = 'scan';
+  /** No new rpicam-vid starts while this one is quitting. */
+  private quitting: Quitting | undefined;
   private limit: NodeJS.Timeout | undefined;
   private readonly run: Run;
   private readonly start: Start;
@@ -137,42 +158,92 @@ export class Camera {
   }
 
   private async find(): Promise<boolean> {
-    const result = await this.run(['rpicam-hello', '--list-cameras'], '', LIST_TIMEOUT_MS);
-    return result.code === 0 && hasCamera(`${result.stdout}\n${result.stderr}`);
+    try {
+      const result = await this.run(['rpicam-hello', '--list-cameras'], '', LIST_TIMEOUT_MS);
+      return result.code === 0 && hasCamera(`${result.stdout}\n${result.stderr}`);
+    } catch {
+      return false;
+    }
   }
 
   private turnOn(mode: CameraMode): void {
     const process = this.start(COMMANDS[mode]);
-    this.mode = mode;
     const splitter = new FrameSplitter();
-    this.running = process;
+    this.running = { process, mode };
     process.stdout.on('data', chunk => {
       for (const frame of splitter.push(chunk)) for (const viewer of this.viewers) viewer.frame(frame);
     });
     const ended = () => {
-      if (this.running !== process) return;
+      this.quit(process);
+      if (this.running?.process !== process) return;
       this.running = undefined;
       clearTimeout(this.limit);
-      const watching = [...this.viewers];
-      this.viewers.clear();
-      for (const viewer of watching) viewer.end();
+      this.endAll();
     };
     process.on('close', ended);
     // rpicam-vid is missing or would not start.
     process.on('error', ended);
-    this.limit = setTimeout(() => process.kill(), this.maxWatchMs);
+    this.limit = setTimeout(() => {
+      // Everyone first, so the camera does not start again for them as this one quits.
+      this.endAll();
+      this.turnOff();
+    }, this.maxWatchMs);
+  }
+
+  /** Tells everyone watching that the camera stopped. */
+  private endAll(): void {
+    const watching = [...this.viewers];
+    this.viewers.clear();
+    for (const viewer of watching) viewer.end();
+  }
+
+  /** Asks rpicam-vid to quit, and kills it when it does not. */
+  private stop(process: CameraProcess): void {
+    if (this.quitting) {
+      clearTimeout(this.quitting.kill);
+      clearTimeout(this.quitting.giveUp);
+    }
+    this.quitting = {
+      process,
+      kill: setTimeout(() => process.kill('SIGKILL'), KILL_AFTER_MS),
+      giveUp: setTimeout(() => {
+        this.quit(process);
+      }, EXIT_WAIT_MS)
+    };
+    process.kill();
+  }
+
+  /** `process` has ended (or is given up on): the camera starts again for whoever is waiting for it. */
+  private quit(process: CameraProcess): void {
+    if (this.quitting?.process !== process) return;
+    clearTimeout(this.quitting.kill);
+    clearTimeout(this.quitting.giveUp);
+    this.quitting = undefined;
+    if (this.viewers.size > 0 && !this.running) this.turnOn(this.mode);
   }
 
   private turnOff(): void {
     clearTimeout(this.limit);
-    this.running?.kill();
+    const running = this.running;
     this.running = undefined;
+    if (running) this.stop(running.process);
   }
 
-  /** Whether the Pi has a camera. Asked once: a camera on a ribbon cable is not plugged in while the Pi runs. */
+  /**
+   * Whether the Pi has a camera. A camera on a ribbon cable is not plugged in while the Pi runs, so one found is kept;
+   * none found is asked again after RECHECK_MS, in case rpicam-hello only failed that once.
+   */
   available(): Promise<boolean> {
-    this.found ??= this.find();
-    return this.found;
+    if (this.found) return this.found;
+    const found = this.find();
+    this.found = found;
+    void found.then(isFound => {
+      if (isFound) return;
+      setTimeout(() => {
+        if (this.found === found) this.found = undefined;
+      }, RECHECK_MS);
+    });
+    return found;
   }
 
   /**
@@ -181,13 +252,10 @@ export class Camera {
    */
   watch(viewer: Viewer, mode: CameraMode = 'scan'): () => void {
     this.viewers.add(viewer);
-    if (this.running && this.mode !== mode) {
-      clearTimeout(this.limit);
-      const old = this.running;
-      this.running = undefined;
-      old.kill();
-    }
-    if (!this.running) this.turnOn(mode);
+    this.mode = mode;
+    if (this.running && this.running.mode !== mode) this.turnOff();
+    // While an rpicam-vid is still quitting, the camera starts once it has (quit).
+    if (!this.running && !this.quitting) this.turnOn(mode);
     return () => {
       this.viewers.delete(viewer);
       if (this.viewers.size === 0) this.turnOff();

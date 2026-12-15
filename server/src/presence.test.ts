@@ -9,6 +9,8 @@ const PIXEL = { address: 'E8:D5:2B:24:44:F9', name: 'Pixel 8a', pairedAt: 2 };
 
 function setUp(options: { phones?: (typeof PHONE)[]; isScanFailing?: boolean } = {}) {
   const heard = { lastSeen: null as number | null, connected: false };
+  /** How far the wall clock is off the fake timers' time, as it is on a Pi without a real-time clock before NTP. */
+  const wall = { offset: 0 };
   const signals: AbortSignal[] = [];
   const scan = vi.fn((signal: AbortSignal) => {
     signals.push(signal);
@@ -32,12 +34,13 @@ function setUp(options: { phones?: (typeof PHONE)[]; isScanFailing?: boolean } =
     scan,
     isAnswering,
     log,
-    now: () => Date.now(),
+    now: () => Date.now() + wall.offset,
+    clock: () => Date.now(),
     watchMs: 120_000,
     checkingMs: 8000,
     awayAfterMs: 120_000
   });
-  return { presence, heard, scan, signals, log, devices, isAnswering };
+  return { presence, heard, wall, scan, signals, log, devices, isAnswering };
 }
 
 /** A ping that takes 5 s, as l2ping does, answering with what `answers` says for that address at the time. */
@@ -186,6 +189,21 @@ describe('Presence', () => {
     expect(isAnswering).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(2000);
     expect(isAnswering).toHaveBeenCalledTimes(1);
+    presence.stop();
+  });
+
+  it('keeps pinging when the wall clock jumps back, and keeps checking a new watch for its first seconds', async () => {
+    const { presence, isAnswering, wall } = setUp();
+    presence.start();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(isAnswering).toHaveBeenCalledTimes(2);
+    wall.offset = -60 * 60_000;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(isAnswering).toHaveBeenCalledTimes(3);
+    presence.watch();
+    wall.offset = 0;
+    expect((await presence.status()).isChecking).toBe(true);
+    presence.unwatch();
     presence.stop();
   });
 

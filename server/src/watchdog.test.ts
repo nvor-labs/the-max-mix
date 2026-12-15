@@ -3,7 +3,7 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { chromiumPid, MAX_STALE_MS, monotonicNow, STALE_MS, Watchdog } from './watchdog.ts';
+import { chromiumPid, FIRST_BEAT_MS, MAX_STALE_MS, monotonicNow, STALE_MS, Watchdog } from './watchdog.ts';
 
 function setup() {
   const state = { now: 0, pid: 100 as number | null, stopped: [] as number[], logs: [] as string[] };
@@ -23,10 +23,36 @@ function setup() {
 }
 
 describe('Watchdog', () => {
-  it('leaves Chromium alone until the app has sent a heartbeat', async () => {
+  it('restarts a Chromium whose app never sent a heartbeat, twice at most', async () => {
     const { state, watchdog } = setup();
     await watchdog.check();
-    state.now = 10 * STALE_MS;
+    state.now = FIRST_BEAT_MS - 1;
+    expect(await watchdog.check()).toBe(false);
+    state.now = FIRST_BEAT_MS;
+    expect(await watchdog.check()).toBe(true);
+    // The next Chromium gets twice as long, and after that one too stays silent, the watchdog waits for a heartbeat:
+    // a kiosk with no screen sends none, and is not restarted all day.
+    state.pid = 200;
+    await watchdog.check();
+    state.now = 3 * FIRST_BEAT_MS - 1;
+    expect(await watchdog.check()).toBe(false);
+    state.now = 3 * FIRST_BEAT_MS;
+    expect(await watchdog.check()).toBe(true);
+    state.pid = 300;
+    await watchdog.check();
+    state.now = 100 * FIRST_BEAT_MS;
+    expect(await watchdog.check()).toBe(false);
+    expect(state.stopped).toEqual([100, 200]);
+  });
+
+  it('gives a Chromium already running when the service starts the first wait too', async () => {
+    const { state, watchdog } = setup();
+    state.now = 60 * 60_000;
+    await watchdog.check();
+    state.now += FIRST_BEAT_MS - 1;
+    expect(await watchdog.check()).toBe(false);
+    watchdog.beat();
+    state.now += STALE_MS - 1;
     expect(await watchdog.check()).toBe(false);
     expect(state.stopped).toEqual([]);
   });
@@ -53,6 +79,18 @@ describe('Watchdog', () => {
     state.now = 10 * 60_000 + STALE_MS;
     expect(await watchdog.check()).toBe(true);
     expect(state.stopped).toEqual([100]);
+  });
+
+  it('keeps the whole time away when a heartbeat sent just before arrives after it', async () => {
+    const { state, watchdog } = setup();
+    await watchdog.check();
+    watchdog.beat();
+    watchdog.away(10 * 60_000);
+    watchdog.beat();
+    state.now = 10 * 60_000 + STALE_MS - 1;
+    expect(await watchdog.check()).toBe(false);
+    state.now = 10 * 60_000 + STALE_MS;
+    expect(await watchdog.check()).toBe(true);
   });
 
   it('gives a new Chromium the whole wait, and leaves a stopped one alone', async () => {

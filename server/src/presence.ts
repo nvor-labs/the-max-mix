@@ -17,6 +17,7 @@
 import type { MessageBus } from 'dbus-native';
 import type { PairedPhone } from './phone-pairing.ts';
 import { ignoreFailure, untilConnected } from './system-bus.ts';
+import { monotonicNow } from './watchdog.ts';
 
 const ADAPTER = '/org/bluez/hci0';
 const WATCH_MS = 2 * 60 * 1000;
@@ -56,7 +57,13 @@ export interface PresenceOptions {
   isAnswering: (address: string) => Promise<boolean>;
   /** A line for the Bluetooth log in the debug console. */
   log: (message: string) => void;
+  /** The time (ms since 1970), which bluetooth-monitor.ts notes when a phone was heard by, and the app is told. */
   now?: () => number;
+  /**
+   * A clock that only moves forward (monotonicNow), for when pings are due and how long a watch has run: the time jumps
+   * when NTP first syncs, and a jump back would hold off every ping until the time caught up.
+   */
+  clock?: () => number;
   watchMs?: number;
   checkingMs?: number;
   awayAfterMs?: number;
@@ -67,7 +74,7 @@ export interface PresenceOptions {
 /** Each saved phone's classic pings. */
 interface PingState {
   misses: number;
-  /** When it is next due a ping (ms since 1970). */
+  /** When it is next due a ping (on the clock). */
   nextAt: number;
   /** When it last answered one, or null. */
   answeredAt: number | null;
@@ -83,6 +90,7 @@ export function pingInterval(misses: number, pingMs = PING_MS, pingMaxMs = PING_
 export class Presence {
   private readonly options: PresenceOptions;
   private readonly now: () => number;
+  private readonly clock: () => number;
   private current: PhonePresence[] = [];
   private scanning: AbortController | null = null;
   private watchStartedAt: number | null = null;
@@ -98,6 +106,7 @@ export class Presence {
   constructor(options: PresenceOptions) {
     this.options = options;
     this.now = options.now ?? (() => Date.now());
+    this.clock = options.clock ?? monotonicNow;
   }
 
   private async scan(controller: AbortController): Promise<void> {
@@ -162,7 +171,7 @@ export class Presence {
     this.isPinging = false;
     if (!this.isStarted) return;
     const next = Math.min(...Array.from(this.pings.values(), state => state.nextAt));
-    const wait = Number.isFinite(next) ? Math.max(next - this.now(), 1000) : (this.options.pingMs ?? PING_MS);
+    const wait = Number.isFinite(next) ? Math.max(next - this.clock(), 1000) : (this.options.pingMs ?? PING_MS);
     this.pingTimer = setTimeout(() => {
       this.pingSoon();
     }, wait);
@@ -181,9 +190,9 @@ export class Presence {
         const state = this.pings.get(phone.address) ?? { misses: 0, nextAt: 0, answeredAt: null };
         this.pings.set(phone.address, state);
         const device = devices.find(known => known.address === phone.address);
-        const at = this.now();
+        const at = this.clock();
         const heardAt = device?.lastSeen ?? null;
-        if (device?.connected || (heardAt !== null && at - heardAt < pingMs)) {
+        if (device?.connected || (heardAt !== null && this.now() - heardAt < pingMs)) {
           state.misses = 0;
           state.nextAt = at + pingMs;
           continue;
@@ -238,7 +247,7 @@ export class Presence {
       for (const state of this.pings.values()) state.nextAt = 0;
       this.pingSoon();
     }
-    this.watchStartedAt ??= this.now();
+    this.watchStartedAt ??= this.clock();
     clearTimeout(this.watchTimer);
     this.watchTimer = setTimeout(() => {
       this.unwatch();
@@ -266,7 +275,7 @@ export class Presence {
       this.options.log(`Presence: ${String(error)}`);
     }
     const startedAt = this.watchStartedAt;
-    const isChecking = startedAt !== null && this.now() - startedAt < (this.options.checkingMs ?? CHECKING_MS);
+    const isChecking = startedAt !== null && this.clock() - startedAt < (this.options.checkingMs ?? CHECKING_MS);
     return { isChecking, phones: this.current };
   }
 }
