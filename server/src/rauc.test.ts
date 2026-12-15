@@ -1,7 +1,9 @@
 // @vitest-environment node
+/* eslint-disable unicorn/prefer-event-target -- dbus-native's connection is an EventEmitter, so the stand-in is one. */
+import { EventEmitter } from 'node:events';
 import type { MessageBus } from 'dbus-native';
-import { describe, expect, it, vi } from 'vitest';
-import { inspectedVersion, raucOverDbus, toProgress, toSlot } from './rauc.ts';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { INSTALL_TIMEOUT_MS, inspectedVersion, raucOverDbus, toProgress, toSlot } from './rauc.ts';
 import type { Progress } from './rauc.ts';
 
 interface Call {
@@ -10,8 +12,11 @@ interface Call {
   body: unknown[] | undefined;
 }
 
-/** RAUC on a fake system bus: `completed` is the code its Completed signal sends after an install. */
-function fakeRauc(completed = 0) {
+/**
+ * RAUC on a fake system bus: `completed` is the code its Completed signal sends after an install, or null when it never
+ * sends one.
+ */
+function fakeRauc(completed: number | null = 0) {
   const calls: Call[] = [];
   const handlers: Record<string, (...args: unknown[]) => void> = {};
   const removed: string[] = [];
@@ -21,8 +26,10 @@ function fakeRauc(completed = 0) {
     Operation: 'idle',
     LastError: 'Failed to download bundle: 404'
   };
+  const connection = new EventEmitter();
   const bus = {
     name: ':1.42',
+    connection,
     invoke: (message: { interface?: string; member?: string; body?: unknown[] }) => {
       calls.push({ interface: message.interface, member: message.member, body: message.body });
       switch (message.member) {
@@ -42,7 +49,7 @@ function fakeRauc(completed = 0) {
           setImmediate(() => {
             handlers['PropertiesChanged']?.('de.pengutronix.rauc.Installer', { Progress: [40, 'Copying image', 1] });
             handlers['PropertiesChanged']?.('de.pengutronix.rauc.Installer', { Operation: 'installing' });
-            handlers['Completed']?.(completed);
+            if (completed !== null) handlers['Completed']?.(completed);
           });
           return Promise.resolve();
         }
@@ -65,7 +72,7 @@ function fakeRauc(completed = 0) {
       }),
     close: () => Promise.resolve()
   };
-  return { bus: bus as unknown as MessageBus, calls, removed };
+  return { bus: bus as unknown as MessageBus, calls, removed, connection };
 }
 
 describe('raucOverDbus', () => {
@@ -102,6 +109,44 @@ describe('raucOverDbus', () => {
     await expect(rauc.install('https://example.test/b.raucb', vi.fn())).rejects.toThrow(
       'Failed to download bundle: 404'
     );
+  });
+
+  it('gives up on an install that RAUC never finishes, and stops listening', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { bus, removed, connection } = fakeRauc(null);
+    const rauc = await raucOverDbus(bus);
+    const installing = rauc.install('https://example.test/b.raucb', vi.fn());
+    const rejection = expect(installing).rejects.toThrow('RAUC did not finish the install in 40 minutes.');
+    await vi.advanceTimersByTimeAsync(INSTALL_TIMEOUT_MS - 1000);
+    expect(removed).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1000);
+    await rejection;
+    expect(removed).toHaveLength(2);
+    expect(connection.listenerCount('close')).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('gives up on an install when the system bus goes away', async () => {
+    const { bus, connection } = fakeRauc(null);
+    const rauc = await raucOverDbus(bus);
+    const installing = rauc.install('https://example.test/b.raucb', vi.fn());
+    await new Promise(resolve => setImmediate(resolve));
+    connection.emit('close', new Error('read ECONNRESET'));
+    await expect(installing).rejects.toThrow('The system bus closed during the install: read ECONNRESET');
+    expect(connection.listenerCount('close')).toBe(0);
+  });
+
+  it('fails with the bus’s own error when it goes away before the install has started', async () => {
+    const { bus, connection } = fakeRauc();
+    const rauc = await raucOverDbus(bus);
+    bus.invoke = () => {
+      connection.emit('close');
+      return Promise.reject(new Error('The connection closed.'));
+    };
+    await expect(rauc.install('https://example.test/b.raucb', vi.fn())).rejects.toThrow('The connection closed.');
   });
 
   it('marks slots', async () => {
