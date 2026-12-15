@@ -1,0 +1,257 @@
+/* The technical debug console stays dark regardless of appearance. */
+.debug-console {
+  --focus: #b9d879;
+  height: calc(100dvh - 32px);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid rgb(255 255 255 / 12%);
+  border-radius: 16px;
+  background: #0b0d0b;
+  color: #e5e7e1;
+  color-scheme: dark;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  user-select: text;
+}
+.debug-console-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.debug-console-header h2 {
+  font-size: 13px;
+  font-weight: 700;
+}
+.debug-console-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.debug-console-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 60px;
+  min-width: 60px;
+  padding: 0 14px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 8%);
+}
+.debug-console-actions button:disabled {
+  opacity: 0.4;
+}
+.debug-console-actions .debug-console-close {
+  padding: 0 12px;
+}
+.debug-console-tabs {
+  display: flex;
+  gap: 4px;
+  margin-left: 16px;
+}
+.debug-console-tabs button {
+  min-height: 60px;
+  min-width: 60px;
+  padding: 0 18px;
+  border-radius: 10px;
+  color: #9aa194;
+  font-weight: 700;
+}
+.debug-console-tabs button[aria-selected='true'] {
+  background: rgb(255 255 255 / 8%);
+  box-shadow: inset 0 -3px 0 var(--focus);
+  color: #e5e7e1;
+}
+/* What one tab shows, filling the console under the header so its log takes whatever the rows above leave. */
+.debug-console-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+/* The seconds left before the kiosk restarts into an installed update, large enough to read across the room. */
+.app-modal-panel .restart-countdown-seconds {
+  margin: 8px 0 4px;
+  font-size: 96px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  text-align: center;
+}
+/* How far an update someone started has got, small under its status line on the About page. */
+.update-progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin-top: 8px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 15%);
+  appearance: none;
+}
+.update-progress::-webkit-progress-bar {
+  background: transparent;
+}
+.update-progress::-webkit-progress-value {
+  border-radius: 3px;
+  background: var(--focus);
+  transition: width 0.3s ease;
+}
+/* No percentage to show (the kiosk reports none while it copies the system image): a band that runs along the bar. */
+.update-progress:indeterminate {
+  background:
+    linear-gradient(90deg, transparent, var(--focus), transparent) no-repeat,
+    rgb(255 255 255 / 15%);
+  background-size:
+    40% 100%,
+    auto;
+  animation: update-progress-working 1.6s ease-in-out infinite;
+}
+@keyframes update-progress-working {
+  from {
+    background-position:
+      -70% 0,
+      0 0;
+  }
+  to {
+    background-position:
+      170% 0,
+      0 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .update-progress:indeterminate {
+    background-position:
+      50% 0,
+      0 0;
+    animation: none;
+  }
+}
+.debug-status {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 4px 16px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgb(255 255 255 / 10%);
+}
+.debug-status div {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+.debug-status .debug-status-wide {
+  grid-column: 1 / -1;
+}
+.debug-status dt {
+  flex-shrink: 0;
+  color: #9aa194;
+}
+.debug-status dd {
+  overflow-wrap: anywhere;
+}
+.debug-empty {
+  color: #9aa194;
+}
+.debug-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 24px;
+  padding: 4px 0;
+  border-bottom: 1px solid rgb(255 255 255 / 10%);
+}
+.debug-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+.debug-options input {
+  width: 22px;
+  height: 22px;
+}
+.debug-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px 0 8px;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 8%);
+}
+.debug-options-alert {
+  color: #fcd34d;
+}
+.debug-http-groups {
+  gap: 0 24px;
+}
+.debug-options label:has(input:disabled) {
+  opacity: 0.4;
+}
+.debug-bluetooth {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.debug-bluetooth-error {
+  color: #fda4af;
+}
+.debug-bluetooth-button {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid rgb(255 255 255 / 20%);
+  border-radius: 8px;
+}
+.debug-bluetooth-button:disabled {
+  opacity: 0.4;
+}
+.debug-bluetooth-devices {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+.debug-bluetooth-devices th {
+  color: #9aa194;
+  font-weight: normal;
+}
+.debug-bluetooth-devices th,
+.debug-bluetooth-devices td {
+  padding: 3px 12px 3px 0;
+  overflow-wrap: anywhere;
+}
+.debug-log {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.debug-entry {
+  display: grid;
+  grid-template-columns: 64px 64px 1fr;
+  gap: 8px;
+  padding: 3px 0;
+  border-bottom: 1px solid rgb(255 255 255 / 4%);
+}
+.debug-entry-time,
+.debug-entry-source,
+.debug-entry-count {
+  color: #9aa194;
+}
+.debug-entry-message {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.debug-entry-warn .debug-entry-message {
+  color: #fcd34d;
+}
+.debug-entry-error .debug-entry-message {
+  color: #fda4af;
+}

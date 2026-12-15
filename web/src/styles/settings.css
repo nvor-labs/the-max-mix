@@ -1,0 +1,630 @@
+/*
+  Settings: a wide two-column dialog, the sections on the left and the chosen one's page on the right. The navigation
+  always fits the 1024x600 screen; only the page scrolls. A real 1280x800 window (not the kiosk, which scales its page)
+  gets the roomier sizes in the media query in settings-dialogs.css.
+*/
+.settings-panel {
+  display: grid;
+  grid-template-columns: minmax(220px, 28%) minmax(0, 1fr);
+  max-width: 960px;
+  height: min(640px, calc(100dvh - 32px - var(--keyboard-height, 0px)));
+  padding: 0;
+  overflow: hidden;
+}
+/* In the Settings tab the same two columns fill the screen under the header, with no dialog frame around them. */
+.settings-panel.settings-tab {
+  flex: 1;
+  width: 100%;
+  max-width: none;
+  height: auto;
+  min-height: 0;
+  padding-top: var(--float-bar);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+/* One plain page under the floating tab bar: the navigation has no column of its own. */
+.settings-tab .settings-nav {
+  border-right: 0;
+  background: none;
+}
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 20px 16px;
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-raised) 50%, var(--surface));
+}
+.settings-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* On an owned kiosk (General and Countdown too), seven pages fit the 7" screen's 534px under the header: 60px rows, 4px
+  apart, 12px above and below. */
+@media (width < 1200px), (height < 760px) {
+  .settings-nav:has(li:nth-child(7)) {
+    padding-block: 12px;
+  }
+  .settings-nav-list:has(> li:nth-child(7)) {
+    gap: 4px;
+  }
+}
+.settings-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 650;
+  text-align: left;
+  transition:
+    background 160ms,
+    border-color 160ms;
+}
+.settings-nav-item svg {
+  color: var(--muted);
+}
+.settings-nav-item[aria-current='page'] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  box-shadow: var(--glow);
+  font-weight: 750;
+}
+.settings-nav-item[aria-current='page'] svg {
+  color: var(--accent);
+}
+.settings-content {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+/* The page has no header (the navigation names it), so the Saved tick floats in its top corner, over the page. */
+.settings-save-note {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  z-index: 1;
+  font-size: 16px;
+  pointer-events: none;
+}
+.settings-save-note:empty {
+  display: none;
+}
+.settings-save-note > * {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--shadow) 14%, transparent);
+}
+.settings-content-body {
+  flex: 1;
+  min-height: 0;
+  padding: 20px 36px 24px 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/*
+  A page that runs past the bottom shows a wide bar in the chosen colour, so it is plain there is more below; a page
+  that fits shows none. Drawn with the -webkit- scrollbar rules, as the standard scrollbar-width tops out at a thin
+  square bar (and setting it would make Chromium ignore these).
+*/
+.settings-content-body::-webkit-scrollbar {
+  width: 20px;
+}
+.settings-content-body::-webkit-scrollbar-track {
+  margin: 12px 0;
+  border: 4px solid transparent;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 12%);
+  background-clip: padding-box;
+}
+.settings-content-body::-webkit-scrollbar-thumb {
+  min-height: 60px;
+  border: 4px solid transparent;
+  border-radius: 999px;
+  background: var(--accent);
+  background-clip: padding-box;
+}
+.settings-stack,
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+/* A page: its sections one under another, far enough apart to read as separate settings, no wider than reads well. */
+.settings-stack {
+  gap: 32px;
+  max-width: 760px;
+}
+.settings-group {
+  gap: 10px;
+}
+.settings-group-title,
+.settings-box-title {
+  font-size: 17px;
+  font-weight: 700;
+}
+/*
+  A setting's section (SettingsSection): its heading, with a switch or small button straight after the words, the line
+  saying what it does, and its own control. Pages are columns of these, no wider than reads well.
+*/
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.settings-section-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 48px;
+}
+.settings-section-title {
+  font-size: 20px;
+  font-weight: 750;
+  letter-spacing: -0.2px;
+}
+.settings-section-caption {
+  max-width: 36em;
+  margin-top: -8px;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1.35;
+}
+/* A short list of values as pills (SettingsChips). */
+.settings-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.settings-panel .settings-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 60px;
+  padding: 0 22px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 650;
+  transition:
+    background 160ms,
+    border-color 160ms;
+}
+.settings-chip[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--play-fill);
+  box-shadow: var(--glow);
+  color: var(--accent-ink);
+  font-weight: 750;
+}
+/*
+  Two large choices side by side (General's language and time format), each showing what it gives: the language's flag
+  and name, or the clock as that format writes it with the format's name under it.
+*/
+.settings-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.settings-panel .settings-choice {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 88px;
+  padding: 14px 22px;
+  border: 2px solid var(--border);
+  border-radius: 22px;
+  background: var(--surface-raised);
+  color: var(--ink);
+  text-align: left;
+  transition:
+    background 160ms,
+    border-color 160ms;
+}
+.settings-panel .settings-choice.is-stacked {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+}
+.settings-choice[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: var(--glow);
+}
+.settings-choice .settings-choice-flag {
+  width: 48px;
+  border-radius: 6px;
+}
+.settings-choice-name {
+  font-size: 22px;
+  font-weight: 750;
+}
+.settings-choice-clock {
+  font-size: 32px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.5px;
+  line-height: 1.1;
+}
+.settings-choice[aria-pressed='true'] .settings-choice-clock {
+  color: var(--accent);
+}
+.settings-choice-note {
+  color: var(--muted);
+  font-size: 16px;
+  font-weight: 650;
+}
+/* Where the kiosk is (General): its postcode and town, shown only, and Set location beside them. */
+.settings-location {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background: var(--surface);
+}
+.settings-location-values {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
+}
+.settings-location-values dt {
+  color: var(--muted);
+  font-size: 16px;
+  font-weight: 650;
+}
+.settings-location-values dd {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin: 4px 0 0;
+  font-size: 20px;
+  font-weight: 750;
+}
+.settings-panel .settings-location-set {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 60px;
+  padding: 0 22px;
+  border-radius: 18px;
+  background: var(--play-fill);
+  color: var(--accent-ink);
+  font-size: 18px;
+  font-weight: 750;
+}
+/* Set location's QR code, under what to do with it. */
+.location-dialog-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 0 16px;
+  text-align: center;
+}
+.location-dialog-code {
+  width: min(40vh, 300px);
+  height: min(40vh, 300px);
+  border-radius: 16px;
+}
+/* A country's flag (CountryFlag): 32px wide in a row's icon box, text-sized beside words. */
+.country-flag {
+  display: inline-flex;
+  flex-shrink: 0;
+  overflow: hidden;
+  width: 32px;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 20%);
+}
+.country-flag-art {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.settings-box {
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface-raised);
+}
+.settings-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.settings-status-icon {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin-top: 0.15em;
+}
+/* The About page fills the page's height, so the Debug console button sits at its bottom. */
+.about-page {
+  min-height: 100%;
+}
+.about-debug {
+  margin-top: auto;
+}
+/* Notices > Parcels: which ones show and how long delivered ones stay, under the switch. */
+.parcels-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+/* Notices > Parcels while the owner has no Parcel API key: the steps, and the code for the settings site's account page. */
+.parcels-setup {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 24px;
+}
+.parcels-setup-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+}
+.parcels-setup-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 20px;
+}
+.parcels-setup-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-left: 1.4em;
+  font-size: 17px;
+  list-style: decimal;
+}
+.parcels-setup-qr {
+  flex-shrink: 0;
+  width: 168px;
+  height: 168px;
+  border-radius: 12px;
+}
+/* Eight 60px swatches fit one row on the 7" screen with this gap. */
+.settings-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 4px;
+}
+.settings-swatches .colour-swatch {
+  display: grid;
+  place-items: center;
+}
+/*
+  The Appearance page's samples of the player (AppearanceSettings): a cover, the title in the accent, the progress bar
+  and the play button in the fill, each painted with its own colours; with Dynamic on, the album art's beside it.
+*/
+.colour-samples {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+  margin-top: 6px;
+}
+.colour-sample {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+.colour-sample-player {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px 12px 12px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+}
+.colour-sample-art {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  background: var(--surface-raised);
+  color: var(--muted);
+}
+.colour-sample-art.has-art {
+  background: var(--sample-art);
+}
+.colour-sample-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.colour-sample-title {
+  color: var(--sample-accent);
+  font-size: 17px;
+  font-weight: 750;
+}
+.colour-sample-artist {
+  color: var(--muted);
+  font-size: 14px;
+}
+.colour-sample-bar {
+  height: 5px;
+  margin-top: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--border);
+}
+.colour-sample-progress {
+  display: block;
+  width: 42%;
+  height: 100%;
+  background: var(--sample-fill);
+}
+.colour-sample-play {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--sample-fill);
+  color: var(--sample-ink);
+}
+.colour-sample-caption {
+  padding-left: 4px;
+  color: var(--muted);
+  font-size: 15px;
+}
+.colour-swatch-tick {
+  width: 28px;
+  height: 28px;
+  color: #fff;
+  stroke-width: 3;
+  filter: drop-shadow(0 0 2px rgb(0 0 0 / 60%));
+}
+/* The button is the 60px touch target; the track drawn inside it is slimmer. */
+.settings-panel .settings-switch {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 84px;
+  min-width: 84px;
+  height: 60px;
+  min-height: 60px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.settings-switch-track {
+  position: relative;
+  width: 84px;
+  height: 48px;
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  background: var(--surface-raised);
+  transition:
+    background 160ms,
+    border-color 160ms;
+}
+.settings-switch-thumb {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition:
+    transform 160ms,
+    background 160ms;
+}
+.settings-switch[aria-checked='true'] .settings-switch-track {
+  border-color: transparent;
+  background: var(--play-fill);
+  box-shadow: var(--glow);
+}
+.settings-switch[aria-checked='true'] .settings-switch-thumb {
+  background: var(--accent-ink);
+  transform: translateX(36px);
+}
+/*
+  The Screen page: the brightness column on the left, the page's full height whatever is beside it, beside quiet hours
+  over the sleep delay. Quiet hours switched on can run past the bottom; the page then scrolls, and the column stays as
+  tall as the page.
+*/
+.screen-settings {
+  display: flex;
+  align-items: stretch;
+  gap: 40px;
+  max-width: 760px;
+  height: 100%;
+}
+.screen-settings > .settings-stack {
+  flex: 1;
+  min-width: 0;
+}
+/*
+  Brightness as a tall column that fills from the bottom as it brightens. The range input lies over all of it, unseen
+  and upright, so a touch anywhere on the column sets it and a drag follows the finger.
+*/
+.brightness-setting {
+  display: flex;
+  flex-shrink: 0;
+}
+.brightness-column {
+  position: relative;
+  width: 104px;
+  min-height: 168px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 26px;
+  background: var(--surface-raised);
+}
+.brightness-column:has(.brightness-range:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+}
+.brightness-fill {
+  position: absolute;
+  inset: auto 0 0;
+  height: var(--brightness);
+  background: var(--play-fill);
+  box-shadow: var(--glow);
+}
+.brightness-sun {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  width: 28px;
+  height: 28px;
+  transform: translateX(-50%);
+  color: var(--ink);
+}
+.brightness-value {
+  position: absolute;
+  inset: auto 0 14px;
+  color: var(--accent-ink);
+  font-size: 20px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.brightness-range {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  touch-action: none;
+  writing-mode: vertical-lr;
+  direction: rtl;
+}

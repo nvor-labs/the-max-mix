@@ -1,0 +1,270 @@
+/*
+  What a tab shows fills the screen; the hidden ones keep their state but take no room. No tab has a header band: the
+  tab bar floats over each (.floating-bar), and what the tab shows is pushed down by --float-bar, so its background runs
+  up behind the bar.
+*/
+.app-tab-panel {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.app-tab-panel[hidden] {
+  display: none;
+}
+/*
+  What a tab shows in its place when it failed to draw (ErrorBoundary.tsx): a line saying so and a large button to try
+  again, centred under the tab bar.
+*/
+.tab-failed {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  padding: calc(var(--float-bar) + 16px) 32px 24px;
+  color: var(--muted);
+  font-size: 22px;
+  text-align: center;
+}
+.tab-failed .button {
+  min-height: 72px;
+  padding: 0 32px;
+  font-size: 20px;
+}
+@media (height <= 640px) {
+  .tablet-container {
+    --float-bar: 48px;
+  }
+}
+/*
+  The Spotify and Settings tabs lie on the Dashboard's photo (TabBackdrop); on the Spotify tab the controls are laid
+  straight on it. The glass and the panels on it are the app's navy, seen through, and the words its near-white, so
+  they read on any photo; the controls and highlights
+  keep the chosen colour, or Dynamic's. Where controls lie over the photo it is blurred and darkened, as under the
+  Dashboard's boards: behind the column beside the artwork, behind the control bar, and a fade behind the tab bar.
+*/
+.app-tab-panel.on-photo {
+  /* The page's navy (--page), as the glass the photo is darkened with, so these tabs are of a piece with setup. */
+  --glass: 9 14 31;
+  --page: rgb(var(--glass));
+  --surface: rgb(118 146 226 / 11%);
+  --surface-raised: rgb(118 146 226 / 19%);
+  --ink: #f5f6ff;
+  --muted: rgb(213 221 245 / 76%);
+  --faint: rgb(213 221 245 / 58%);
+  --border: rgb(140 166 240 / 22%);
+  --track: rgb(140 166 240 / 30%);
+  --glow: none;
+  --lyric-ahead: rgb(245 246 255 / 50%);
+
+  isolation: isolate;
+  background: #101a33;
+  color: var(--ink);
+}
+.app-tab-panel.on-photo::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgb(var(--glass) / 55%) 0, rgb(var(--glass) / 0%) 120px),
+    linear-gradient(0deg, rgb(var(--glass) / 45%) 0, rgb(var(--glass) / 0%) 260px);
+}
+/*
+  The column after the artwork is wider to make room for the artwork reaching out as far as the glass panes (below).
+*/
+.app-tab-panel.on-photo .listening-room:not(.is-setup) {
+  grid-template-columns: var(--art-size) 40px minmax(0, 1fr);
+  background: none;
+}
+/* The two panes of blurred, darkened photo: one behind the title, panel and its pills, one behind the control bar. */
+.app-tab-panel.on-photo .listening-room:not(.is-setup)::before,
+.app-tab-panel.on-photo .listening-room:not(.is-setup)::after {
+  content: '';
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 20px;
+  background: rgb(var(--glass) / 70%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 10%);
+  backdrop-filter: blur(18px) saturate(1.2);
+}
+.app-tab-panel.on-photo .listening-room:not(.is-setup)::before {
+  grid-area: details-start / details-start / nav-end / details-end;
+  margin: -12px -16px -12px -14px;
+}
+.app-tab-panel.on-photo .listening-room:not(.is-setup)::after {
+  grid-area: bar;
+  margin: -6px -16px -8px;
+}
+/*
+  The artwork's frame is a pane of the same darkened glass, so with nothing playing it matches the panel beside it. It
+  reaches out as far as the glass panes do, so it is as tall as the panel beside it and its left edge lines up with the
+  control bar's, the screen's margin then the same on both sides. It grows by the panes' 12px above and below and stays
+  square, so the column after it is wider, keeping the gap to the panel the same as the gap above the control bar.
+*/
+.app-tab-panel.on-photo .listening-room:not(.is-setup) .album-art {
+  width: auto;
+  height: auto;
+  margin: -12px -8px -12px -16px;
+}
+.app-tab-panel.on-photo .album-art {
+  border-color: rgb(255 255 255 / 10%);
+  border-radius: 20px;
+  background: rgb(var(--glass) / 70%);
+  box-shadow: 0 24px 60px -20px rgb(0 0 0 / 70%);
+  backdrop-filter: blur(18px) saturate(1.2);
+}
+.app-tab-panel.on-photo .album-art .image-placeholder {
+  background: none;
+}
+/* The setup card is words on the photo too, so it gets the darker glass. */
+.app-tab-panel.on-photo .spotify-setup {
+  background: rgb(var(--glass) / 72%);
+  backdrop-filter: blur(18px) saturate(1.2);
+}
+/*
+  The Settings tab: its pages on the photo, blurred and darkened under the tab bar as it is under the Dashboard's
+  boards. Its cards, rows and choices take the Spotify tab's look on the photo (the tokens above): warm white words,
+  a faint white tint with a hairline edge, and the panes' 20px corners; selections keep the chosen colour.
+*/
+.app-tab-panel.on-photo .settings-panel.settings-tab {
+  --glow: none;
+
+  position: relative;
+  isolation: isolate;
+}
+.app-tab-panel.on-photo .settings-tab :is(.settings-nav-item, .settings-box, .settings-location) {
+  border-radius: 20px;
+}
+.app-tab-panel.on-photo .settings-panel.settings-tab::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: rgb(var(--glass) / 62%);
+  backdrop-filter: blur(18px) saturate(1.2);
+  mask-image: linear-gradient(180deg, transparent 0, #000 var(--float-bar));
+}
+/* Changing tab fades the whole screen (see utils/crossfade.ts). The overlay lets taps through, so a quick second tap
+  starts the next fade at once instead of being swallowed by the first. */
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-group(root),
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 500ms;
+}
+/* The tab bar stays out of the fade: between two tabs it morphs from one tab's look into the other's (the Bikes tab's
+  cream capsule from the bars laid on a photo, and back), its box moving and its looks fading across in the same 500 ms.
+  Only while a tab change runs (data-tab-change, see utils/crossfade.ts), as the name makes the bar a layer of its
+  own. Only the shown tab's bar is drawn, so the name is never on two at once. */
+:root[data-tab-change] .dashboard-bar {
+  view-transition-name: tab-bar;
+}
+::view-transition-group(tab-bar) {
+  animation-duration: 500ms;
+}
+/* Search shows on the Spotify tab only. It is lifted out of the fade, and when a tab change takes it away it slides up
+  out of the top of the screen; when one brings it back it slides down into place, in the fade's 500 ms. Between two
+  tabs that both have it, it stays put. */
+.floating-bar .dashboard-search {
+  view-transition-name: tab-search;
+}
+::view-transition-group(tab-search) {
+  animation-duration: 500ms;
+}
+/* Opening the face picker: the tab bar's picture flies down into the sheet and grows into the active person's face,
+  and flies back on close (see PersonSwitcher and flyAcross), while the rest of the screen fades. */
+::view-transition-group(person-face) {
+  animation-duration: 500ms;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+/* stylelint-disable selector-no-unmatchable -- :only-child does match a view-transition image with no partner */
+::view-transition-old(tab-search):only-child {
+  animation: tab-search-out 500ms ease-in both;
+}
+::view-transition-new(tab-search):only-child {
+  animation: tab-search-in 500ms ease-out both;
+}
+/* stylelint-enable selector-no-unmatchable */
+@keyframes tab-search-out {
+  to {
+    transform: translateY(-80px);
+  }
+}
+@keyframes tab-search-in {
+  from {
+    transform: translateY(-80px);
+  }
+}
+.button,
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 650;
+  transition:
+    background 160ms,
+    transform 160ms;
+}
+.button {
+  padding: 0 15px;
+  white-space: nowrap;
+}
+.button-secondary {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+}
+.button-secondary:hover {
+  background: var(--surface-raised);
+}
+.button:active,
+.icon-button:active,
+.transport-play:active {
+  transform: scale(0.96);
+}
+.icon-button {
+  width: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.icon-button:hover {
+  color: var(--ink);
+}
+.room-frame {
+  flex: 1;
+  min-height: 0;
+  container-type: size;
+}
+.listening-room {
+  position: relative;
+  z-index: 20;
+  width: 100%;
+  max-width: 1500px;
+  margin: 0 auto;
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: 28px;
+  padding: calc(24px + var(--float-bar)) 30px 18px;
+}
+/* The kiosk's touch screen (?kiosk=1, see utils/kiosk.ts): no mouse pointer, whatever an element asks for. */
+.hide-cursor,
+.hide-cursor * {
+  /* stylelint-disable-next-line declaration-no-important -- must beat every element's own cursor rule */
+  cursor: none !important;
+}

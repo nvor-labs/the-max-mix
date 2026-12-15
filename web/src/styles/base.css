@@ -1,0 +1,84 @@
+/*
+  The default border color has changed to `currentcolor` in Tailwind CSS v4,
+  so we've added these compatibility styles to make sure everything still
+  looks the same as it did with Tailwind CSS v3.
+
+  If we ever want to remove these styles, we need to add an explicit border
+  color utility to any element that depends on these defaults.
+*/
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+}
+
+/* A thin touch scrollbar everywhere (here, not in index.html, as the Content-Security-Policy allows no inline style). */
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgb(255 255 255 / 20%);
+  border-radius: 9999px;
+}
+
+/*
+  Colour tokens: dark navy. Every colour in the app comes from these, so components never pick a colour of their own;
+  the colour choice (theme.css) changes --accent.
+*/
+:root {
+  --page: #090e1f;
+  --surface: #101a33;
+  --surface-raised: #202b49;
+  --ink: #f5f6ff;
+  --muted: #aab5d0;
+  /* Quiet labels: times, queue numbers, the clock. */
+  --faint: #7785a8;
+  --border: #33405f;
+  --accent: #4a9d5e;
+  /* The sung lyrics: one solid, bright shade of the colour, the lighter end of its gradient. */
+  --lyric-sung: #6cc070;
+  --accent-ink: #fff;
+  --accent-soft: color-mix(in srgb, #4a9d5e 14%, transparent);
+  --focus: color-mix(in srgb, #4a9d5e 60%, #fff);
+  --track: #354260;
+  --success: #57d3b4;
+  --warning: #f0b64c;
+  --amber: #f0b64c;
+  --danger: #ff7b8a;
+  --shadow: #000;
+  --scrim: rgb(0 0 0 / 40%);
+  --backdrop: rgb(0 0 0 / 85%);
+  --glow: none;
+  --spotify-brand: #1db954;
+  --spotify-brand-ink: #000;
+  color-scheme: dark;
+}
+
+@layer base {
+  * {
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    margin: 0;
+    background: var(--page);
+    font-family: 'Plus Jakarta Sans', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+  }
+  button,
+  input,
+  a {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button {
+    font: inherit;
+  }
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 4px;
+  }
+}

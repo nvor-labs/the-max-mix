@@ -1,0 +1,465 @@
+/*
+  The Messages tab (MessagesView): New message above the clips sent here, each a glass row tapped to play, with its
+  bin; a clip plays full screen (.clip-viewer). Recording (ClipComposer) fills the tab: the camera's picture or a large
+  microphone, and under it round buttons as big as the player's. Laid out for the kiosk's 1024x600 and 1280x800.
+*/
+.messages-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: calc(var(--float-bar) + 16px) 32px 24px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.messages-top {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+.messages-sent {
+  margin: 0;
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 650;
+  text-shadow: 0 1px 14px rgb(0 0 0 / 45%);
+}
+.messages-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.message {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+}
+.message-open,
+.clip-delete,
+.clip-action,
+.clip-kind,
+.clip-recipient,
+.clip-round {
+  border: 1px solid var(--border);
+  background: rgb(var(--glass) / 62%);
+  color: var(--ink);
+  backdrop-filter: blur(18px) saturate(1.2);
+}
+.message-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-height: 84px;
+  padding: 0 24px;
+  border-radius: 22px;
+  font-size: 22px;
+  text-align: left;
+}
+.message-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 999px;
+  background: var(--surface-raised);
+}
+.message[data-unheard] .message-icon {
+  background: var(--play-fill);
+  color: var(--accent-ink);
+  box-shadow: var(--glow);
+}
+.message-from {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.message-new {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #e5484d;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 750;
+}
+.message-length,
+.message-age {
+  flex: none;
+  color: var(--muted);
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.message-age {
+  min-width: 120px;
+  text-align: right;
+}
+.clip-delete {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 84px;
+  padding: 0 20px;
+  border-radius: 22px;
+  font-size: 18px;
+  font-weight: 650;
+}
+.clip-delete[data-armed] {
+  border-color: transparent;
+  background: var(--danger);
+  color: #1a0306;
+}
+.clip-note {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  max-width: 560px;
+  margin: 40px auto 0;
+  color: var(--muted);
+  font-size: 22px;
+  text-align: center;
+  text-shadow: 0 1px 14px rgb(0 0 0 / 45%);
+}
+.clip-note p {
+  margin: 0;
+}
+.clip-problem {
+  margin: 0;
+  color: var(--danger);
+  font-size: 20px;
+  font-weight: 650;
+  text-align: center;
+}
+.clip-heading {
+  margin: 0;
+  color: var(--ink);
+  font-size: 28px;
+  font-weight: 700;
+  text-align: center;
+  text-shadow: 0 1px 14px rgb(0 0 0 / 45%);
+}
+.clip-choose,
+.clip-send,
+.clip-preview,
+.clip-record {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+}
+.clip-kinds {
+  display: flex;
+  gap: 32px;
+}
+.clip-kind {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  width: 220px;
+  height: 200px;
+  border-radius: 32px;
+  font-size: 26px;
+  font-weight: 700;
+}
+.clip-kind .lucide {
+  width: 64px;
+  height: 64px;
+}
+.clip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
+}
+.clip-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 72px;
+  padding: 0 28px;
+  border-radius: 999px;
+  font-size: 22px;
+  font-weight: 700;
+}
+.clip-action-main {
+  border-color: transparent;
+  background: var(--play-fill);
+  color: var(--accent-ink);
+  box-shadow: var(--glow);
+}
+.clip-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.clip-picture {
+  min-height: 0;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 24px;
+  background: #000;
+  object-fit: contain;
+}
+/* The camera's picture, mirrored, so that moving moves it the same way; the recording itself is not. */
+.clip-camera {
+  flex: 1;
+  transform: scaleX(-1);
+}
+.clip-voice {
+  display: grid;
+  place-items: center;
+  width: min(240px, 34dvh);
+  aspect-ratio: 1;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: rgb(var(--glass) / 62%);
+  color: var(--ink);
+  backdrop-filter: blur(18px) saturate(1.2);
+}
+.clip-voice .lucide {
+  width: 45%;
+  height: 45%;
+}
+.clip-record-bar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 32px;
+  width: min(100%, 720px);
+}
+.clip-round {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border-radius: 999px;
+}
+.clip-cancel {
+  justify-self: end;
+}
+.clip-record-button,
+.clip-stop {
+  width: 104px;
+  height: 104px;
+  border-color: transparent;
+  background: #e5484d;
+  color: #fff;
+  box-shadow: 0 10px 40px -10px rgb(229 72 77 / 80%);
+}
+.clip-record-button .lucide {
+  width: 44px;
+  height: 44px;
+  fill: currentcolor;
+}
+.clip-stop .lucide {
+  width: 38px;
+  height: 38px;
+  fill: currentcolor;
+}
+.clip-record-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.clip-record-status {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.clip-countdown {
+  color: var(--ink);
+  font-size: 30px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 14px rgb(0 0 0 / 45%);
+}
+.clip-meter {
+  position: relative;
+  width: 160px;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-raised);
+}
+.clip-meter::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(var(--level) * 100%);
+  background: var(--play-fill);
+  transition: width 0.1s linear;
+}
+.clip-record-progress {
+  width: min(100%, 720px);
+  height: 8px;
+  border-radius: 999px;
+  background: linear-gradient(to right, #e5484d calc(var(--progress) * 100%), var(--surface-raised) 0);
+}
+.clip-playback {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  width: 100%;
+}
+.clip-playback .clip-picture {
+  flex: 1;
+  width: 100%;
+}
+.clip-controls {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  width: min(100%, 720px);
+}
+.clip-play {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 88px;
+  height: 88px;
+  border-radius: 999px;
+  background: var(--play-fill);
+  color: var(--accent-ink);
+  box-shadow: var(--glow);
+}
+.clip-play .lucide {
+  width: 38px;
+  height: 38px;
+}
+.clip-progress {
+  flex: 1;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-raised);
+}
+.clip-progress-fill {
+  display: block;
+  width: calc(var(--progress) * 100%);
+  height: 100%;
+  background: var(--play-fill);
+}
+.clip-time {
+  flex: none;
+  color: var(--ink);
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.clip-recipients {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  width: 100%;
+  min-height: 0;
+  overflow-y: auto;
+}
+.clip-recipient-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+  width: min(100%, 960px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.clip-recipient {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 88px;
+  padding: 0 20px;
+  border-radius: 22px;
+  font-size: 22px;
+  font-weight: 650;
+  text-align: left;
+}
+.clip-recipient[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--play-fill);
+  color: var(--accent-ink);
+  box-shadow: var(--glow);
+}
+.clip-recipient-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 18%);
+}
+.clip-recipient-name {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  line-height: 1.2;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.clip-everyone {
+  min-height: 60px;
+  font-size: 19px;
+}
+/* A clip from the inbox, over the whole screen. */
+.clip-viewer {
+  width: 100dvw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 24px 32px 32px;
+  border: 0;
+  background: rgb(8 8 12 / 92%);
+  color: var(--ink);
+}
+.clip-viewer[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.clip-viewer-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.clip-viewer-head > div {
+  flex: 1;
+  min-width: 0;
+}
+.clip-viewer-title {
+  margin: 0;
+  overflow: hidden;
+  font-size: 26px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.clip-viewer-age {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 18px;
+}
+.clip-viewer .clip-delete {
+  min-height: 72px;
+}

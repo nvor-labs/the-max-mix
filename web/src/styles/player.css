@@ -1,0 +1,741 @@
+.player-section,
+.queue-section {
+  min-width: 0;
+  min-height: 0;
+}
+/*
+  Playing layout: a square art column on the left (as wide as the room is tall, minus the control bar), the track
+  details and the panel (queue, lyrics) beside it, the panel's buttons down the right-hand edge, and one control bar
+  across the bottom. The two narrow columns are the gaps: 28px after the artwork, 16px before the buttons. The player section and now-playing wrapper only
+  group markup, so their children join this grid directly. Container query units make the art column exactly as wide as
+  the room is tall, which keeps the artwork square on any kiosk height.
+*/
+.listening-room:not(.is-setup) {
+  --bar-height: 112px;
+  --row-gap: 14px;
+  /* Top and bottom padding together; the top one leaves room for the floating tab bar. */
+  --room-padding-y: calc(28px + var(--float-bar));
+  /* The square artwork: 560px on the 10.1 inch screen, leaving a little room above the control bar. */
+  --art-size: calc(100cqh - 50px - var(--float-bar) - var(--bar-height) - var(--row-gap));
+  /* Where the artwork's right edge falls: the room's 30px side padding plus the square art column. */
+  --art-edge: calc(30px + var(--art-size));
+  padding-block: calc(12px + var(--float-bar)) 16px;
+  /*
+    Beside the artwork, top to bottom: the title, the panel (queue, lyrics or speakers) and the Queue/Lyrics/Speakers
+    pill, as tall together as the artwork. The short row under them is what is left over above the control bar.
+  */
+  grid-template:
+    'art . details' auto
+    'art . queue' minmax(0, 1fr)
+    'art . nav' auto
+    '. . .' calc(22px - var(--row-gap))
+    'bar bar bar' var(--bar-height) / var(--art-size) 28px minmax(0, 1fr);
+  gap: var(--row-gap) 0;
+}
+.listening-room:not(.is-setup) .player-section,
+.listening-room:not(.is-setup) .now-playing {
+  display: contents;
+}
+.listening-room:not(.is-setup) .album-art {
+  grid-area: art;
+  height: 100%;
+}
+.listening-room:not(.is-setup) .track-details {
+  grid-area: details;
+  padding: 0;
+}
+/* The title takes the column's whole width and wraps, the panel below giving way; only a title past reason scrolls. */
+.listening-room:not(.is-setup) .track-copy {
+  max-height: 30dvh;
+}
+.listening-room:not(.is-setup) .side-panel {
+  grid-area: queue;
+}
+/* The queue shares the right column with the track details and sits straight on the page, with no card around it. */
+.listening-room:not(.is-setup) .queue-panel {
+  padding: 0;
+}
+.listening-room:not(.is-setup) .queue-track {
+  min-height: 52px;
+  scroll-snap-align: start;
+}
+/*
+  Only whole rows show: TrackQueue cuts the list's height to its last whole row, and scrolling snaps to a row, so there
+  is no fade at the foot.
+*/
+.listening-room:not(.is-setup) .queue-list {
+  padding-bottom: 0;
+  mask-image: none;
+  scroll-snap-type: y mandatory;
+  /* The list's own top padding, so the first row snaps to where it starts rather than 4px up. */
+  scroll-padding-top: 4px;
+}
+.listening-room:not(.is-setup) .player-controls {
+  grid-area: bar;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  grid-template-rows: auto 1fr;
+  align-items: center;
+  column-gap: 16px;
+}
+.listening-room:not(.is-setup) .seek-control {
+  grid-column: 1 / -1;
+}
+.listening-room:not(.is-setup) .player-device {
+  grid-column: 1;
+  justify-self: start;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: -10px;
+  padding: 0 12px 0 10px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.listening-room:not(.is-setup) .player-device span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.player-device b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.player-device.is-open {
+  background: var(--surface);
+  border-color: var(--border);
+}
+.player-device-chevron {
+  flex-shrink: 0;
+  opacity: 0.7;
+  transition: transform 160ms;
+}
+.player-device.is-open .player-device-chevron {
+  transform: rotate(180deg);
+}
+/*
+  The Speakers view, in the panel beside the artwork: joined tabs (straight inner joins, rounded outer corners), then
+  speakers two to a row under hairlines, as the queue's rows are. Four rows fit; more scroll inside the grid. Only the
+  large selector on the left of each speaker does anything.
+*/
+.speakers-view {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.speaker-tabs-row {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.speaker-tabs {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.speaker-tab {
+  min-width: 0;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 6px;
+  border-radius: 0;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.1;
+  /* Three equal tabs: a label too long for its third (Spotify Connect) takes two lines. */
+  text-align: center;
+}
+.speaker-tab + .speaker-tab {
+  border-left: 1px solid var(--border);
+}
+.speaker-tab svg {
+  flex-shrink: 0;
+}
+.speaker-tab[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--ink);
+}
+.speaker-tab[aria-disabled='true'] {
+  opacity: 0.45;
+}
+.speaker-volumes-button {
+  flex-shrink: 0;
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--muted);
+}
+.speaker-volumes-button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--ink);
+}
+.speaker-refresh-button:disabled {
+  opacity: 0.6;
+}
+.speaker-error {
+  flex-shrink: 0;
+  color: var(--danger);
+  font-size: 13px;
+}
+.speaker-find {
+  flex-shrink: 0;
+  min-height: 44px;
+  border-radius: 12px;
+  font-size: 14px;
+}
+.speaker-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 61px;
+  align-content: start;
+  column-gap: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+}
+.speaker-grid.is-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+.speaker-row {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.speaker-select {
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+}
+.speaker-select-box {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--muted);
+  border-radius: 8px;
+  color: var(--accent-ink);
+}
+.speaker-select[aria-checked='true'] .speaker-select-box {
+  border-color: var(--accent);
+  background: var(--play-fill);
+}
+.speaker-select:disabled .speaker-select-box {
+  opacity: 0.35;
+}
+/* AirPlay or Bluetooth tapped before this tablet plays: the tab and This tablet glow amber twice, with no words. */
+.speaker-tab.is-flashing,
+.speaker-select.is-flashing {
+  animation: speaker-amber 400ms ease-in-out 2;
+}
+@keyframes speaker-amber {
+  50% {
+    box-shadow: inset 0 0 0 3px var(--amber);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .speaker-tab.is-flashing,
+  .speaker-select.is-flashing {
+    animation: none;
+    box-shadow: inset 0 0 0 3px var(--amber);
+  }
+}
+.speaker-row-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.speaker-row-name {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.speaker-row-status {
+  color: var(--muted);
+  font-size: 12px;
+}
+.speaker-row-volume {
+  width: 100%;
+}
+.speaker-row-actions {
+  display: flex;
+  gap: 8px;
+}
+.speaker-row-action {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+.listening-room:not(.is-setup) .transport-row {
+  grid-column: 2;
+  margin: 0;
+}
+.listening-room:not(.is-setup) .volume-control {
+  grid-column: 3;
+  justify-self: end;
+  width: 240px;
+  margin: 0;
+}
+.listening-room.is-setup {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow-y: auto;
+}
+.listening-room.is-setup .player-section {
+  width: 100%;
+  max-width: 640px;
+  margin-block: auto;
+}
+.spotify-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 32px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--surface);
+}
+.spotify-setup h2 {
+  font-size: 28px;
+  line-height: 1.2;
+  font-weight: 700;
+}
+.spotify-setup p {
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.spotify-setup .text-danger {
+  color: var(--danger);
+}
+.spotify-setup .button {
+  width: 100%;
+  min-height: 60px;
+  font-size: 18px;
+}
+.spotify-setup .button + p {
+  margin-top: 6px;
+  font-size: 15px;
+}
+.now-playing {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.album-art {
+  position: relative;
+  flex: 1;
+  min-height: 100px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 18px 36px -26px var(--shadow);
+  text-align: left;
+}
+/*
+  The queue and the lyrics share the panel beside the artwork, stacked in one grid cell, and cross-fade as the buttons
+  beside the panel flip between them. Visibility follows the fade so the hidden one cannot be scrolled or tapped.
+*/
+.side-panel {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.side-panel-view {
+  grid-area: 1 / 1;
+  min-height: 0;
+  transition:
+    opacity 280ms ease,
+    visibility 280ms;
+}
+.side-panel[data-showing='queue'] > .side-panel-view:not([data-view='queue']),
+.side-panel[data-showing='lyrics'] > .side-panel-view:not([data-view='lyrics']),
+.side-panel[data-showing='speakers'] > .side-panel-view:not([data-view='speakers']) {
+  opacity: 0;
+  visibility: hidden;
+}
+.lyrics-panel {
+  height: 100%;
+  container-type: size;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+/*
+  Queue, Lyrics and Speakers: one pill switch at the foot of the column beside the artwork, centred in that column, its
+  bottom level with the artwork's. Its pills are the tab bar's, the one showing filled with the theme colour.
+*/
+.panel-nav {
+  grid-area: nav;
+  justify-self: center;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent);
+  font-family: Geist, system-ui, sans-serif;
+}
+.panel-nav-button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 500;
+  transition:
+    background 200ms,
+    color 200ms,
+    box-shadow 200ms;
+}
+.panel-nav-button svg {
+  width: 22px;
+  height: 22px;
+}
+/* The blank in place of Queue while a speaker choice waits: it keeps the pill's width so nothing shifts. */
+.panel-nav-button:empty {
+  width: 104px;
+  visibility: hidden;
+}
+.panel-nav-button[aria-pressed='true'],
+.panel-nav-button.is-save {
+  background: var(--play-fill);
+  color: var(--accent-ink);
+}
+/* Lyrics in sync mode: a ring round the filled pill. */
+.panel-nav-button.is-syncing {
+  background: var(--play-fill);
+  color: var(--accent-ink);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.album-cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.image-placeholder {
+  display: grid;
+  place-items: center;
+  background: var(--surface-raised);
+  color: var(--muted);
+}
+.image-placeholder svg {
+  width: 45%;
+  height: 45%;
+  max-width: 80px;
+  max-height: 80px;
+}
+.track-details {
+  padding: 16px 0 10px;
+  min-height: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.track-copy {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  max-height: 20dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.track-copy h2 {
+  font-size: clamp(26px, 2.8vw, 36px);
+  line-height: 1.2;
+  letter-spacing: -1px;
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+.track-copy p {
+  color: var(--muted);
+  font-size: 15px;
+  margin-top: 5px;
+  overflow-wrap: anywhere;
+}
+.player-controls {
+  margin-top: auto;
+  flex-shrink: 0;
+}
+/* A playback problem, in the speaker indicator's place under the seek bar: the warning, a few words and the fix. */
+.player-problem {
+  grid-column: 1;
+  justify-self: start;
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.player-problem > svg {
+  color: var(--warning);
+  flex-shrink: 0;
+}
+.player-problem strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.player-problem .button {
+  flex-shrink: 0;
+  min-height: 44px;
+}
+/* The list under the tab bar's warning: what is wrong now, one row each with its fix. */
+.app-dialog.problems-sheet {
+  width: min(560px, calc(100% - 32px));
+  padding: 24px 28px 28px;
+  border-radius: 28px;
+}
+.problems-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.problems-sheet-header h3 {
+  font-size: 20px;
+  font-weight: 600;
+}
+.problems-sheet-close {
+  width: 60px;
+  height: 60px;
+  margin: -8px -14px -8px 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+.problems-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  border-bottom: 1px solid var(--border);
+  font-size: 16px;
+  font-weight: 600;
+}
+.problems-list li > svg {
+  color: var(--warning);
+  flex-shrink: 0;
+}
+.problems-list li > span {
+  flex: 1;
+  min-width: 0;
+}
+.problems-list .button,
+.problems-details {
+  flex-shrink: 0;
+  min-height: 52px;
+}
+.problems-details {
+  margin-top: 16px;
+}
+.queue-status {
+  color: var(--muted);
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+.queue-retry {
+  align-self: start;
+  margin-bottom: 8px;
+}
+.range-control {
+  appearance: none;
+  display: block;
+  background: transparent;
+  cursor: pointer;
+  margin: 0;
+  min-width: 44px;
+  min-height: 44px;
+}
+.range-control::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--accent) var(--range-progress), var(--track) var(--range-progress));
+}
+.range-control::-moz-range-track {
+  height: 3px;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--accent) var(--range-progress), var(--track) var(--range-progress));
+}
+.range-control::-webkit-slider-thumb {
+  appearance: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  margin-top: -3px;
+}
+.range-control::-moz-range-thumb {
+  width: 9px;
+  height: 9px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+}
+/* Slim sliders, larger touch areas: padding grows what answers a tap, an equal negative margin keeps the layout. */
+/* The seek bar stops just short of the artwork and the volume slider fills the transport row, clear of other controls. */
+.seek-range {
+  width: 100%;
+  height: 56px;
+  padding-top: 12px;
+  margin-top: -12px;
+}
+.seek-control {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.seek-control .seek-range {
+  flex: 1;
+  min-width: 0;
+}
+.track-time {
+  min-width: 3ch;
+  font-size: 12px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.transport-row {
+  display: flex;
+  justify-content: center;
+  margin-top: 4px;
+}
+.volume-control {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin-top: 4px;
+  color: var(--accent);
+  min-width: 0;
+}
+.volume-control svg {
+  flex-shrink: 0;
+}
+/* The speaker icon fades with the slider when the device has no volume to set. */
+.volume-control:has(:disabled) svg {
+  opacity: 0.4;
+}
+.volume-range {
+  flex: 1;
+  min-width: 0;
+  height: 68px;
+  padding-block: 12px;
+  margin-block: -12px;
+}
+.volume-range::-webkit-slider-thumb {
+  width: 26px;
+  height: 26px;
+  margin-top: -11px;
+}
+.volume-range::-moz-range-thumb {
+  width: 26px;
+  height: 26px;
+}
+.transport-buttons {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.transport-skip {
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  border-radius: 50%;
+  transition: background 160ms;
+}
+.transport-skip:hover {
+  background: var(--surface-raised);
+}
+/* Shuffle and repeat: muted while off, full colour with a dot underneath while on. */
+.transport-mode {
+  position: relative;
+  color: var(--muted);
+}
+.transport-mode.is-on {
+  color: var(--ink);
+}
+.transport-mode.is-on::after {
+  content: '';
+  position: absolute;
+  bottom: 5px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentcolor;
+}
+/* Rewind and fast-forward 15 seconds: the turning arrow with the number over its middle. */
+.transport-seek {
+  position: relative;
+}
+.transport-seek span {
+  position: absolute;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+}
+.transport-play {
+  width: 68px;
+  height: 68px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--play-fill);
+  color: var(--accent-ink);
+  transition: transform 160ms;
+}
+.queue-panel {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 8px 0 0;
+}

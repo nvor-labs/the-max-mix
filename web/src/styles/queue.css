@@ -1,0 +1,189 @@
+/*
+  The queue is typeset directly on the page: no card, rows separated by hairlines, the next song set larger with an
+  accent rule, and the list dissolving into the page at the bottom so it feels like it trails off into the distance.
+*/
+.queue-heading {
+  margin: 0 0 2px 12px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--muted);
+}
+.queue-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+  overscroll-behavior: contain;
+  padding: 4px 0 44px;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 56px), transparent);
+}
+.queue-track {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 68px;
+  position: relative;
+  padding: 8px 8px 8px 12px;
+  border-radius: 12px;
+  transition:
+    background 160ms,
+    opacity 160ms;
+}
+.queue-track-button {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  color: inherit;
+}
+/* A flat hairline under each row; a bottom border would curve with the row's rounded corners. */
+.queue-track::after {
+  content: '';
+  position: absolute;
+  left: 12px;
+  right: 8px;
+  bottom: 0;
+  height: 1px;
+  background: var(--border);
+}
+.queue-track:last-child::after {
+  display: none;
+}
+.queue-track:hover {
+  background: var(--accent-soft);
+}
+/* Songs further down the queue recede, so the eye lands on what plays next. */
+.queue-track:nth-child(n + 3) .queue-track-button {
+  opacity: 0.82;
+}
+.queue-track:nth-child(n + 5) .queue-track-button {
+  opacity: 0.66;
+}
+.queue-play {
+  position: relative;
+  width: 24px;
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  font-size: 10px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+  border-radius: 5px;
+}
+.is-next .queue-number {
+  color: var(--accent);
+}
+/*
+  The handle a song is dragged by, where the queue can be reordered (a Sonos's). It takes the touch, so dragging it does
+  not scroll the list.
+*/
+.queue-move {
+  width: 44px;
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--muted);
+  border-radius: 8px;
+  touch-action: none;
+  cursor: grab;
+}
+/* While a song is dragged the songs it passes slide out of its way; the dragged one follows the finger, lifted. */
+.queue-list.is-reordering .queue-track {
+  transition: transform 160ms ease;
+}
+.queue-list.is-reordering .queue-track.is-dragged {
+  z-index: 1;
+  transition: none;
+  background: var(--surface-raised);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--shadow) 18%, transparent);
+  cursor: grabbing;
+}
+.queue-art {
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  border-radius: 7px;
+  object-fit: cover;
+}
+.queue-track-copy {
+  flex: 1;
+  min-width: 0;
+}
+.queue-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.queue-title h3 {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.queue-track-copy p {
+  font-size: 12px;
+  margin-top: 5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.next-label {
+  color: var(--accent);
+  font-size: 7px;
+  letter-spacing: 0.6px;
+  font-weight: 650;
+  flex-shrink: 0;
+}
+.queue-empty {
+  flex: 1;
+  min-height: 130px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+}
+.empty-record {
+  width: 62px;
+  height: 62px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.queue-search {
+  width: 160px;
+  height: 160px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  color: var(--accent);
+  background: var(--accent-soft);
+  cursor: pointer;
+}
+.queue-search .lucide {
+  width: 80px;
+  height: 80px;
+}
+.queue-empty h3 {
+  font-size: 14px;
+  font-weight: 550;
+}
+.queue-empty p {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--muted);
+}
