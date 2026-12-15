@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { renderHook, act, waitFor } from '@testing-library/react';
 import { deferred } from '../test/deferred';
 import { resetSpotifyMocks } from '../test/spotifyMocks';
 import { FakeWebSocket, latestFakeSocket, resetFakeSockets } from '../test/fakeWebSocket';
+import { authState, recordedNow, RECORDED_DEVICE_NAME } from '../test/soloistFixtures';
 import { NETWORK_ERROR_MESSAGE, SpotifyApiError } from '../spotify/http';
 import { useSpotifyPlayer } from './useSpotifyPlayer';
 import type { UseSpotifyPlayer } from './useSpotifyPlayer';
@@ -510,6 +511,31 @@ describe('useSpotifyPlayer', () => {
       expect(await result.current.cycleRepeat()).toBe(false);
     });
     expect(result.current.playbackState).toMatchObject({ shuffle_state: false, repeat_state: 'track' });
+  });
+
+  it('drops the answer to which device took over once the kiosk player has been reconnected meanwhile', async () => {
+    mocks.api.getDevices.mockResolvedValue({ devices: [{ id: 'soloist-1', name: RECORDED_DEVICE_NAME }] });
+    const { result } = renderHook(() => useSpotifyPlayer());
+    await act(async () => {});
+    const socket = latestFakeSocket();
+    socket.reply = frame =>
+      (frame as { command?: unknown }).command === 'get_state' ? [authState(true), recordedNow(true)] : [];
+    act(() => {
+      socket.open();
+      socket.receive({ type: 'bridge', connected: true });
+    });
+    await waitFor(() => expect(result.current.playbackState?.device?.id).toBe('soloist-1'));
+    // Another device takes over, and Spotify is asked which; the answer comes after a reconnect.
+    const answer = deferred<unknown>();
+    mocks.api.getPlaybackState.mockReturnValue(answer.promise);
+    act(() => socket.receive({ type: 'device_changed', is_active: false, device_name: RECORDED_DEVICE_NAME }));
+    await waitFor(() => expect(mocks.api.getPlaybackState).toHaveBeenCalledOnce());
+    act(() => result.current.reconnectPlayer());
+    await act(async () => {
+      answer.resolve({ ...playing, device: { id: 'phone', name: 'Phone' } });
+      await answer.promise;
+    });
+    expect(result.current.playbackState?.device?.id).not.toBe('phone');
   });
 
   it('hands off to playback started elsewhere (a Sonos): clears an error and reads playback again', async () => {

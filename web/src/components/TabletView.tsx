@@ -98,6 +98,7 @@ import SleepScreen, { DimLayer } from './SleepScreen';
 import PodcastSpeakersSheet from './PodcastSpeakersSheet';
 import { tabPanelId } from './AppTabs';
 import DashboardScreen from './DashboardScreen';
+import ErrorBoundary from './ErrorBoundary';
 import TabBackdrop from './TabBackdrop';
 import TabBar from './dashboard/TabBar';
 
@@ -422,10 +423,11 @@ export default function TabletView() {
   const kioskUpdate = useKioskUpdate(onKiosk);
   // Going idle to the Dashboard waits for music, a network at start and a phone's Wi-Fi setup (above), and also for an
   // open sheet (someone is in the middle of something there) and an update someone started, whose progress shows in
-  // Settings.
+  // Settings. On the Dashboard already there is nowhere to go, so nothing waits: going there again would only fade the
+  // screen across to itself.
   const isSheetOpen = useIsAnySheetOpen();
   useIdle({
-    enabled: onKiosk,
+    enabled: onKiosk && screen !== 'dashboard',
     busy: listening || needsWifi || isPhoneSetup || isSheetOpen || kioskUpdate.isUpdating,
     idleMs: IDLE_DASHBOARD_MS,
     onIdle: () => goToScreen('dashboard')
@@ -434,9 +436,13 @@ export default function TabletView() {
   // The backlight of the dimmed screen (further in quiet hours). Bright enough to see, a tap on it presses what it lands on.
   const dimmedBacklight = quiet ? quietDimmedBrightness(brightness) : dimmedBrightness(brightness);
   const dimTapThrough = tapPassesDim(hasBacklight, dimmedBacklight);
+  // What keeps the kiosk off the Dashboard keeps the screen awake too, so quiet hours do not put it to sleep under
+  // someone scanning a code in a sheet, joining a Wi-Fi network or watching an update. The restart countdown is a sheet
+  // as well, but the night's update shows it over the sleep screen, which it must not light up.
   const sleep = useScreenSleep({
     enabled: onKiosk,
-    keepAwake: listening || isPhoneSetup,
+    keepAwake:
+      listening || needsWifi || isPhoneSetup || (isSheetOpen && !kioskUpdate.countdown) || kioskUpdate.isUpdating,
     onDashboard: screen === 'dashboard',
     sleepMs: screenSleepMinutes === 0 ? null : screenSleepMinutes * 60_000,
     quiet,
@@ -851,97 +857,105 @@ export default function TabletView() {
             <div className="floating-bar">
               <TabBar {...tabBar} />
             </div>
-            <div className="room-frame">
-              <main className={`listening-room${needsConnection ? ' is-setup' : ''}`}>
-                <section className="player-section" aria-label={translate('dashboard.now_playing', language)}>
-                  {needsConnection ? (
-                    <SpotifySetup
-                      offline={isOffline}
-                      signInError={problem?.recovery === 'sign-in' ? problem.message : null}
-                      onDetails={() => setIsDebugOpen(true)}
-                    />
-                  ) : (
-                    <AlbumArtPlayer
-                      playback={playerPlayback}
-                      isPlaying={isPlaying}
-                      onPlayPause={followingSonos ? sonos.togglePlay : togglePlay}
-                      onNext={followingSonos ? sonos.nextTrack : nextTrack}
-                      onPrevious={followingSonos ? sonos.previousTrack : previousTrack}
-                      onSeek={followingSonos ? sonos.seek : seek}
-                      onVolumeChange={(vol: number) => {
-                        if (followingSonos) sonos.setVolume(vol);
-                        else if (alongVolume === null) void setVolume(vol / 100);
-                        else along.setVolume(vol);
-                      }}
-                      onToggleShuffle={toggleShuffle}
-                      onCycleRepeat={cycleRepeat}
-                      controlsEnabled={controlsEnabled}
-                      speakerLabel={playingOnLabel(speakers.playingOn, language)}
-                      speakersOpen={speakersShown}
-                      onOpenSpeakers={chooseSpeaker}
-                      problem={
-                        problemInPlayer && <PlayerProblem problem={problemInPlayer} busy={isRefreshingPlayback} />
-                      }
+            {/* Each tab's content fails on its own (ErrorBoundary), under a tab bar that still works. */}
+            <ErrorBoundary name="spotify" resetKey={screen}>
+              <div className="room-frame">
+                <main className={`listening-room${needsConnection ? ' is-setup' : ''}`}>
+                  <section className="player-section" aria-label={translate('dashboard.now_playing', language)}>
+                    {needsConnection ? (
+                      <SpotifySetup
+                        offline={isOffline}
+                        signInError={problem?.recovery === 'sign-in' ? problem.message : null}
+                        onDetails={() => setIsDebugOpen(true)}
+                      />
+                    ) : (
+                      <AlbumArtPlayer
+                        playback={playerPlayback}
+                        isPlaying={isPlaying}
+                        onPlayPause={followingSonos ? sonos.togglePlay : togglePlay}
+                        onNext={followingSonos ? sonos.nextTrack : nextTrack}
+                        onPrevious={followingSonos ? sonos.previousTrack : previousTrack}
+                        onSeek={followingSonos ? sonos.seek : seek}
+                        onVolumeChange={(vol: number) => {
+                          if (followingSonos) sonos.setVolume(vol);
+                          else if (alongVolume === null) void setVolume(vol / 100);
+                          else along.setVolume(vol);
+                        }}
+                        onToggleShuffle={toggleShuffle}
+                        onCycleRepeat={cycleRepeat}
+                        controlsEnabled={controlsEnabled}
+                        speakerLabel={playingOnLabel(speakers.playingOn, language)}
+                        speakersOpen={speakersShown}
+                        onOpenSpeakers={chooseSpeaker}
+                        problem={
+                          problemInPlayer && <PlayerProblem problem={problemInPlayer} busy={isRefreshingPlayback} />
+                        }
+                      />
+                    )}
+                  </section>
+
+                  {!needsConnection && (
+                    <div className="side-panel" data-showing={panel.view}>
+                      {/* All three stay put and cross-fade; the hidden ones are inert, so neither a tap nor a screen reader reaches them. */}
+                      <section
+                        className="queue-section side-panel-view"
+                        aria-label={translate('spotify_tab.upcoming', language)}
+                        inert={panel.view !== 'queue'}
+                        data-view="queue"
+                      >
+                        <TrackQueue
+                          queue={shownQueue}
+                          error={shownQueueError}
+                          status={shownQueueStatus}
+                          onRetry={() => setQueueRequestVersion(version => version + 1)}
+                          onConnect={showSettings}
+                          retryAllowed={!waitingForSpotify}
+                          onPlay={playQueueTrack}
+                          playDisabled={!controlsEnabled || isJumping}
+                          // Only a Sonos's queue can be reordered; Spotify's Web API has no way to move a queued song.
+                          onMove={followingSonos ? sonos.moveSong : undefined}
+                          onSearch={() => setIsMusicOpen(true)}
+                        />
+                      </section>
+                      <div className="side-panel-view" inert={!lyricsShown} data-view="lyrics">
+                        <LyricsPanel
+                          track={currentTrack}
+                          lookup={lyrics}
+                          // Out of sight (another tab, or asleep) the lyrics do not move on ten times a second.
+                          shown={lyricsShown && screen === 'spotify' && !sleep.asleep}
+                          progressMs={shownPlayback?.progress_ms ?? shownPlayback?.position ?? 0}
+                          playing={shownPlayback?.is_playing === true}
+                          syncing={lyricsSyncing}
+                          onSynced={() => setSyncingTrack(null)}
+                        />
+                      </div>
+                      <section
+                        className="side-panel-view"
+                        aria-label={translate('panel.speakers', language)}
+                        inert={!speakersShown}
+                        data-view="speakers"
+                      >
+                        <SpeakersView
+                          selection={speakers}
+                          onKiosk={onKiosk}
+                          browserDeviceId={browserDeviceId ?? null}
+                        />
+                      </section>
+                    </div>
+                  )}
+                  {!needsConnection && (
+                    <PanelNav
+                      view={panel.view}
+                      onShow={showPanel}
+                      lyricsSyncing={lyricsSyncing}
+                      speakersButton={speakersButton}
+                      onSave={() => void saveSpeakers()}
+                      onCancel={speakers.cancel}
                     />
                   )}
-                </section>
-
-                {!needsConnection && (
-                  <div className="side-panel" data-showing={panel.view}>
-                    {/* All three stay put and cross-fade; the hidden ones are inert, so neither a tap nor a screen reader reaches them. */}
-                    <section
-                      className="queue-section side-panel-view"
-                      aria-label={translate('spotify_tab.upcoming', language)}
-                      inert={panel.view !== 'queue'}
-                      data-view="queue"
-                    >
-                      <TrackQueue
-                        queue={shownQueue}
-                        error={shownQueueError}
-                        status={shownQueueStatus}
-                        onRetry={() => setQueueRequestVersion(version => version + 1)}
-                        onConnect={showSettings}
-                        retryAllowed={!waitingForSpotify}
-                        onPlay={playQueueTrack}
-                        playDisabled={!controlsEnabled || isJumping}
-                        // Only a Sonos's queue can be reordered; Spotify's Web API has no way to move a queued song.
-                        onMove={followingSonos ? sonos.moveSong : undefined}
-                        onSearch={() => setIsMusicOpen(true)}
-                      />
-                    </section>
-                    <div className="side-panel-view" inert={!lyricsShown} data-view="lyrics">
-                      <LyricsPanel
-                        track={currentTrack}
-                        lookup={lyrics}
-                        shown={lyricsShown}
-                        progressMs={shownPlayback?.progress_ms ?? shownPlayback?.position ?? 0}
-                        playing={shownPlayback?.is_playing === true}
-                        syncing={lyricsSyncing}
-                        onSynced={() => setSyncingTrack(null)}
-                      />
-                    </div>
-                    <section
-                      className="side-panel-view"
-                      aria-label={translate('panel.speakers', language)}
-                      inert={!speakersShown}
-                      data-view="speakers"
-                    >
-                      <SpeakersView selection={speakers} onKiosk={onKiosk} browserDeviceId={browserDeviceId ?? null} />
-                    </section>
-                  </div>
-                )}
-                {!needsConnection && (
-                  <PanelNav
-                    view={panel.view}
-                    onShow={showPanel}
-                    lyricsSyncing={lyricsSyncing}
-                    speakersButton={speakersButton}
-                    onSave={() => void saveSpeakers()}
-                    onCancel={speakers.cancel}
-                  />
-                )}
-              </main>
-            </div>
+                </main>
+              </div>
+            </ErrorBoundary>
           </div>
         </TabShownContext>
         {hasPodcasts && (
@@ -957,17 +971,19 @@ export default function TabletView() {
               <div className="floating-bar">
                 <TabBar {...tabBar} onSearch={null} />
               </div>
-              {screen === 'podcasts' && (
-                <PodcastsView podcasts={podcasts} player={podcastPlayer} output={podcastOutput} />
-              )}
-              {screen === 'podcasts' && podcastSpeakersOpen && (
-                <PodcastSpeakersSheet
-                  selection={speakers}
-                  onKiosk={onKiosk}
-                  browserDeviceId={browserDeviceId ?? null}
-                  onClose={() => setPodcastSpeakersOpen(false)}
-                />
-              )}
+              <ErrorBoundary name="podcasts" resetKey={screen}>
+                {screen === 'podcasts' && (
+                  <PodcastsView podcasts={podcasts} player={podcastPlayer} output={podcastOutput} />
+                )}
+                {screen === 'podcasts' && podcastSpeakersOpen && (
+                  <PodcastSpeakersSheet
+                    selection={speakers}
+                    onKiosk={onKiosk}
+                    browserDeviceId={browserDeviceId ?? null}
+                    onClose={() => setPodcastSpeakersOpen(false)}
+                  />
+                )}
+              </ErrorBoundary>
             </section>
           </TabShownContext>
         )}
@@ -979,14 +995,18 @@ export default function TabletView() {
             aria-label={translate('tabs.dashboard', language)}
             hidden={screen !== 'dashboard'}
           >
-            {/* Mounted while hidden, so its data keeps updating and it is current when the tab comes back. */}
-            <DashboardScreen
-              tabBar={{ ...tabBar, onSearch: null, nowPlaying: songShown ? nowPlaying : null }}
-              groupByRoute={ownedConfig?.arrivals.group_by_route ?? false}
-              holidayDaysAhead={ownedConfig?.holidays?.days_ahead}
-              bikes={bikes}
-              bikeTiles={bikeTiles}
-            />
+            {/* Mounted while hidden, so its data keeps updating and it is current when the tab comes back. Its tab bar is
+              its own, inside what may fail. */}
+            <ErrorBoundary name="dashboard" resetKey={screen}>
+              <DashboardScreen
+                tabBar={{ ...tabBar, onSearch: null, nowPlaying: songShown ? nowPlaying : null }}
+                groupByRoute={ownedConfig?.arrivals.group_by_route ?? false}
+                holidayDaysAhead={ownedConfig?.holidays?.days_ahead}
+                bikes={bikes}
+                bikeTiles={bikeTiles}
+                asleep={sleep.asleep}
+              />
+            </ErrorBoundary>
           </section>
         </TabShownContext>
         {bikes && (
@@ -1001,7 +1021,9 @@ export default function TabletView() {
               <div className="floating-bar on-map">
                 <TabBar {...tabBar} onSearch={null} />
               </div>
-              {bikesSeen && <BikesView tab={bikesTab(bikes, tabBar.now)} tiles={bikeTiles} />}
+              <ErrorBoundary name="bikes" resetKey={screen}>
+                {bikesSeen && <BikesView tab={bikesTab(bikes, tabBar.now)} tiles={bikeTiles} />}
+              </ErrorBoundary>
             </section>
           </TabShownContext>
         )}
@@ -1018,18 +1040,20 @@ export default function TabletView() {
               <div className="floating-bar">
                 <TabBar {...tabBar} onSearch={null} />
               </div>
-              {screen === 'messages' && (
-                <MessagesView
-                  inbox={clips}
-                  hasCamera={clipCamera}
-                  now={minute * 60_000}
-                  onBusy={setIsClipBusy}
-                  onSound={() => {
-                    pauseMusicRef.current();
-                    pausePodcast();
-                  }}
-                />
-              )}
+              <ErrorBoundary name="messages" resetKey={screen}>
+                {screen === 'messages' && (
+                  <MessagesView
+                    inbox={clips}
+                    hasCamera={clipCamera}
+                    now={minute * 60_000}
+                    onBusy={setIsClipBusy}
+                    onSound={() => {
+                      pauseMusicRef.current();
+                      pausePodcast();
+                    }}
+                  />
+                )}
+              </ErrorBoundary>
             </section>
           </TabShownContext>
         )}
@@ -1046,7 +1070,9 @@ export default function TabletView() {
               <div className="floating-bar">
                 <TabBar {...tabBar} onSearch={null} />
               </div>
-              {screen === 'lights' && <LightsView {...lights} />}
+              <ErrorBoundary name="lights" resetKey={screen}>
+                {screen === 'lights' && <LightsView {...lights} />}
+              </ErrorBoundary>
             </section>
           </TabShownContext>
         )}
@@ -1062,66 +1088,81 @@ export default function TabletView() {
             <div className="floating-bar">
               <TabBar {...tabBar} onSearch={null} />
             </div>
-            {screen === 'settings' && (
-              <SettingsPanel
-                initialSection={settingsSection}
-                signInError={playerProblem?.recovery === 'sign-in' ? playerProblem.message : null}
-                screenSleep={screenSleepMinutes}
-                onScreenSleepChange={changeScreenSleep}
-                brightness={hasBacklight ? brightness : undefined}
-                onBrightnessChange={changeBrightness}
-                quietHours={quietHours}
-                onQuietHoursChange={changeQuietHours}
-                themeColour={themeColour}
-                onThemeColourChange={changeThemeColour}
-                dynamicColour={dynamicColour}
-                onDynamicColourChange={changeDynamicColour}
-                kioskUpdate={kioskUpdate}
-                saveStatus={deviceConfig.status}
-                onShow={deviceConfig.reload}
-                deviceConfig={ownedConfig ?? undefined}
-                onDeviceConfigSave={deviceConfig.save}
-                onDeviceConfigReload={deviceConfig.reload}
-                onOpenDebug={() => setIsDebugOpen(true)}
-                onPhoneSetup={setIsPhoneSetup}
-              />
-            )}
+            <ErrorBoundary name="settings" resetKey={screen}>
+              {screen === 'settings' && (
+                <SettingsPanel
+                  initialSection={settingsSection}
+                  signInError={playerProblem?.recovery === 'sign-in' ? playerProblem.message : null}
+                  screenSleep={screenSleepMinutes}
+                  onScreenSleepChange={changeScreenSleep}
+                  brightness={hasBacklight ? brightness : undefined}
+                  onBrightnessChange={changeBrightness}
+                  quietHours={quietHours}
+                  onQuietHoursChange={changeQuietHours}
+                  themeColour={themeColour}
+                  onThemeColourChange={changeThemeColour}
+                  dynamicColour={dynamicColour}
+                  onDynamicColourChange={changeDynamicColour}
+                  kioskUpdate={kioskUpdate}
+                  saveStatus={deviceConfig.status}
+                  onShow={deviceConfig.reload}
+                  deviceConfig={ownedConfig ?? undefined}
+                  onDeviceConfigSave={deviceConfig.save}
+                  onDeviceConfigReload={deviceConfig.reload}
+                  onOpenDebug={() => setIsDebugOpen(true)}
+                  onPhoneSetup={setIsPhoneSetup}
+                />
+              )}
+            </ErrorBoundary>
           </section>
         </TabShownContext>
 
-        <MusicPicker
-          isOpen={isMusicOpen && !needsConnection}
-          onClose={() => setIsMusicOpen(false)}
-          onPlay={playMusic}
-          disabled={!controlsEnabled}
-        />
+        {/* The sheets fail on their own too; another tab drawn tries them again. */}
+        <ErrorBoundary name="music" resetKey={screen}>
+          <MusicPicker
+            isOpen={isMusicOpen && !needsConnection}
+            onClose={() => setIsMusicOpen(false)}
+            onPlay={playMusic}
+            disabled={!controlsEnabled}
+          />
+        </ErrorBoundary>
 
-        <DebugConsole
-          isOpen={isDebugOpen}
-          onClose={() => setIsDebugOpen(false)}
-          status={[
-            ['Connection', isOffline ? 'Offline' : 'Online'],
-            ['Kiosk', onKiosk ? 'Yes' : 'No'],
-            ['Signed in', isAuthenticated ? 'Yes' : 'No'],
-            ['Playing on', speakers.playingLabel ?? playbackState?.device?.name ?? 'Nothing'],
-            ['Kiosk player', browserDeviceId ? `Ready (${browserDeviceId})` : 'Not connected'],
-            ['Kiosk player active', isPlayerActive ? 'Yes' : 'No'],
-            ['Active device', playbackState?.device?.name ?? 'None'],
-            ['Sonos', followingSonos ? `Following ${sonos.name ?? 'a group'}` : 'Not following'],
-            [
-              'Now playing',
-              currentTrack ? (currentTrack.name ?? currentTrack.title ?? currentTrack.id ?? '?') : 'Nothing'
-            ],
-            ['Screen', onKiosk ? screenStatus : 'Not managed'],
-            ['Current problem', error ?? 'None']
-          ]}
-        />
+        <ErrorBoundary name="debug" resetKey={screen}>
+          <DebugConsole
+            isOpen={isDebugOpen}
+            onClose={() => setIsDebugOpen(false)}
+            status={[
+              ['Connection', isOffline ? 'Offline' : 'Online'],
+              ['Kiosk', onKiosk ? 'Yes' : 'No'],
+              ['Signed in', isAuthenticated ? 'Yes' : 'No'],
+              ['Playing on', speakers.playingLabel ?? playbackState?.device?.name ?? 'Nothing'],
+              ['Kiosk player', browserDeviceId ? `Ready (${browserDeviceId})` : 'Not connected'],
+              ['Kiosk player active', isPlayerActive ? 'Yes' : 'No'],
+              ['Active device', playbackState?.device?.name ?? 'None'],
+              ['Sonos', followingSonos ? `Following ${sonos.name ?? 'a group'}` : 'Not following'],
+              [
+                'Now playing',
+                currentTrack ? (currentTrack.name ?? currentTrack.title ?? currentTrack.id ?? '?') : 'Nothing'
+              ],
+              ['Screen', onKiosk ? screenStatus : 'Not managed'],
+              ['Current problem', error ?? 'None']
+            ]}
+          />
+        </ErrorBoundary>
 
-        {personTask && <PersonWizard task={personTask} onClose={() => setPersonTask(null)} onDone={reloadSettings} />}
+        {personTask && (
+          <ErrorBoundary name="person" resetKey={screen}>
+            <PersonWizard task={personTask} onClose={() => setPersonTask(null)} onDone={reloadSettings} />
+          </ErrorBoundary>
+        )}
 
         {/* The restart into an update installed in the background (the nightly one, or one started in Settings): it counts
           down over whatever shows, the sleep screen too, so the night's update starts with no one there. */}
-        {kioskUpdate.countdown && <RestartCountdown onRestart={kioskUpdate.restartNow} onNotNow={kioskUpdate.notNow} />}
+        {kioskUpdate.countdown && (
+          <ErrorBoundary name="update" resetKey={screen}>
+            <RestartCountdown onRestart={kioskUpdate.restartNow} onNotNow={kioskUpdate.notNow} />
+          </ErrorBoundary>
+        )}
 
         {/* Dimmed but bright enough to see, a tap goes through to the page: only a panel without a backlight shows a
           layer, half black, and it takes no taps. Darker, or asleep, the sleep screen catches the tap that wakes it. */}

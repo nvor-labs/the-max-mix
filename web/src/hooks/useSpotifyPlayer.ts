@@ -396,6 +396,8 @@ export function useSpotifyPlayer(): UseSpotifyPlayer {
   // reports the account's playback, whichever device plays, the moment it changes.
   useEffect(() => {
     if (!isAuthenticated) return;
+    // Set once this player is let go (a reconnect, a sign-out, the page closing), so a late answer changes nothing.
+    let cancelled = false;
     // Whether the ready player last said it is the active device; null until it said either.
     let wasActive: boolean | null = null;
     // Soloist never names the device that plays, so once another one takes over, Spotify is asked which (and its
@@ -407,8 +409,8 @@ export function useSpotifyPlayer(): UseSpotifyPlayer {
       } catch {
         device = await playingDevice().catch(() => null);
       }
-      // Not once the kiosk took over again meanwhile, nor while Spotify still names the kiosk.
-      if (wasActive !== false || !device || device.id === deviceIdRef.current) return;
+      // Not once the kiosk took over again meanwhile or the player was let go, nor while Spotify still names the kiosk.
+      if (cancelled || wasActive !== false || !device || device.id === deviceIdRef.current) return;
       setPlayback(current => current && { ...current, device });
     };
     const applyPlayerState = (state: KioskPlaybackState) => {
@@ -511,6 +513,7 @@ export function useSpotifyPlayer(): UseSpotifyPlayer {
     debugLog('info', 'soloist', 'Connecting the kiosk player');
     player.connect();
     return () => {
+      cancelled = true;
       clearTimeout(startTimer);
       clearTimeout(signInTimer);
       player.disconnect();
