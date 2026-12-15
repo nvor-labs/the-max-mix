@@ -62,7 +62,13 @@ export function useDeviceConfig(): DeviceConfig {
   const savedRef = useRef<TouchscreenConfig | null>(null);
   // The config as shown, changes and all, which the next change builds on.
   const shownRef = useRef<TouchscreenConfig | null>(null);
+  // The sections waiting to save.
   const timersRef = useRef(new Map<ConfigSection, ReturnType<typeof setTimeout>>());
+  // How many saves of each section are still waiting for the server's answer. Saves go one at a time, so a section
+  // changed again while its save is out can have two.
+  const savingRef = useRef(new Map<ConfigSection, number>());
+  // How many times each section has been changed, so the answer to a save can tell whether a newer change came since.
+  const editsRef = useRef(new Map<ConfigSection, number>());
   const mountedRef = useRef(true);
 
   const show = useCallback((next: TouchscreenConfig | null) => {
@@ -71,13 +77,20 @@ export function useDeviceConfig(): DeviceConfig {
   }, []);
 
   const reload = useCallback(() => {
+    // The sections changed and not yet saved: waiting to save or waiting for the server's answer.
+    const unsaved = () => new Set<ConfigSection>([...timersRef.current.keys(), ...savingRef.current.keys()]);
+    // A section unsaved as the request goes out, or changed while it is out, keeps what the kiosk shows: the answer may
+    // be from before that change was saved.
+    const kept = unsaved();
+    const edits = new Map(editsRef.current);
     void loadDeviceConfig().then(loaded => {
       if (!loaded || !mountedRef.current) return;
-      // A section still waiting to save keeps its change.
       savedRef.current = loaded;
+      for (const key of unsaved()) kept.add(key);
+      for (const [key, count] of editsRef.current) if (edits.get(key) !== count) kept.add(key);
       const shown = shownRef.current;
       let next = loaded;
-      if (shown) for (const key of timersRef.current.keys()) next = { ...next, [key]: shown[key] };
+      if (shown) for (const key of kept) next = { ...next, [key]: shown[key] };
       next = keepUnchanged(shown, next);
       if (next !== shown) show(next);
     });
@@ -111,31 +124,42 @@ export function useDeviceConfig(): DeviceConfig {
       const shown = shownRef.current;
       if (!shown) return;
       show({ ...shown, [section]: value });
+      const edit = (editsRef.current.get(section) ?? 0) + 1;
+      editsRef.current.set(section, edit);
       const timers = timersRef.current;
+      const saving = savingRef.current;
       clearTimeout(timers.get(section));
       timers.set(
         section,
         setTimeout(() => {
           timers.delete(section);
+          saving.set(section, (saving.get(section) ?? 0) + 1);
           setStatus('saving');
           void saveConfigSection(section, value).then(result => {
+            const left = (saving.get(section) ?? 1) - 1;
+            if (left > 0) saving.set(section, left);
+            else saving.delete(section);
             if (!mountedRef.current) return;
+            // A newer change to the section since this one is shown already and saves after it, so this answer
+            // neither shows the section nor puts it back.
+            const isLatest = editsRef.current.get(section) === edit;
             if ('saved' in result) {
               savedRef.current = result.saved;
+              if (!isLatest) return;
               const current = shownRef.current ?? result.saved;
               // Another section changed meanwhile keeps its change; this one takes the server's answer.
               show({ ...current, [section]: result.saved[section] });
               setStatus('saved');
               return;
             }
-            setStatus('failed');
+            if (isLatest) setStatus('failed');
             if (result.error === 'conflict') {
               reload();
               return;
             }
             const before = savedRef.current;
             const current = shownRef.current;
-            if (before && current) show({ ...current, [section]: before[section] });
+            if (isLatest && before && current) show({ ...current, [section]: before[section] });
           });
         }, SAVE_DEBOUNCE_MS)
       );
