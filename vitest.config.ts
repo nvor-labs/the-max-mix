@@ -65,9 +65,10 @@ export default defineConfig({
       reportsDirectory: './coverage',
       thresholds: {
         'web/src/**/*.{ts,tsx}': { lines: 97, statements: 96, functions: 93, branches: 92 },
-        // Placeholders until CI's first run with the server included gives its numbers.
-        'server/src/**/*.ts': { lines: 0, statements: 0, functions: 0, branches: 0 },
-        'shared/src/**/*.ts': { lines: 0, statements: 0, functions: 0, branches: 0 }
+        // A little under what they were when they were first measured (89.4/88.8/85.1/85.4 and 100/100/100/89.2): the
+        // server's entry points (kiosk-server.ts, kiosk-update.ts, ...) only wire the tested modules together.
+        'server/src/**/*.ts': { lines: 89, statements: 88, functions: 84, branches: 84 },
+        'shared/src/**/*.ts': { lines: 100, statements: 100, functions: 100, branches: 89 }
       }
     },
     projects: [
