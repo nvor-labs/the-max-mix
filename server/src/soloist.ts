@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
+import { COUNTDOWN_APIS } from './app-files.ts';
 
 // An absolute path, so nothing on PATH can stand in for it. kiosk-soloist-update installs it.
 const SOLOIST = '/usr/local/bin/soloist';
@@ -18,6 +19,8 @@ const EXPIRED = 10;
 const RESTART_MS = 10_000;
 const EXPIRED_RETRY_MS = 60 * 60_000;
 const STOP_MS = 5000;
+/** How long to wait for a Soloist sent SIGKILL to exit before going on without it, so a stuck one stops nothing else. */
+const KILL_WAIT_MS = 5000;
 const FETCH_TIMEOUT_MS = 15_000;
 const MAX_TEXT = 512;
 
@@ -41,8 +44,20 @@ function isToken(value: unknown): value is string {
   return true;
 }
 
-/** The body of POST /soloist/person as a request, or null when it is not one. */
-export function validSoloistRequest(body: unknown): SoloistRequest | null {
+/**
+ * The countdown-server origins the device secret may go to: both servers' screens' API (app-files.ts), unless the
+ * caller names its own.
+ */
+const COUNTDOWN_API_ORIGINS: ReadonlySet<string> = new Set(COUNTDOWN_APIS);
+
+/**
+ * The body of POST /soloist/person as a request, or null when it is not one. Its server has to be one of
+ * `allowedServers`, since the device secret is sent there.
+ */
+export function validSoloistRequest(
+  body: unknown,
+  allowedServers: ReadonlySet<string> = COUNTDOWN_API_ORIGINS
+): SoloistRequest | null {
   if (typeof body !== 'object' || body === null) return null;
   const { person, server, secret } = body as Record<string, unknown>;
   // A Spotify ID, which also names a folder: letters, digits, '.', '_' and '-', not starting with a dot.
@@ -60,7 +75,7 @@ export function validSoloistRequest(body: unknown): SoloistRequest | null {
   } catch {
     return null;
   }
-  return url.protocol === 'https:' ? { person, server: url.origin, secret } : null;
+  return url.protocol === 'https:' && allowedServers.has(url.origin) ? { person, server: url.origin, secret } : null;
 }
 
 /** What fetching the kiosk's key gave: the key, or why there is none. */
@@ -137,6 +152,11 @@ export class SoloistPlayer {
   #timer: ReturnType<typeof setTimeout> | undefined;
   // Bumped by every change of person, so a start that was overtaken drops what it fetched.
   #generation = 0;
+  // Bumped by every play and stop, so one that a later one overtook while it waited leaves the work to that one.
+  #asks = 0;
+  // The start or stop under way, which the next one waits for: a Soloist still stopping holds its port, and two
+  // starts at once would leave one of them running with nothing to stop it.
+  #transition: Promise<unknown> = Promise.resolve();
 
   constructor(options: SoloistOptions) {
     this.#stateDir = options.stateDir;
@@ -156,10 +176,23 @@ export class SoloistPlayer {
       });
   }
 
+  /** Runs `step` once the start or stop under way is over. */
+  async #serially<T>(step: () => Promise<T>): Promise<T> {
+    const previous = this.#transition;
+    const next = (async () => {
+      await previous;
+      return step();
+    })();
+    // A step that fails is the caller's to hear of; the next one goes ahead all the same.
+    this.#transition = Promise.allSettled([next]);
+    return next;
+  }
+
   #later(ms: number): void {
     clearTimeout(this.#timer);
+    const generation = this.#generation;
     this.#timer = setTimeout(() => {
-      void this.#start();
+      void this.#serially(async () => (generation === this.#generation ? this.#start() : this.#state));
     }, ms);
   }
 
@@ -243,39 +276,58 @@ export class SoloistPlayer {
     clearTimeout(this.#timer);
     const child = this.#child;
     this.#child = null;
-    if (child?.exitCode !== null) return;
-    const exited = new Promise<void>(resolve => {
-      child.once('exit', () => {
+    if (child?.exitCode !== null || child.signalCode !== null) return;
+    await new Promise<void>(resolve => {
+      const done = () => {
+        clearTimeout(kill);
+        clearTimeout(giveUp);
+        child.off('exit', done);
+        child.off('error', done);
         resolve();
-      });
+      };
+      // One that could not be started (or killed) says so with an error, and never exits.
+      child.once('exit', done);
+      child.once('error', done);
+      const kill = setTimeout(() => child.kill('SIGKILL'), STOP_MS);
+      const giveUp = setTimeout(() => {
+        this.#log('Soloist: did not exit after SIGKILL; going on without it');
+        done();
+      }, STOP_MS + KILL_WAIT_MS);
+      child.kill('SIGTERM');
     });
-    child.kill('SIGTERM');
-    const timer = setTimeout(() => child.kill('SIGKILL'), STOP_MS);
-    await exited;
-    clearTimeout(timer);
   }
 
   get state(): SoloistState {
     return this.#state;
   }
 
-  /** Runs Soloist for `request.person`: nothing changes while it already plays for them. Resolves with the state. */
+  /**
+   * Runs Soloist for `request.person`: nothing changes while it already plays for them. Resolves with the state, which
+   * for a play that a later play or stop overtook is the state when its turn came.
+   */
   async play(request: SoloistRequest): Promise<SoloistState> {
     if (isSameRequest(this.#request, request) && (this.#state === 'playing' || this.#state === 'starting')) {
       return this.#state;
     }
     this.#request = request;
     this.#generation += 1;
-    await this.#stopChild();
-    return this.#start();
+    const ask = ++this.#asks;
+    return this.#serially(async () => {
+      if (ask !== this.#asks) return this.#state;
+      await this.#stopChild();
+      return this.#start();
+    });
   }
 
   /** Stops Soloist until someone is asked for again. */
   async stop(): Promise<void> {
     this.#request = null;
     this.#generation += 1;
-    await this.#stopChild();
-    this.#onDeviceId(null);
-    this.#state = 'stopped';
+    this.#asks += 1;
+    await this.#serially(async () => {
+      await this.#stopChild();
+      this.#onDeviceId(null);
+      this.#state = 'stopped';
+    });
   }
 }
