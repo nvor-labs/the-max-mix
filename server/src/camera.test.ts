@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Camera, CLIP_STREAM_COMMAND, FrameSplitter, hasCamera, STREAM_COMMAND } from './camera.ts';
+import {
+  Camera,
+  CLIP_STREAM_COMMAND,
+  EXIT_WAIT_MS,
+  FrameSplitter,
+  hasCamera,
+  KILL_AFTER_MS,
+  RECHECK_MS,
+  STREAM_COMMAND
+} from './camera.ts';
 import type { CameraProcess, Viewer } from './camera.ts';
 import type { Result, Run } from './run-command.ts';
 
@@ -17,16 +26,19 @@ const answers =
   () =>
     Promise.resolve({ code: 0, stdout: '', stderr: '', ...result });
 
-/** Stands in for rpicam-vid: the test sends what it would write, and ends it. */
-function fakeProcess() {
+/**
+ * Stands in for rpicam-vid: the test sends what it would write, and ends it. One that `lingers` takes its time to quit
+ * (`exit`), and one that is `stuck` ignores SIGTERM too.
+ */
+function fakeProcess(how: 'quits' | 'lingers' | 'stuck' = 'quits') {
   const onData: ((chunk: Buffer) => void)[] = [];
   const onEnd: Record<'close' | 'error', (() => void)[]> = { close: [], error: [] };
   const emit = (event: 'close' | 'error') => {
     const listeners = onEnd[event];
     for (const listener of listeners) listener();
   };
-  const kill = vi.fn(() => {
-    emit('close');
+  const kill = vi.fn((signal?: NodeJS.Signals) => {
+    if (how === 'quits' || (how === 'lingers' && signal === 'SIGKILL')) emit('close');
   });
   const process: CameraProcess = {
     stdout: {
@@ -48,6 +60,9 @@ function fakeProcess() {
     write,
     fail: () => {
       emit('error');
+    },
+    exit: () => {
+      emit('close');
     }
   };
 }
@@ -116,6 +131,27 @@ describe('Camera', () => {
     await expect(missing.available()).resolves.toBe(false);
   });
 
+  it('asks again a minute after it found none, in case that was a passing failure', async () => {
+    vi.useFakeTimers();
+    const run = vi
+      .fn<Run>()
+      .mockResolvedValueOnce({ code: 1, stdout: '', stderr: 'timed out' })
+      .mockRejectedValueOnce(new Error('spawn failed'))
+      .mockResolvedValue({ code: 0, stdout: LISTED, stderr: '' });
+    const camera = new Camera(run, vi.fn());
+    await expect(camera.available()).resolves.toBe(false);
+    await vi.advanceTimersByTimeAsync(RECHECK_MS - 1);
+    await expect(camera.available()).resolves.toBe(false);
+    expect(run).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(camera.available()).resolves.toBe(false);
+    await vi.advanceTimersByTimeAsync(RECHECK_MS);
+    await expect(camera.available()).resolves.toBe(true);
+    await vi.advanceTimersByTimeAsync(10 * RECHECK_MS);
+    await expect(camera.available()).resolves.toBe(true);
+    expect(run).toHaveBeenCalledTimes(3);
+  });
+
   it('runs one rpicam-vid for everyone watching, and stops it when the last one leaves', () => {
     const { process, kill, write } = fakeProcess();
     const start = vi.fn(() => process);
@@ -166,6 +202,73 @@ describe('Camera', () => {
     expect(second.frames).toEqual([jpeg(1)]);
     camera.watch(viewer().watching, 'clip');
     expect(start).toHaveBeenCalledTimes(2);
+  });
+
+  it('starts the new rpicam-vid only once the old one has let go of the camera', () => {
+    vi.useFakeTimers();
+    const scan = fakeProcess('lingers');
+    const clip = fakeProcess();
+    const start = vi.fn().mockReturnValueOnce(scan.process).mockReturnValueOnce(clip.process);
+    const camera = new Camera(answers({}), start);
+    const first = viewer();
+    camera.watch(first.watching);
+    camera.watch(viewer().watching, 'clip');
+    camera.watch(viewer().watching, 'clip');
+    expect(scan.kill).toHaveBeenCalledExactlyOnceWith();
+    expect(start).toHaveBeenCalledOnce();
+    scan.exit();
+    expect(start.mock.calls).toEqual([[STREAM_COMMAND], [CLIP_STREAM_COMMAND]]);
+    expect(first.end).not.toHaveBeenCalled();
+    clip.write(jpeg(1));
+    expect(first.frames).toEqual([jpeg(1)]);
+  });
+
+  it('waits for the old one when the camera is turned off and straight on again, and kills one that will not quit', () => {
+    vi.useFakeTimers();
+    const old = fakeProcess('lingers');
+    const next = fakeProcess();
+    const start = vi.fn().mockReturnValueOnce(old.process).mockReturnValueOnce(next.process);
+    const camera = new Camera(answers({}), start);
+    camera.watch(viewer().watching)();
+    camera.watch(viewer().watching, 'clip');
+    expect(start).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(KILL_AFTER_MS - 1);
+    expect(old.kill).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(1);
+    expect(old.kill).toHaveBeenLastCalledWith('SIGKILL');
+    expect(start.mock.calls).toEqual([[STREAM_COMMAND], [CLIP_STREAM_COMMAND]]);
+  });
+
+  it('starts the new one anyway when the old one never ends', () => {
+    vi.useFakeTimers();
+    const stuck = fakeProcess('stuck');
+    const next = fakeProcess();
+    const start = vi.fn().mockReturnValueOnce(stuck.process).mockReturnValueOnce(next.process);
+    const camera = new Camera(answers({}), start);
+    camera.watch(viewer().watching);
+    camera.watch(viewer().watching, 'clip');
+    vi.advanceTimersByTime(EXIT_WAIT_MS - 1);
+    expect(start).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(1);
+    expect(start).toHaveBeenCalledTimes(2);
+    // The stuck one ending late changes nothing.
+    stuck.exit();
+    camera.watch(viewer().watching, 'clip');
+    expect(start).toHaveBeenCalledTimes(2);
+  });
+
+  it('starts nothing when everyone left while the old one was quitting', () => {
+    vi.useFakeTimers();
+    const old = fakeProcess('lingers');
+    const start = vi.fn().mockReturnValueOnce(old.process);
+    const camera = new Camera(answers({}), start);
+    const stopFirst = camera.watch(viewer().watching);
+    const stopSecond = camera.watch(viewer().watching, 'clip');
+    stopFirst();
+    stopSecond();
+    old.exit();
+    vi.advanceTimersByTime(EXIT_WAIT_MS);
+    expect(start).toHaveBeenCalledOnce();
   });
 
   it('turns the camera off after the longest it may stay on, and tells whoever watches', () => {

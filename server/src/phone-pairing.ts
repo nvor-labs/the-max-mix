@@ -59,18 +59,20 @@ export interface PhonePairingOptions {
   checkMs?: number;
 }
 
+/** A look for phones under way. */
+interface Running {
+  discovery: PhoneDiscovery;
+  deadline: number;
+  /** The next check, while one is waiting. */
+  timer: ReturnType<typeof setTimeout> | undefined;
+  nearby: NearbyDevice[];
+}
+
 export class PhonePairing {
   private readonly options: PhonePairingOptions;
   private readonly now: () => number;
   private current: PairingStatus = { state: 'idle' };
-  private running:
-    | {
-        discovery: PhoneDiscovery;
-        deadline: number;
-        timer: ReturnType<typeof setInterval> | undefined;
-        nearby: NearbyDevice[];
-      }
-    | undefined;
+  private running: Running | undefined;
   private starting: Promise<void> | undefined;
 
   constructor(options: PhonePairingOptions) {
@@ -112,10 +114,20 @@ export class PhonePairing {
       this.options.log('Pairing could not start');
       throw new Error(PAIRING_ERRORS.unavailable, { cause: error });
     }
-    const timer = setInterval(() => void this.check(), this.options.checkMs ?? CHECK_MS);
-    this.running = { discovery, deadline: this.now() + windowMs, timer, nearby: [] };
+    this.running = { discovery, deadline: this.now() + windowMs, timer: undefined, nearby: [] };
     this.current = this.scanning([]);
+    this.checkSoon(this.running);
     this.options.log('Pairing: looking for phones');
+  }
+
+  /** Checks again in a second while still looking. One check at a time: BlueZ may take longer than that to answer. */
+  private checkSoon(running: Running): void {
+    if (this.running !== running || !this.isScanning()) return;
+    running.timer = setTimeout(() => {
+      void this.check().finally(() => {
+        this.checkSoon(running);
+      });
+    }, this.options.checkMs ?? CHECK_MS);
   }
 
   /** Lists what is nearby, or gives up at the deadline. */
@@ -141,7 +153,7 @@ export class PhonePairing {
     this.running = undefined;
     this.current = status;
     if (!running) return;
-    clearInterval(running.timer);
+    clearTimeout(running.timer);
     await running.discovery.stop();
   }
 
@@ -163,7 +175,7 @@ export class PhonePairing {
     const running = this.running;
     const device = running?.nearby.find(known => known.address === address);
     if (!device || !running || !this.isScanning()) throw new Error(PAIRING_ERRORS.gone);
-    clearInterval(running.timer);
+    clearTimeout(running.timer);
     running.timer = undefined;
     this.current = { state: 'pairing', name: device.name, code: null, isConfirmed: false };
     this.options.log(`Pairing: ${device.name} (${device.address})`);

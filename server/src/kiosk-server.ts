@@ -44,11 +44,18 @@ async function watchOnce(): Promise<void> {
   }
 }
 
+/** Routes every WATCH_MS, counted from the end of the last run: a slow PipeWire must not have two runs at once. */
+function watchSoon(): void {
+  setTimeout(() => {
+    void watchOnce().finally(watchSoon);
+  }, WATCH_MS);
+}
+
 if (process.argv[2] === 'watch') {
   // An update follows the journal with journalctl processes: none may outlive this service.
   process.on('exit', stopFollowers);
   for (const signal of ['SIGTERM', 'SIGINT'] as const) process.on(signal, () => process.exit(0));
-  setInterval(() => void watchOnce(), WATCH_MS);
+  watchSoon();
   serveSpeakers(process.env['KIOSK_APP_ORIGIN'] ?? '', {
     graph: () => pipewire.graph(),
     route: async choices => {

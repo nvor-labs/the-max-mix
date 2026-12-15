@@ -4,12 +4,13 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forgetPhone, PAIRING_ERRORS, PhonePairing, savePhone } from './phone-pairing.ts';
+import type { NearbyDevice } from './phone-pairing.ts';
 
 // As the Pi heard it: an iPhone with Settings > Bluetooth open, under its fixed public address and its own name.
 const PHONE = { address: '1C:3C:78:F2:61:1D', name: 'Nikolai’s iPhone', path: '/org/bluez/hci0/dev_1C_3C_78_F2_61_1D' };
 const TV = { address: 'AA:BB:CC:DD:EE:02', name: 'Living room TV', path: '/org/bluez/hci0/dev_AA_BB_CC_DD_EE_02' };
 
-function setUp(options: { failing?: boolean; refusing?: boolean } = {}) {
+function setUp(options: { failing?: boolean; refusing?: boolean; nearby?: () => Promise<NearbyDevice[]> } = {}) {
   /** What the Pi hears, the code callback the pairing gave, and how to end the pairing the phone is asked for. */
   const radio = {
     nearby: [TV],
@@ -41,7 +42,7 @@ function setUp(options: { failing?: boolean; refusing?: boolean } = {}) {
   const log = vi.fn();
   const pairing = new PhonePairing({
     discover,
-    nearby: () => Promise.resolve(radio.nearby),
+    nearby: options.nearby ?? (() => Promise.resolve(radio.nearby)),
     disconnect,
     save,
     forget,
@@ -171,6 +172,25 @@ describe('PhonePairing', () => {
     expect(stop).toHaveBeenCalledTimes(1);
     await pairing.stop();
     expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks what is nearby again only once the last answer came, however slow BlueZ is', async () => {
+    let inFlight = 0;
+    let most = 0;
+    const nearby = vi.fn(async () => {
+      inFlight += 1;
+      most = Math.max(most, inFlight);
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      inFlight -= 1;
+      return [TV];
+    });
+    const { pairing } = setUp({ nearby });
+    await pairing.start();
+    // Asked at 1 s and answered at 4 s, then asked at 5 s and answered at 8 s.
+    await vi.advanceTimersByTimeAsync(8500);
+    expect(most).toBe(1);
+    expect(nearby).toHaveBeenCalledTimes(2);
+    await pairing.stop();
   });
 
   it('says Bluetooth is not available when it would not look for phones', async () => {

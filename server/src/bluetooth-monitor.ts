@@ -169,6 +169,11 @@ async function openSystemBluez(): Promise<Watched> {
   }
 }
 
+async function closeWhenOpen(opening: Promise<Watched>): Promise<void> {
+  const { close } = await opening;
+  await close();
+}
+
 async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_resolve, reject) => {
@@ -215,20 +220,28 @@ export class BluetoothMonitor {
   }
 
   private async start(): Promise<BluezView> {
+    const opening = this.open();
     try {
-      const { view, close } = await withTimeout(this.open(), OPEN_TIMEOUT_MS);
+      const { view, close } = await withTimeout(opening, OPEN_TIMEOUT_MS);
       this.follow(view, close);
       this.logStart(view);
       return view;
     } catch (error) {
       console.warn(`bluetooth monitor: ${String(error)}`);
       this.watching = null;
+      // A view that comes after all (BlueZ was only slow) is not watched: close it, or its bus connection stays open.
+      void ignoreFailure(closeWhenOpen(opening));
       throw error;
     }
   }
 
   private logStart(view: BluezView): void {
     const devices = Object.entries(view.filter(DEVICE));
+    // After BlueZ restarted: forget the devices it no longer has, whose removal no view reported.
+    const paths = new Set(devices.map(([path]) => path));
+    for (const known of [this.labels, this.lastSeen, this.lastRssiLog]) {
+      for (const path of known.keys()) if (!paths.has(path)) known.delete(path);
+    }
     for (const [path, properties] of devices) {
       this.labels.set(path, { label: label(properties), isPaired: isPaired(properties) });
     }

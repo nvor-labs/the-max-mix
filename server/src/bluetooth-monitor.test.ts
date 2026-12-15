@@ -234,4 +234,48 @@ describe('BluetoothMonitor', () => {
     expect(await messages()).toContain('BlueZ restarted; watching again');
     expect(open).toHaveBeenCalledTimes(2);
   });
+
+  it('forgets what it heard of devices BlueZ no longer has after it restarts, and keeps the rest', async () => {
+    const { view, monitor, open, tick } = setUp();
+    await monitor.snapshot();
+    view.add(STRANGER, device('4F:00:00:00:00:03', 'Stranger', { AddressType: 'random', RSSI: -80 }));
+    view.change(PHONE, 'org.bluez.Device1', { RSSI: -60 });
+    tick(1000);
+    const restarted = new FakeView(Object.fromEntries(Object.entries(view.tree).filter(([path]) => path !== STRANGER)));
+    open.mockResolvedValue({ view: restarted, close: vi.fn(() => Promise.resolve()) });
+    view.emit('stale');
+    await monitor.snapshot();
+    // The same device heard again under the same path, but not since BlueZ restarted.
+    restarted.add(STRANGER, device('4F:00:00:00:00:03', 'Stranger', { AddressType: 'random' }));
+    const snapshot = await monitor.snapshot();
+    expect(snapshot.nearby).toBe(0);
+    expect(snapshot.devices.find(known => known.path === PHONE)?.lastSeen).toBe(1_000_000);
+  });
+
+  it('closes a view that BlueZ gives only after it was given up on', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(vi.fn());
+    try {
+      const { view } = setUp();
+      const close = vi.fn(() => Promise.resolve());
+      const open = vi.fn(
+        () =>
+          new Promise<{ view: BluezView; close: () => Promise<void> }>(resolve => {
+            setTimeout(() => {
+              resolve({ view, close });
+            }, 6000);
+          })
+      );
+      const monitor = new BluetoothMonitor({ open });
+      const snapshot = expect(monitor.snapshot()).rejects.toThrow('Bluetooth is not available on this device.');
+      await vi.advanceTimersByTimeAsync(5000);
+      await snapshot;
+      expect(close).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(close).toHaveBeenCalledOnce();
+    } finally {
+      warn.mockRestore();
+      vi.useRealTimers();
+    }
+  });
 });
