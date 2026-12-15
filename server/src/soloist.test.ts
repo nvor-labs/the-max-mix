@@ -12,20 +12,26 @@ import type { FetchKey, KeyResult, SoloistRequest } from './soloist.ts';
 
 const REQUEST: SoloistRequest = { person: 'nikolai', server: 'https://api.countdown.build', secret: 'device-secret' };
 
-/** Stands in for a running Soloist: it exits when killed, or when a test says so. */
+/**
+ * Stands in for a running Soloist: it exits when killed (unless `isSlowToStop`, when it waits for a test to end it), or
+ * when a test says so.
+ */
 class FakeChild extends EventEmitter {
   exitCode: number | null = null;
+  signalCode: NodeJS.Signals | null = null;
+  isSlowToStop = false;
   readonly stdout = new PassThrough();
   readonly signals: string[] = [];
-  kill(signal: string): boolean {
+  kill(signal: NodeJS.Signals): boolean {
     this.signals.push(signal);
-    this.end(null);
+    if (!this.isSlowToStop) this.end(null, signal);
     return true;
   }
-  end(code: number | null): void {
-    if (this.exitCode !== null) return;
-    this.exitCode = code ?? 0;
-    this.emit('exit', code);
+  end(code: number | null, signal: NodeJS.Signals | null = null): void {
+    if (this.exitCode !== null || this.signalCode !== null) return;
+    if (signal === null) this.exitCode = code ?? 0;
+    else this.signalCode = signal;
+    this.emit('exit', this.exitCode, this.signalCode);
   }
 }
 
@@ -70,6 +76,19 @@ const argument = (args: string[] | undefined, flag: string) => args?.[args.index
 describe('validSoloistRequest', () => {
   it('takes a Spotify ID, an https server and a secret', () => {
     expect(validSoloistRequest({ ...REQUEST, server: 'https://api.countdown.build/some/path' })).toEqual(REQUEST);
+    const run = { ...REQUEST, server: 'https://api.countdown.run' };
+    expect(validSoloistRequest(run)).toEqual(run);
+  });
+
+  it('takes only a countdown-server it knows, since the device secret goes there', () => {
+    for (const server of ['https://evil.example', 'https://countdown.run', 'https://api.countdown.run:8443']) {
+      expect(validSoloistRequest({ ...REQUEST, server })).toBeNull();
+    }
+    const allowed = new Set(['https://api.example']);
+    expect(validSoloistRequest({ ...REQUEST, server: 'https://api.example/x' }, allowed)?.server).toBe(
+      'https://api.example'
+    );
+    expect(validSoloistRequest(REQUEST, allowed)).toBeNull();
   });
 
   it('refuses anything else', () => {
@@ -111,6 +130,49 @@ describe('SoloistPlayer', () => {
     expect(children[0]?.signals).toEqual(['SIGTERM']);
     expect(argument(runs[1], '--api-key')).toBe('key-o');
     expect(argument(runs[1], '--data-dir')).toBe(path.join(stateDir, 'people', 'ola'));
+  });
+
+  it('runs one Soloist at a time, for the person asked for last, however the asks overlap', async () => {
+    const { soloist, runs, children } = await player();
+    await soloist.play(REQUEST);
+    const [first] = children;
+    if (first) first.isSlowToStop = true;
+    const ola = soloist.play({ ...REQUEST, person: 'ola' });
+    const nikolaiAgain = soloist.play({ ...REQUEST, secret: 'new-secret' });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    // Nothing starts while the first one is still stopping: it holds Soloist's port.
+    expect(runs).toHaveLength(1);
+    first?.end(null, 'SIGTERM');
+    await Promise.all([ola, nikolaiAgain]);
+    expect(runs).toHaveLength(2);
+    expect(argument(runs[1], '--api-key')).toBe('key-n');
+    expect(children.filter(child => child.exitCode === null && child.signalCode === null)).toHaveLength(1);
+    expect(soloist.state).toBe('playing');
+  });
+
+  it('does not wait for a Soloist that could not be started to exit', async () => {
+    const { soloist, children, runs } = await player();
+    await soloist.play(REQUEST);
+    const [first] = children;
+    if (first) first.isSlowToStop = true;
+    const ola = soloist.play({ ...REQUEST, person: 'ola' });
+    // A process that could not be started (or killed) says so with an error, and never exits.
+    first?.emit('error', new Error('spawn ENOENT'));
+    await ola;
+    expect(argument(runs[1], '--api-key')).toBe('key-o');
+  });
+
+  it('stops a Soloist asked for while another was stopping, so none is left behind', async () => {
+    const { soloist, children } = await player();
+    await soloist.play(REQUEST);
+    const [first] = children;
+    if (first) first.isSlowToStop = true;
+    const ola = soloist.play({ ...REQUEST, person: 'ola' });
+    const stopped = soloist.stop();
+    first?.end(null, 'SIGTERM');
+    await Promise.all([ola, stopped]);
+    expect(children.filter(child => child.exitCode === null && child.signalCode === null)).toEqual([]);
+    expect(soloist.state).toBe('stopped');
   });
 
   it('starts nothing for someone with no key', async () => {
