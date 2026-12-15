@@ -392,6 +392,15 @@ function followAtNewAddress(speaker: SonosSpeaker): void {
   entry.device = device;
 }
 
+/** Reads the groups only to move followed speakers to the addresses they have now; a failed read waits for the next. */
+async function findNewAddresses(): Promise<void> {
+  try {
+    await zoneGroups();
+  } catch {
+    // No speaker answered: the next read, or the next failed subscription, tries again.
+  }
+}
+
 /** The speakers' events through the library: it subscribes on the first listener and ends that with the last. */
 export const libraryEvents: SonosEventSource = {
   coordinators: async () =>
@@ -414,6 +423,8 @@ export const libraryEvents: SonosEventSource = {
         console.warn(
           `sonos: ${service} events from ${speaker.name} failed: ${error instanceof Error ? error.message : String(error)}`
         );
+        // The speaker may have another address now: reading the groups finds it, and moves the subscriptions there.
+        void findNewAddresses();
       }
     };
     entry.listeners.add(listener);
