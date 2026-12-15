@@ -390,4 +390,20 @@ describe('sonos-library', () => {
     stop();
     expect(count('kitchen-2.lan transport serviceEvent')).toBe(0);
   });
+
+  it('looks for a followed speaker’s new address when its subscription fails', async () => {
+    const [kitchen] = await libraryEvents.coordinators();
+    if (!kitchen) throw new Error('no Kitchen');
+    const onEvent = vi.fn();
+    vi.spyOn(console, 'warn').mockReturnValue();
+    const stop = libraryEvents.listen(kitchen, 'transport', onEvent);
+    // Nothing else reads the groups meanwhile: the renewal at the old address fails.
+    fake.kitchenHost = 'kitchen-2.lan';
+    fire('kitchen.lan transport subscriptionError');
+    await vi.waitFor(() => {
+      expect(count('kitchen-2.lan transport serviceEvent')).toBe(1);
+    });
+    expect(count('kitchen.lan transport serviceEvent')).toBe(0);
+    stop();
+  });
 });
