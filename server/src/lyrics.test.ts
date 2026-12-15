@@ -261,6 +261,24 @@ describe('server/lyrics', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it('hands the lookup’s signal to every request, so one in flight stops when the song is skipped', async () => {
+    const gone = new AbortController();
+    const signals: (AbortSignal | undefined)[] = [];
+    const reach = vi.fn<GetJson>((url, _headers, signal) => {
+      signals.push(signal);
+      return Promise.resolve(url === 'search' ? [song()] : WORDS);
+    });
+    const asking: LyricsSource = {
+      name: 'A',
+      search: async (_query, getJson) => (await getJson('search')) as Candidate[],
+      words: async (_candidate, getJson) => (await getJson('words', { Referer: 'r' })) as string,
+      lines: async (_candidate, getJson) => (await getJson('lines')) as string
+    };
+    await expect(findLyrics(query, [asking], reach, gone.signal)).resolves.toEqual({ source: 'A', lrc: WORDS });
+    expect(signals).toEqual([gone.signal, gone.signal]);
+    expect(reach).toHaveBeenLastCalledWith('words', { Referer: 'r' }, gone.signal);
+  });
+
   it('waits a moment before looking, and does not look for a song given up on meanwhile', async () => {
     const hit: LyricsHit = { source: 'A', lrc: LRC };
     const find = vi.fn<(q: LyricsQuery, signal?: AbortSignal) => Promise<LyricsHit | null>>().mockResolvedValue(hit);

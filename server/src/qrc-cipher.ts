@@ -4,6 +4,9 @@
 // the second box and the 10 at [3][5] of the fourth). Every one of those has to be kept for the text to come out.
 import { inflateSync } from 'node:zlib';
 
+/** More than the word-timed lyrics of any song unpack to: data that grows past this is not lyrics. */
+const MAX_LYRICS_BYTES = 512 * 1024;
+
 const KEY = Buffer.from('!@#)(*$%123ZXC!@!@#)(NHL', 'latin1');
 const BLOCK = 8;
 
@@ -114,6 +117,14 @@ const PASSES = [
   roundKeys(KEY.subarray(0, 8), true)
 ];
 
+/**
+ * Unpacks the zlib data QQ Music's and KuGou's word-timed lyrics come in (lyrics-sources.ts). Throws a RangeError
+ * rather than unpack more than lyrics ever are, so a small answer cannot fill the Pi's memory.
+ */
+export function inflateLyrics(data: Uint8Array): Buffer {
+  return inflateSync(data, { maxOutputLength: MAX_LYRICS_BYTES });
+}
+
 /** The text of QQ Music's encrypted lyrics (hex); throws when `hex` is not that. */
 export function decryptQrc(hex: string): string {
   const data = Buffer.from(hex, 'hex');
@@ -122,7 +133,7 @@ export function decryptQrc(hex: string): string {
     const block = data.subarray(offset, offset + BLOCK);
     for (const keys of PASSES) crypt(block, keys);
   }
-  const text = inflateSync(data).toString('utf8');
+  const text = inflateLyrics(data).toString('utf8');
   // Without the byte order mark some of them start with.
   return text.codePointAt(0) === 0xfe_ff ? text.slice(1) : text;
 }

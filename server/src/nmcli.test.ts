@@ -248,6 +248,39 @@ describe('connect', () => {
     expect(calls).toEqual([]);
   });
 
+  it('refuses a network name nmcli would take for one of its options, and joins any other that starts with -', async () => {
+    const { nmcli, calls, called } = client(ok());
+    for (const ssid of ['-a', '--ask', '-s', '--show', '--show-secrets']) {
+      // eslint-disable-next-line no-await-in-loop -- one at a time, as the app asks
+      await expect(nmcli.connect({ ssid, password: 'longenough', hidden: true, security: 'psk' })).resolves.toEqual({
+        ok: false,
+        error: ERRORS.generic
+      });
+    }
+    expect(calls).toEqual([]);
+    for (const ssid of ['-=PARTY=-', '--', '-asking', '--shows']) {
+      // eslint-disable-next-line no-await-in-loop -- one at a time, as the app asks
+      await nmcli.connect({ ssid, password: '', hidden: false, security: 'open' });
+    }
+    expect(called('nmcli', '--wait').map(argv => argv.at(-1))).toEqual(['-=PARTY=-', '--', '-asking', '--shows']);
+  });
+
+  it('refuses a password with a line break or other control character, and a name nmcli cannot be given', async () => {
+    const { nmcli, calls } = client(ok());
+    const DELETE = String.fromCodePoint(0x7f);
+    for (const password of ['longenough\nyes', 'longenough\r', 'long\tenough', `longenough${DELETE}`]) {
+      // eslint-disable-next-line no-await-in-loop -- one at a time, as the app asks
+      await expect(nmcli.connect({ ssid: 'Home', password, hidden: false, security: 'psk' })).resolves.toEqual({
+        ok: false,
+        error: ERRORS.passwordLength
+      });
+    }
+    await expect(
+      nmcli.connect({ ssid: 'Ho\0me', password: 'longenough', hidden: false, security: 'psk' })
+    ).resolves.toEqual({ ok: false, error: ERRORS.generic });
+    expect(calls).toEqual([]);
+  });
+
   it('cleans up after a failure and brings the old connection back', async () => {
     vi.spyOn(console, 'info').mockReturnValue();
     const { nmcli, called } = client(
@@ -394,6 +427,32 @@ describe('saved networks', () => {
       ['nmcli', 'connection', 'delete', 'uuid', 'aaaa-1'],
       ['nmcli', 'connection', 'delete', 'uuid', 'eeee-5']
     ]);
+  });
+
+  it('does not forget a network while joining one, nor join one while forgetting', async () => {
+    const deleting = Promise.withResolvers<Result>();
+    const fake = saved();
+    const run: Run = (argv, stdin, timeout) =>
+      argv[2] === 'delete' ? deleting.promise : fake.run(argv, stdin, timeout);
+    const nmcli = new Nmcli(run);
+    const request = { ssid: 'Cafe', password: 'longenough', hidden: false, security: 'psk' } as const;
+    const forgetting = nmcli.forget('Home');
+    await expect(nmcli.connect(request)).resolves.toEqual({ ok: false, error: ERRORS.busy });
+    await expect(nmcli.forget('Home')).resolves.toEqual({ ok: false, error: ERRORS.busy });
+    deleting.resolve(ok());
+    await expect(forgetting).resolves.toEqual({ ok: true });
+    expect(fake.called('nmcli', '--wait')).toEqual([]);
+
+    const joining = Promise.withResolvers<Result>();
+    const busy = new Nmcli((argv, stdin, timeout) =>
+      argv[1] === '--wait' ? joining.promise : fake.run(argv, stdin, timeout)
+    );
+    const connecting = busy.connect(request);
+    await expect(busy.forget('Home')).resolves.toEqual({ ok: false, error: ERRORS.busy });
+    joining.resolve(ok());
+    await expect(connecting).resolves.toEqual({ ok: true });
+    // Free again once both are done.
+    await expect(busy.forget('Home')).resolves.toEqual({ ok: true });
   });
 
   it('says when NetworkManager would not forget it', async () => {

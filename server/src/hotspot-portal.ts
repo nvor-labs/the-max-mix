@@ -38,8 +38,14 @@ export function isLoopback(address: string | undefined): boolean {
   return address === '::1' || address === '::ffff:127.0.0.1' || address?.startsWith('127.') === true;
 }
 
-// SSIDs are text anyone can broadcast, so the page only ever sets them as text, never as HTML. The words are the
-// catalogue's (words.ts), which has no markup in it.
+const HTML_ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+
+/** `text` as HTML text, its markup characters escaped. */
+const escapeHtml = (text: string): string => text.replaceAll(/[&<>"']/g, character => HTML_ESCAPES[character] ?? '');
+
+// SSIDs are text anyone can broadcast, so the page only ever sets them as text, never as HTML, and puts them into its
+// words with a function, so `$` in a name is never read as a replacement pattern. The words are the catalogue's
+// (words.ts), which has no markup in it; the kiosk's name is escaped.
 /** The page in `language`: the phone's, as it asks in Accept-Language. */
 export function portalHtml(language: Language): string {
   const w = (id: WordId): string => say(id, language);
@@ -53,7 +59,7 @@ export function portalHtml(language: Language): string {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>${KIOSK_LABEL} Wi-Fi</title>
+    <title>${escapeHtml(KIOSK_LABEL)} Wi-Fi</title>
     <style>
       body { margin: 0; font: 17px/1.4 system-ui, sans-serif; background: #16191a; color: #f0f0ea; }
       main { max-width: 480px; margin: 0 auto; padding: 20px 16px 40px; }
@@ -94,12 +100,12 @@ export function portalHtml(language: Language): string {
       const fail = message => { $('error').textContent = message; $('error').hidden = message === ''; };
       const choose = (network, hidden) => {
         chosen = { ssid: network.ssid, security: network.security, hidden };
-        $('password').placeholder = hidden ? ${js('portal.password')} : ${js('portal.passwordFor', { ssid: '%s' })}.replace('%s', network.ssid);
+        $('password').placeholder = hidden ? ${js('portal.password')} : ${js('portal.passwordFor', { ssid: '%s' })}.replace('%s', () => network.ssid);
         $('name').hidden = !hidden;
         $('password').hidden = network.security === 'open' && !hidden;
         // An open network has no password box to name it, so its button does.
         $('connect').textContent = $('password').hidden
-          ? ${js('portal.connectTo', { ssid: '%s' })}.replace('%s', network.ssid)
+          ? ${js('portal.connectTo', { ssid: '%s' })}.replace('%s', () => network.ssid)
           : ${js('portal.connect')};
         // The chosen network's box takes the top of the page, where the phone's keyboard cannot cover it.
         for (const id of ['list', 'other']) $(id).hidden = true;
@@ -142,7 +148,7 @@ export function portalHtml(language: Language): string {
           if (!response.ok) throw new Error('refused');
           // Only the result is left on the page.
           for (const id of ['list', 'other', 'form']) $(id).hidden = true;
-          $('joining').textContent = ${js('portal.joining', { ssid: '%s' })}.replace('%s', ssid);
+          $('joining').textContent = ${js('portal.joining', { ssid: '%s' })}.replace('%s', () => ssid);
           $('done').hidden = false;
           // The phone has nothing more to do here. A browser closes only a tab that nothing else was opened in (the
           // camera's link, the sign-in sheet), so the words above stay for one that will not.
