@@ -17,7 +17,7 @@ import SongProof from './SongProof';
  */
 /** How often a tap that waits for the Pi looks at its latest answer. */
 const WAIT_STEP_MS = 200;
-/** The view-transition name the picture flies under (see index.css). */
+/** The view-transition name the picture flies under (see styles/app-shell.css). */
 const FLYING_FACE = 'person-face';
 
 export default function PersonSwitcher({

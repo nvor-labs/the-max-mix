@@ -5,12 +5,12 @@ let fades = 0;
 
 /**
  * Runs a screen change as a full-screen crossfade (the View Transitions API: the browser snapshots the old screen,
- * applies `update`, and fades to the new one over 500 ms, see index.css). Chromium cuts the previous fade
+ * applies `update`, and fades to the new one over 500 ms, see styles/app-shell.css). Chromium cuts the previous fade
  * short when a new one starts, so rapid taps cannot leave a fade half done. Without the API, or when the person asks
  * for less motion, the screen changes at once.
  *
  * While it runs the page carries `data-tab-change`, which lifts the tab bar out of the fade to morph between the two
- * tabs' bars (index.css). Only then: the name that lifts it also makes it a layer of its own, which would keep what
+ * tabs' bars (styles/app-shell.css). Only then: the name that lifts it also makes it a layer of its own, which would keep what
  * the bar holds (the song playing) under a notice's backdrop the rest of the time.
  */
 export function crossfade(update: () => void) {

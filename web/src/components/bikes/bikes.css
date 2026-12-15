@@ -259,7 +259,7 @@
 
 /*
   The tab bar floating on the map: a cream capsule, inset from the screen's edges with a soft shadow, the tabs in a
-  sunken track and the tab showing a dark pill. Changing tab morphs it to and from the other tabs' bars (index.css).
+  sunken track and the tab showing a dark pill. Changing tab morphs it to and from the other tabs' bars (styles/app-shell.css).
 */
 .floating-bar.on-map {
   --text: #2b2418;
