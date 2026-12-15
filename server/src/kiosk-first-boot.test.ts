@@ -1,12 +1,14 @@
 // @vitest-environment node
+import { existsSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   CARD_CONFIG,
   connectionFileName,
+  connectionFileNames,
   DATA_PATHS,
   defaultHostname,
   ensureIdentity,
@@ -22,7 +24,8 @@ import {
   partitionPlace,
   prepareData,
   RESET_FLAG,
-  wasJustFlashed
+  RESET_STAGE,
+  justFlashed
 } from './kiosk-first-boot.ts';
 import type { Result } from './run-command.ts';
 
@@ -151,6 +154,20 @@ describe('nmConnection', () => {
     expect(connectionFileName('..')).toBe('_.nmconnection');
     expect(connectionFileName('')).toBe('wifi.nmconnection');
   });
+
+  it('gives networks whose names come out the same a file each', () => {
+    expect(connectionFileNames(['Home/5G', 'Home_5G', 'Home_5G-2', 'Lab'])).toEqual([
+      'Home_5G.nmconnection',
+      'Home_5G-2.nmconnection',
+      'Home_5G-2-2.nmconnection',
+      'Lab.nmconnection'
+    ]);
+    expect(connectionFileNames(['Home_5G-2', 'Home/5G', 'Home_5G'])).toEqual([
+      'Home_5G-2.nmconnection',
+      'Home_5G.nmconnection',
+      'Home_5G-3.nmconnection'
+    ]);
+  });
 });
 
 /** A copy of an Imager fixture as a card's first partition, with a file of the card's own beside it. */
@@ -161,6 +178,17 @@ async function card(name: string): Promise<string> {
   return copy;
 }
 
+/** A command runner that answers every command, after `onRun`, and keeps a list of them. */
+function recording(onRun?: (argv: string[]) => Promise<void> | void) {
+  const calls: string[] = [];
+  const run = async (argv: string[]): Promise<Result> => {
+    calls.push(argv.join(' '));
+    await onRun?.(argv);
+    return { code: 0, stdout: '', stderr: '' };
+  };
+  return { run, calls };
+}
+
 /** A command runner whose every command fails. */
 const failing = (): Promise<Result> => Promise.resolve({ code: 1, stdout: '', stderr: 'sfdisk: device busy\n' });
 
@@ -169,7 +197,7 @@ describe('importImager', () => {
     const boot = await card('imager-2');
     const data = await folder();
 
-    expect(await importImager(boot, data, { owner: ME })).toEqual({
+    expect(await importImager(boot, data, { owner: ME, run: recording().run })).toEqual({
       hostname: 'the-max-mix-4',
       sshKeys: 2,
       wifi: ['Home Wi-Fi']
@@ -190,7 +218,7 @@ describe('importImager', () => {
     const boot = await card('imager-2-open');
     const data = await folder();
 
-    expect(await importImager(boot, data, { owner: ME })).toEqual({
+    expect(await importImager(boot, data, { owner: ME, run: recording().run })).toEqual({
       hostname: 'kitchen-kiosk',
       sshKeys: 0,
       wifi: ['Café/Guest']
@@ -202,8 +230,57 @@ describe('importImager', () => {
   it('does nothing without Imager files', async () => {
     const boot = await folder();
     await writeFile(path.join(boot, 'config.txt'), '');
-    expect(await importImager(boot, await folder(), { owner: ME })).toBeUndefined();
+    expect(await importImager(boot, await folder(), { owner: ME, run: recording().run })).toBeUndefined();
     expect(await readdir(boot)).toEqual(['config.txt']);
+  });
+
+  it("has /data synced before it deletes the card's copies, so a power cut loses neither", async () => {
+    const boot = await card('imager-2');
+    const data = await folder();
+    const profile = path.join(data, DATA_PATHS.connections, 'Home Wi-Fi.nmconnection');
+    const seen: { card: string[]; isOnData: boolean }[] = [];
+    const { run, calls } = recording(async () => {
+      seen.push({ card: (await readdir(boot)).toSorted((a, b) => a.localeCompare(b)), isOnData: existsSync(profile) });
+    });
+
+    await importImager(boot, data, { owner: ME, run });
+    expect(calls).toEqual(['sync']);
+    expect(seen).toEqual([{ card: ['config.txt', 'meta-data', 'network-config', 'user-data'], isOnData: true }]);
+    expect(await readdir(boot)).toEqual(['config.txt']);
+  });
+
+  it('writes a profile for each of two networks whose names make the same file name', async () => {
+    const boot = await folder();
+    await writeFile(
+      path.join(boot, 'network-config'),
+      [
+        'network:',
+        '  version: 2',
+        '  wifis:',
+        '    wlan0:',
+        '      access-points:',
+        '        "Home/5G":',
+        '          password: "first-password"',
+        '        "Home_5G":',
+        '          password: "second-password"',
+        ''
+      ].join('\n')
+    );
+    const data = await folder();
+
+    expect((await importImager(boot, data, { owner: ME, run: recording().run }))?.wifi).toEqual(['Home/5G', 'Home_5G']);
+    const connections = path.join(data, DATA_PATHS.connections);
+    expect((await readdir(connections)).toSorted((a, b) => a.localeCompare(b))).toEqual([
+      'Home_5G-2.nmconnection',
+      'Home_5G.nmconnection'
+    ]);
+    const [first, second] = await Promise.all(
+      ['Home_5G.nmconnection', 'Home_5G-2.nmconnection'].map(name => readFile(path.join(connections, name), 'utf8'))
+    );
+    expect(first).toContain('ssid=Home/5G\n');
+    expect(first).toContain('psk=first-password\n');
+    expect(second).toContain('ssid=Home_5G\n');
+    expect(second).toContain('psk=second-password\n');
   });
 });
 
@@ -215,13 +292,21 @@ describe('didImportOwnConfig', () => {
     const lines = 'dtoverlay=vc4-kms-dsi-waveshare-panel,10_1_inch,dsi0\n';
     await writeFile(path.join(boot, CARD_CONFIG), lines);
 
-    await expect(didImportOwnConfig(boot, data)).resolves.toBe(true);
+    const seen: string[][] = [];
+    const { run, calls } = recording(async () => {
+      seen.push([...(await readdir(boot)), await readFile(path.join(data, DATA_PATHS.ownConfig), 'utf8')]);
+    });
+
+    await expect(didImportOwnConfig(boot, data, { run })).resolves.toBe(true);
     await expect(readFile(path.join(data, DATA_PATHS.ownConfig), 'utf8')).resolves.toBe(lines);
     await expect(readdir(boot)).resolves.toEqual([]);
+    // /data was synced while the card still had its copy, so a power cut loses neither.
+    expect(calls).toEqual(['sync']);
+    expect(seen).toEqual([[CARD_CONFIG, lines]]);
 
     // Lines changed on /data since are left alone: the card has nothing more to give.
     await writeFile(path.join(data, DATA_PATHS.ownConfig), 'camera_auto_detect=0\n');
-    await expect(didImportOwnConfig(boot, data)).resolves.toBe(false);
+    await expect(didImportOwnConfig(boot, data, { run })).resolves.toBe(false);
     await expect(readFile(path.join(data, DATA_PATHS.ownConfig), 'utf8')).resolves.toBe('camera_auto_detect=0\n');
   });
 });
@@ -258,7 +343,7 @@ describe('ensureKioskName', () => {
     const userData = path.join(boot, 'user-data');
     await writeFile(userData, (await readFile(userData, 'utf8')).replaceAll('the-max-mix-4', 'the-max-mix-102'));
     const data = await folder();
-    await importImager(boot, data, { owner: ME });
+    await importImager(boot, data, { owner: ME, run: recording().run });
     // As the first boot does it (nameThePi): the host name kept on /data, then the name from it.
     const hostname = await ensureIdentity(data, '', '10000000abcd1234\0');
     expect(hostname).toBe('the-max-mix-102');
@@ -316,12 +401,16 @@ async function blockDevices(place: { start: number; size: number; diskSize: numb
   return { sys, partition: label, mountpoint: path.join(root, 'mnt') };
 }
 
-/** A fake of the commands prepareData runs: blkid finds `filesystem`, mkfs empties the mount point. */
-function fakeCommands(mountpoint: string, filesystem: string) {
+/**
+ * A fake of the commands prepareData runs: blkid finds `filesystem`, mkfs empties the mount point. `onRun` sees each
+ * command before it runs.
+ */
+function fakeCommands(mountpoint: string, filesystem: string, onRun?: (command: string) => Promise<void> | void) {
   const calls: string[] = [];
   const run = async (argv: string[], stdin?: string): Promise<Result> => {
     const [command = ''] = argv;
     calls.push([...argv, ...(stdin === undefined ? [] : [`<${stdin.trim()}`])].join(' ').replaceAll(mountpoint, 'MNT'));
+    await onRun?.(command);
     if (command === 'blkid') {
       return filesystem ? { code: 0, stdout: `${filesystem}\n`, stderr: '' } : { code: 2, stdout: '', stderr: '' };
     }
@@ -334,9 +423,42 @@ function fakeCommands(mountpoint: string, filesystem: string) {
   return { run, calls };
 }
 
+/** Writes each of `files` (path: content) under `root`. */
+async function writeAll(root: string, files: Record<string, string>): Promise<void> {
+  await Promise.all(
+    Object.entries(files).map(async ([file, content]) => {
+      await mkdir(path.dirname(path.join(root, file)), { recursive: true });
+      await writeFile(path.join(root, file), content);
+    })
+  );
+}
+
+/** Every file under `root`, as path: content. */
+async function readAll(root: string): Promise<Record<string, string>> {
+  const entries = await readdir(root, { recursive: true, withFileTypes: true });
+  const files = entries.filter(entry => entry.isFile()).map(entry => path.join(entry.parentPath, entry.name));
+  const contents = await Promise.all(
+    files.map(async file => [path.relative(root, file), await readFile(file, 'utf8')] as const)
+  );
+  return Object.fromEntries(contents);
+}
+
+/** What a reset keeps, and what it does not. */
+const KEPT = {
+  [DATA_PATHS.hostname]: 'kitchen\n',
+  [DATA_PATHS.kioskEnv]: 'KIOSK_VIDEO_MODE=1280x800@60\n',
+  [DATA_PATHS.ownConfig]: 'dtoverlay=vc4-kms-dsi-waveshare-panel,10_1_inch,dsi0\n',
+  [DATA_PATHS.kioskName]: 'The Max Mix 4\n'
+};
+const WIPED = {
+  [DATA_PATHS.machineId]: '0123456789abcdef0123456789abcdef\n',
+  'network/system-connections/Home.nmconnection': '[connection]\n'
+};
+
 describe('prepareData', () => {
   const SECTORS_16_GB = 31_116_288;
   const FLASHED = { start: 7_340_032, size: 2048, diskSize: SECTORS_16_GB };
+  const GROWN = { ...FLASHED, size: SECTORS_16_GB - FLASHED.start - 33 };
 
   it('reads where the partition sits', async () => {
     const devices = await blockDevices(FLASHED);
@@ -346,10 +468,10 @@ describe('prepareData', () => {
       ...FLASHED
     });
     expect(canGrow({ disk: '', number: 6, ...FLASHED })).toBe(true);
-    expect(canGrow({ disk: '', number: 6, ...FLASHED, size: SECTORS_16_GB - FLASHED.start - 33 })).toBe(false);
+    expect(canGrow({ disk: '', number: 6, ...GROWN })).toBe(false);
   });
 
-  it('grows and formats a freshly flashed card', async () => {
+  it('grows and formats a partition with no filesystem', async () => {
     const devices = await blockDevices(FLASHED);
     await mkdir(devices.mountpoint);
     const { run, calls } = fakeCommands(devices.mountpoint, '');
@@ -357,7 +479,8 @@ describe('prepareData', () => {
     expect(await prepareData(devices.partition, devices.mountpoint, { run, sys: devices.sys })).toEqual({
       isGrown: true,
       isFormatted: true,
-      isReset: false
+      isReset: false,
+      isFreshCard: false
     });
     expect(calls).toEqual([
       'sfdisk --relocate gpt-bak-std /dev/mmcblk0',
@@ -365,80 +488,162 @@ describe('prepareData', () => {
       'partx --update --nr 6 /dev/mmcblk0',
       `blkid --probe --output value --match-tag TYPE ${devices.partition}`,
       `mkfs.ext4 -F -q -L data ${devices.partition}`,
-      `mount -t ext4 ${devices.partition} MNT`
+      `mount -t ext4 ${devices.partition} MNT`,
+      'sync'
     ]);
   });
 
   it('only mounts a partition that is ready', async () => {
-    const devices = await blockDevices({ ...FLASHED, size: SECTORS_16_GB - FLASHED.start - 33 });
+    const devices = await blockDevices(GROWN);
     await mkdir(devices.mountpoint);
+    const boot = await folder();
     const { run, calls } = fakeCommands(devices.mountpoint, 'ext4');
 
-    expect(await prepareData(devices.partition, devices.mountpoint, { run, sys: devices.sys })).toEqual({
+    expect(await prepareData(devices.partition, devices.mountpoint, { run, sys: devices.sys, cards: [boot] })).toEqual({
       isGrown: false,
       isFormatted: false,
-      isReset: false
+      isReset: false,
+      isFreshCard: false
     });
     expect(calls).toEqual([
       `blkid --probe --output value --match-tag TYPE ${devices.partition}`,
       `mount -t ext4 ${devices.partition} MNT`
     ]);
+    expect(await readdir(boot)).toEqual([]);
   });
 
-  it('formats it again after a reset, keeping the name, kiosk.env and config.txt', async () => {
-    const devices = await blockDevices({ ...FLASHED, size: SECTORS_16_GB - FLASHED.start - 33 });
+  it('formats it again after a reset, keeping the name, kiosk.env and config.txt on the card while it does', async () => {
+    const devices = await blockDevices(GROWN);
     const data = devices.mountpoint;
-    const files = {
-      [RESET_FLAG]: '',
-      [DATA_PATHS.hostname]: 'kitchen\n',
-      [DATA_PATHS.kioskEnv]: 'KIOSK_VIDEO_MODE=1280x800@60\n',
-      [DATA_PATHS.ownConfig]: 'dtoverlay=vc4-kms-dsi-waveshare-panel,10_1_inch,dsi0\n',
-      [DATA_PATHS.machineId]: '0123456789abcdef0123456789abcdef\n',
-      'network/system-connections/Home.nmconnection': '[connection]\n'
-    };
-    await Promise.all(
-      Object.entries(files).map(async ([file, content]) => {
-        await mkdir(path.dirname(path.join(data, file)), { recursive: true });
-        await writeFile(path.join(data, file), content);
-      })
-    );
-    const { run, calls } = fakeCommands(data, 'ext4');
+    await writeAll(data, { [RESET_FLAG]: '', ...KEPT, ...WIPED });
+    const boot = await folder();
+    await writeFile(path.join(boot, 'autoboot.txt'), '[all]\n');
+    let staged: Record<string, string> = {};
+    const { run, calls } = fakeCommands(data, 'ext4', async command => {
+      if (command === 'mkfs.ext4') staged = await readAll(path.join(boot, RESET_STAGE));
+    });
 
-    expect(await prepareData(devices.partition, data, { run, sys: devices.sys })).toEqual({
+    expect(await prepareData(devices.partition, data, { run, sys: devices.sys, cards: [boot] })).toEqual({
       isGrown: false,
       isFormatted: true,
-      isReset: true
+      isReset: true,
+      isFreshCard: false
     });
-    expect(calls.slice(1)).toEqual([
+    // The card held every kept file, and said it held them all, before anything formatted /data.
+    expect(staged).toEqual({ ...KEPT, complete: '' });
+    expect(calls).toEqual([
+      `blkid --probe --output value --match-tag TYPE ${devices.partition}`,
       `mount -t ext4 ${devices.partition} MNT`,
+      'sync',
+      'sync',
       'umount MNT',
       `mkfs.ext4 -F -q -L data ${devices.partition}`,
-      `mount -t ext4 ${devices.partition} MNT`
+      `mount -t ext4 ${devices.partition} MNT`,
+      'sync',
+      'sync'
     ]);
-    expect((await readdir(data)).toSorted((a, b) => a.localeCompare(b))).toEqual(['identity', 'the-max-mix']);
-    expect(await readdir(path.join(data, 'identity'))).toEqual(['hostname']);
-    expect(await readFile(path.join(data, DATA_PATHS.kioskEnv), 'utf8')).toBe('KIOSK_VIDEO_MODE=1280x800@60\n');
-    expect(await readFile(path.join(data, DATA_PATHS.ownConfig), 'utf8')).toBe(
-      'dtoverlay=vc4-kms-dsi-waveshare-panel,10_1_inch,dsi0\n'
-    );
+    expect(await readAll(data)).toEqual(KEPT);
+    expect(await readdir(boot)).toEqual(['autoboot.txt']);
   });
 
-  it("formats a card just flashed over the kiosk it was before, whatever that one's data partition holds", async () => {
-    // Imager wrote only the image, which ends before the data partition: the old kiosk's is still there, grown already.
-    const devices = await blockDevices({ ...FLASHED, size: SECTORS_16_GB - FLASHED.start - 33 });
+  it('finishes a reset cut short once the card held the kept files, whatever /data holds by then', async () => {
+    // The power went during the format: /data may be half formatted, or formatted with nothing on it yet.
+    const devices = await blockDevices(GROWN);
     const data = devices.mountpoint;
-    await mkdir(path.join(data, 'home/kiosk/.cache'), { recursive: true });
-    await mkdir(path.join(data, 'identity'));
-    await writeFile(path.join(data, DATA_PATHS.hostname), 'the-max-mix-4\n');
-    const { run, calls } = fakeCommands(data, 'ext4');
+    await writeAll(data, WIPED);
+    const boot = await folder();
+    await writeAll(path.join(boot, RESET_STAGE), { ...KEPT, complete: '' });
+    const { run, calls } = fakeCommands(data, '');
 
-    expect(await prepareData(devices.partition, data, { run, sys: devices.sys, isFreshCard: true })).toEqual({
+    expect(await prepareData(devices.partition, data, { run, sys: devices.sys, cards: [boot] })).toEqual({
       isGrown: false,
       isFormatted: true,
-      isReset: false
+      isReset: true,
+      isFreshCard: false
     });
-    expect(calls).toEqual([`mkfs.ext4 -F -q -L data ${devices.partition}`, `mount -t ext4 ${devices.partition} MNT`]);
+    expect(calls).toEqual([
+      `mkfs.ext4 -F -q -L data ${devices.partition}`,
+      `mount -t ext4 ${devices.partition} MNT`,
+      'sync',
+      'sync'
+    ]);
+    expect(await readAll(data)).toEqual(KEPT);
+    expect(await readdir(boot)).toEqual([]);
+  });
+
+  it('starts a reset again when the power went before the card held all the kept files', async () => {
+    const devices = await blockDevices(GROWN);
+    const data = devices.mountpoint;
+    await writeAll(data, { [RESET_FLAG]: '', ...KEPT, ...WIPED });
+    const boot = await folder();
+    // Half written, and never marked complete: /data still has everything.
+    await writeAll(path.join(boot, RESET_STAGE), { [DATA_PATHS.hostname]: 'kit' });
+    const { run } = fakeCommands(data, 'ext4');
+
+    expect((await prepareData(devices.partition, data, { run, sys: devices.sys, cards: [boot] })).isReset).toBe(true);
+    expect(await readAll(data)).toEqual(KEPT);
+    expect(await readdir(boot)).toEqual([]);
+  });
+
+  it('keeps /data, and the reset for the next boot, when the kept files have nowhere to go', async () => {
+    const devices = await blockDevices(GROWN);
+    const data = devices.mountpoint;
+    await writeAll(data, { [RESET_FLAG]: '', ...KEPT, ...WIPED });
+    // A card that cannot hold the folder: a file where it would be mounted.
+    const notAFolder = path.join(await folder(), 'card');
+    await writeFile(notAFolder, '');
+    const error = vi.spyOn(console, 'error').mockReturnValue();
+    onTestFinished(() => {
+      error.mockRestore();
+    });
+
+    for (const cards of [[], [notAFolder]]) {
+      const { run, calls } = fakeCommands(data, 'ext4');
+      // eslint-disable-next-line no-await-in-loop -- one after the other, on the same /data
+      expect(await prepareData(devices.partition, data, { run, sys: devices.sys, cards })).toEqual({
+        isGrown: false,
+        isFormatted: false,
+        isReset: false,
+        isFreshCard: false
+      });
+      expect(calls.some(call => call.startsWith('mkfs'))).toBe(false);
+      // eslint-disable-next-line no-await-in-loop -- one after the other, on the same /data
+      expect(await readAll(data)).toEqual({ [RESET_FLAG]: '', ...KEPT, ...WIPED });
+    }
+    expect(error).toHaveBeenCalledTimes(2);
+  });
+
+  it("formats a card just flashed over the kiosk it was before, and takes the flash image's mark off only then", async () => {
+    // Imager wrote only the image, which ends before the data partition: the old kiosk's is still there, grown already.
+    const devices = await blockDevices(GROWN);
+    const data = devices.mountpoint;
+    await mkdir(path.join(data, 'home/kiosk/.cache'), { recursive: true });
+    await writeAll(data, { [DATA_PATHS.hostname]: 'the-max-mix-4\n' });
+    const boot = await folder();
+    const mark = path.join(boot, FRESH_CARD);
+    await writeFile(mark, 'Flashed with THE MAX MIX dev\n');
+    await writeFile(path.join(boot, 'autoboot.txt'), '[all]\n');
+    const marked: string[] = [];
+    const { run, calls } = fakeCommands(data, 'ext4', command => {
+      if (existsSync(mark)) marked.push(command);
+    });
+
+    expect(await prepareData(devices.partition, data, { run, sys: devices.sys, cards: [boot] })).toEqual({
+      isGrown: false,
+      isFormatted: true,
+      isReset: false,
+      isFreshCard: true
+    });
+    expect(calls).toEqual([
+      `mkfs.ext4 -F -q -L data ${devices.partition}`,
+      `mount -t ext4 ${devices.partition} MNT`,
+      'sync',
+      'sync'
+    ]);
+    // A power cut before the new filesystem was synced leaves the mark, so the next boot formats it again.
+    expect(marked).toEqual(['mkfs.ext4', 'mount', 'sync']);
     expect(await readdir(data)).toEqual([]);
+    expect(await readdir(boot)).toEqual(['autoboot.txt']);
   });
 
   it('grows the filesystem of a partition that grew', async () => {
@@ -459,21 +664,24 @@ describe('prepareData', () => {
   });
 });
 
-describe('wasJustFlashed', () => {
-  it("says a card was just flashed, taking the flash image's mark off it, so the next boot formats nothing", async () => {
+describe('justFlashed', () => {
+  it("finds the cards with the flash image's mark on them, and leaves it there", async () => {
     const [empty, flashed] = await Promise.all([folder(), folder()]);
     await writeFile(path.join(flashed, FRESH_CARD), 'Flashed with THE MAX MIX dev\n');
     await writeFile(path.join(flashed, 'autoboot.txt'), '[all]\n');
 
-    await expect(wasJustFlashed([empty, flashed])).resolves.toBe(true);
-    expect(await readdir(flashed)).toEqual(['autoboot.txt']);
-    await expect(wasJustFlashed([empty, flashed])).resolves.toBe(false);
+    await expect(justFlashed([empty, flashed])).resolves.toEqual([flashed]);
+    expect((await readdir(flashed)).toSorted((a, b) => a.localeCompare(b))).toEqual(['autoboot.txt', FRESH_CARD]);
   });
 
-  it('says nothing was flashed when the mark could not be taken off, so a card is never formatted at every boot', async () => {
+  it('skips a mark that could not be taken off, so a card is never formatted at every boot', async () => {
     const flashed = await folder();
-    // A folder where the mark should be: rm without recursive refuses it, as it would a read-only card.
+    // A folder where the mark should be, which rm without recursive refuses, as it would anything on a read-only card.
     await mkdir(path.join(flashed, FRESH_CARD));
-    await expect(wasJustFlashed([flashed])).resolves.toBe(false);
+    const error = vi.spyOn(console, 'error').mockReturnValue();
+    onTestFinished(() => {
+      error.mockRestore();
+    });
+    await expect(justFlashed([flashed])).resolves.toEqual([]);
   });
 });
