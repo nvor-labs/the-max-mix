@@ -2,7 +2,8 @@
 // Only the two maps' lazily loaded modules import it, so MapLibre costs the rest of the app nothing.
 import { addProtocol, Map as MapLibreMap, setWorkerUrl } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { FetchSource, PMTiles, Protocol } from 'pmtiles';
+import { PMTiles, Protocol } from 'pmtiles';
+import { bikeMapSource } from '../../bikes/mapSource';
 import { glyphsUrl, toyMapStyle } from '../../bikes/mapStyle';
 import type { MapTiles } from '../../bikes/mapTiles';
 import { MAP_WORKER_URL } from '../../bikes/mapWorker';
@@ -25,7 +26,7 @@ export function drawToyMap(container: HTMLElement, tiles: MapTiles, center: LatL
     addProtocol('pmtiles', protocol.tile);
     registered = true;
   }
-  protocol.add(new PMTiles(new FetchSource(tiles.url, tiles.headers)));
+  protocol.add(new PMTiles(bikeMapSource(tiles)));
   let map: MapLibreMap;
   try {
     map = new MapLibreMap({
