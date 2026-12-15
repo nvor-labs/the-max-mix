@@ -184,8 +184,9 @@ export class Camera {
     // rpicam-vid is missing or would not start.
     process.on('error', ended);
     this.limit = setTimeout(() => {
-      this.turnOff();
+      // Everyone first, so the camera does not start again for them as this one quits.
       this.endAll();
+      this.turnOff();
     }, this.maxWatchMs);
   }
 

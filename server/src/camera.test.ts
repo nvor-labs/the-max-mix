@@ -274,7 +274,11 @@ describe('Camera', () => {
   it('turns the camera off after the longest it may stay on, and tells whoever watches', () => {
     vi.useFakeTimers();
     const { process, kill } = fakeProcess();
-    const camera = new Camera(answers({}), () => process, 1000);
+    const start = vi
+      .fn()
+      .mockReturnValueOnce(process)
+      .mockImplementation(() => fakeProcess().process);
+    const camera = new Camera(answers({}), start, 1000);
     const watching = viewer();
     camera.watch(watching.watching);
     vi.advanceTimersByTime(999);
@@ -282,6 +286,7 @@ describe('Camera', () => {
     vi.advanceTimersByTime(1);
     expect(kill).toHaveBeenCalledOnce();
     expect(watching.end).toHaveBeenCalledOnce();
+    expect(start).toHaveBeenCalledOnce();
   });
 
   it('tells whoever watches when rpicam-vid would not start', () => {
