@@ -13,7 +13,9 @@ fi
 chromium_pid=/run/kiosk/chromium.pid
 
 # DevTools for inspecting the page (chrome://inspect through an SSH tunnel).
-# Chromium listens on 127.0.0.1 only, so nothing on the network reaches it.
+# Chromium listens on 127.0.0.1 only, so nothing on the network reaches it. Chrome 136 and later ignore this switch
+# on the default profile unless --user-data-dir names another folder; the Pi's Chromium still takes it there, which
+# debugging the live kiosk relies on. If an update stops it, do not move the profile: it holds every sign-in.
 devtools_port=9222
 
 # When the app comes from this machine (the kiosk server), wait for it to answer: the service starts with the
@@ -22,7 +24,9 @@ wait_app() {
   local i
   [[ $url == http://127.0.0.1:* ]] || return 0
   for ((i = 0; i < 30; i++)); do
-    curl -fsS -o /dev/null "$url" 2> /dev/null && return 0
+    # A time limit, so that a server that takes the connection and never answers holds up neither this loop nor the
+    # stop below (bash runs the TERM trap only once curl returns).
+    curl -fsS --max-time 5 -o /dev/null "$url" 2> /dev/null && return 0
     sleep 1
   done
   echo "kiosk-session: the app at $url is not answering" >&2
