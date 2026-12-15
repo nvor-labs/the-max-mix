@@ -423,7 +423,7 @@
   height: 24px;
   flex-shrink: 0;
 }
-/* The logo's tile takes the chosen colour as the play button shows it, and the cover's gradient with Dynamic on (web/src/index.css). */
+/* The logo's tile takes the chosen colour as the play button shows it, and the cover's gradient with Dynamic on (web/src/styles/theme.css). */
 .tablet-container .dashboard-brand-mark {
   background: var(--mark-fill);
   color: var(--mark-ink);

@@ -1,5 +1,5 @@
 // The colour of the track title, player controls and highlights, picked in the settings. Each choice is a
-// `data-colour` value on .tablet-container that swaps the --ink and --accent variables (web/src/index.css). Storage can be
+// `data-colour` value on .tablet-container that swaps the --ink and --accent variables (web/src/styles/theme.css). Storage can be
 // unavailable: every access tolerates that.
 
 import type { Rgb } from './colorExtractor';
@@ -9,7 +9,7 @@ const THEME_COLOUR_KEY = 'maxmix.themeColour';
 const DYNAMIC_COLOUR_KEY = 'maxmix.dynamicColour';
 
 /**
- * The choices the settings offer, with the colour its `data-colour` rule in web/src/index.css sets for words and thin lines,
+ * The choices the settings offer, with the colour its `data-colour` rule in web/src/styles/theme.css sets for words and thin lines,
  * the gradient it fills the play button, the logo's tile and selections with (Dynamic fades back to them when the music
  * stops, see basePalette), the sung lyrics' colour (its --lyric-sung), and the icon on the play button where it is not white. Each is bright enough to read on the
  * navy. The first is the default.
@@ -114,7 +114,7 @@ function hsl(hue: number, saturation: number, lightness: number): string {
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
-/** The colours Dynamic gives the page, as the CSS variables web/src/index.css reads under data-dynamic. */
+/** The colours Dynamic gives the page, as the CSS variables web/src/styles/theme.css reads under data-dynamic. */
 export interface DynamicPalette {
   '--dynamic-accent': string;
   '--dynamic-from': string;
