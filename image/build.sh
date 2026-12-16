@@ -184,7 +184,7 @@ assemble() {
 
   step "Copying image/rootfs"
   # As root:root, keeping symlinks and the executable bit: programs 0755, other files 0644. A folder the base layer
-  # already has keeps Pi OS's mode and owner (/etc/sudoers.d stays 0750); a new one is 0755.
+  # already has keeps Pi OS's mode and owner (/etc/polkit-1/rules.d stays 0750 root:polkitd); a new one is 0755.
   local path
   while IFS= read -r -d '' path; do
     local source=$here/rootfs/$path target=$root/${path#./}
