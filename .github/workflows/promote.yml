@@ -131,7 +131,7 @@ jobs:
             --signer-workflow "$GH_REPO/.github/workflows/release.yml"
       # The same key and secrets map as bundle.yml's.
       - name: Fetch the signing key from OpenBao
-        uses: nvorkinn/.github/actions/openbao-secrets@5bcafd0950195b6efadc44f2aea08e23d27defa6 # v1.11.0
+        uses: nvorkinn/.github/actions/openbao-secrets@c249fc7ef40f98fef1291c210799b97d05319287 # v1.13.0
         with:
           map: image/secrets-map.json
           target: bundle

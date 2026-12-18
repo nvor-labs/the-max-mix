@@ -19,7 +19,7 @@ jobs:
       checks: write
       contents: write
       pull-requests: write
-    uses: nvorkinn/.github/.github/workflows/accept-screenshots.yml@5bcafd0950195b6efadc44f2aea08e23d27defa6 # v1.11.0
+    uses: nvorkinn/.github/.github/workflows/accept-screenshots.yml@c249fc7ef40f98fef1291c210799b97d05319287 # v1.13.0
     with:
       workflow: tests.yml
       job: visual
