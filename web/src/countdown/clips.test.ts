@@ -27,10 +27,17 @@ function unreachable() {
   );
 }
 
-/** The request a fetch was called with, but for its signal (jsdom's, which Node's Request doesn't take). */
+/** The request a fetch was called with, but for its signal and body (jsdom's, which Node's Request doesn't take). */
 function requestOf(fetch: ReturnType<typeof answer>): Request {
   const [input, init] = fetch.mock.calls[0] ?? [''];
-  return new Request(input, { ...init, signal: null });
+  return new Request(input, { ...init, signal: null, body: null });
+}
+
+/** The form a fetch was called with. */
+function formOf(fetch: ReturnType<typeof answer>): FormData {
+  const body = fetch.mock.calls[0]?.[1]?.body;
+  if (!(body instanceof FormData)) throw new TypeError('fetch was not given a form');
+  return body;
 }
 
 beforeEach(() => {
@@ -131,7 +138,7 @@ describe('sendClip', () => {
     const request = requestOf(fetch);
     expect(request.method).toBe('POST');
     expect(request.url).toBe(`${BASE}/api/devices/clips`);
-    const form = await request.formData();
+    const form = formOf(fetch);
     expect(form.get('kind')).toBe('audio');
     expect(form.get('duration_ms')).toBe('8320');
     expect(form.getAll('recipients')).toEqual(clip.recipients);
@@ -154,7 +161,7 @@ describe('sendClip', () => {
   it('names a file without a type by its kind', async () => {
     const fetch = answer(201, fixture.sent);
     await sendClip({ ...clip, kind: 'video', blob: new Blob(['webm']) });
-    const form = await requestOf(fetch).formData();
+    const form = formOf(fetch);
     expect((form.get('file') as Blob).type).toBe('video/webm');
   });
 });
