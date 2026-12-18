@@ -62,8 +62,9 @@ export default function WifiScanView({ onRead }: Readonly<{ onRead: (network: Re
         context.drawImage(picture, 0, 0);
         const { decodeQr } = await import('../../utils/qrDecode');
         const text = await decodeQr(context.getImageData(0, 0, canvas.width, canvas.height));
-        const isRefused = refused !== null && refused.text === text && Date.now() < refused.until;
-        if (text !== null && !isRefused && !isOver) read(text);
+        if (text === null || isOver) return;
+        const isRefused = refused?.text === text && Date.now() < refused.until;
+        if (!isRefused) read(text);
       } catch {
         // A frame that could not be read; the next one may.
       } finally {
