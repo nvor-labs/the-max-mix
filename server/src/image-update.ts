@@ -599,6 +599,15 @@ async function offer(io: UpdateIO): Promise<void> {
 /** How run was started: `manual` is Check for updates on the screen, `nightly` the run at 04:30. */
 type RunMode = 'manual' | 'nightly';
 
+/** Logs why a run that installed nothing did not. */
+function logUnchanged(io: UpdateIO, done: Checked | null): void {
+  if (done?.result === 'up-to-date') {
+    io.log(`Up to date (${done.current ?? 'unknown version'}).`);
+  } else if (done?.result === 'failed') {
+    io.log(`${done.latest ?? ''} failed on this Pi before, so it is not installed again.`);
+  }
+}
+
 /**
  * Checks, installs anything newer in the background, and offers the restart into whatever waits. Nothing restarts
  * here: the app's countdown does that. At night, with nothing to offer, the kiosk restarts as it always has.
@@ -613,6 +622,12 @@ export async function run(io: UpdateIO, mode: RunMode): Promise<Checked | null> 
   // Everything that writes the state holds the lock, until the last write.
   try {
     const waiting = (await readState(io)).pending;
+    // A new slot's first boot that kiosk-health has not settled yet: an install would write over the slot it goes back
+    // to, and hold the lock keep() needs.
+    if (waiting?.tried && waiting.over === undefined) {
+      io.log(`${waiting.version} is still being tried. Check again in a few minutes.`);
+      return null;
+    }
     try {
       done = await install(io);
     } catch (error) {
@@ -621,11 +636,7 @@ export async function run(io: UpdateIO, mode: RunMode): Promise<Checked | null> 
       if (mode !== 'nightly') throw error;
       io.warn(`Could not update: ${error instanceof Error ? error.message : String(error)}`);
     }
-    if (done?.result === 'up-to-date') {
-      io.log(`Up to date (${done.current ?? 'unknown version'}).`);
-    } else if (done?.result === 'failed') {
-      io.log(`${done.latest ?? ''} failed on this Pi before, so it is not installed again.`);
-    }
+    logUnchanged(io, done);
     // An update installed earlier is offered again, to a person who checks and every night.
     installed = (await status(io)).installed;
     if (installed !== null) await offer(io);
