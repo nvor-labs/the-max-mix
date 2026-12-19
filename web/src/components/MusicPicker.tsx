@@ -226,7 +226,7 @@ function MusicPickerContent({
           <X className="w-5 h-5" />
         </button>
       </div>
-      <div className="flex gap-1.5 mb-3" role="group" aria-label={t('music.tabs')}>
+      <div className="music-tabs flex mb-3" role="group" aria-label={t('music.tabs')}>
         {TABS.map(({ id, label }) => (
           <button
             type="button"

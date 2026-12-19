@@ -154,7 +154,7 @@ export default function SpotifySettings({
         <button
           type="button"
           onClick={() => setTask({ kind: 'add' })}
-          className="spotify-sign-in settings-wide-button font-extrabold rounded-xl flex items-center justify-center gap-2 active:scale-98 transition-all"
+          className="spotify-sign-in settings-wide-button font-extrabold rounded-xl flex items-center justify-center gap-2 press transition-all"
         >
           <SpotifyIcon className="w-5 h-5" />
           {t('spotify.log_in')}

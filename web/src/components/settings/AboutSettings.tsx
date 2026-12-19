@@ -65,7 +65,7 @@ export default function AboutSettings({
           <button
             type="button"
             onClick={onOpenDebug}
-            className="modal-option settings-action flex-1 flex items-center justify-center gap-2 rounded-2xl border font-bold active:scale-98 transition-all"
+            className="modal-option settings-action flex-1 flex items-center justify-center gap-2 rounded-2xl border font-bold press transition-all"
           >
             <Bug className="w-5 h-5 shrink-0" aria-hidden="true" />
             {t('about.debug')}

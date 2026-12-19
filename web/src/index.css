@@ -1,12 +1,15 @@
-@import 'tailwindcss';
+@layer base, utilities;
+
 @import './components/setup/phone-drawings.css';
 
 /*
-  The app's styles, one file per part of the app in styles/. Tailwind inlines each file where its @import stands, so
-  this order is the cascade order: at equal specificity a rule in a later file wins over one in an earlier file.
+  The app's styles, one file per part of the app in styles/. Each file is inlined where its @import stands, so this
+  order is the cascade order: at equal specificity a rule in a later file wins over one in an earlier file.
 */
 @import './styles/fonts.css';
+@import './styles/reset.css';
 @import './styles/base.css';
+@import './styles/utilities.css';
 @import './styles/theme.css';
 @import './styles/app-shell.css';
 @import './styles/player.css';
