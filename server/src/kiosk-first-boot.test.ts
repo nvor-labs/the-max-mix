@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   CARD_CONFIG,
+  cardFolder,
   connectionFileName,
   connectionFileNames,
   DATA_PATHS,
@@ -225,6 +226,22 @@ describe('importImager', () => {
     });
     expect(await readdir(path.join(data, DATA_PATHS.connections))).toEqual(['Café_Guest.nmconnection']);
     await expect(stat(path.join(data, DATA_PATHS.adminHome))).rejects.toThrow('ENOENT');
+  });
+
+  it('takes in what it can read, skipping a file that is not YAML', async () => {
+    const boot = await card('imager-2');
+    await writeFile(path.join(boot, 'user-data'), 'user: [unclosed\n');
+    const warn = vi.spyOn(console, 'warn').mockReturnValue();
+    onTestFinished(() => {
+      warn.mockRestore();
+    });
+
+    expect(await importImager(boot, await folder(), { owner: ME, run: recording().run })).toEqual({
+      sshKeys: 0,
+      wifi: ['Home Wi-Fi']
+    });
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('user-data'));
+    expect(await readdir(boot)).toEqual(['config.txt']);
   });
 
   it('does nothing without Imager files', async () => {
@@ -683,5 +700,34 @@ describe('justFlashed', () => {
       error.mockRestore();
     });
     await expect(justFlashed([flashed])).resolves.toEqual([]);
+  });
+});
+
+describe('cardFolder', () => {
+  it('takes a folder as it is', async () => {
+    const boot = await folder();
+    const mounted: string[] = [];
+    expect(await cardFolder(boot, recording().run, mounted)).toBe(boot);
+    expect(mounted).toEqual([]);
+  });
+
+  it('mounts a partition in a folder of its own, and removes that folder when it does not mount', async () => {
+    const places = await folder();
+    const partition = path.join(await folder(), 'partition');
+    await writeFile(partition, '');
+    const mounted: string[] = [];
+    const { run, calls } = recording();
+    const folderOf = await cardFolder(partition, run, mounted, places);
+    expect(mounted).toEqual([folderOf]);
+    expect(calls).toEqual([`mount -t vfat ${partition} ${folderOf}`]);
+
+    await expect(cardFolder(partition, failing, mounted, places)).rejects.toThrow('device busy');
+    expect(mounted).toEqual([folderOf]);
+    expect(await readdir(places)).toEqual([path.basename(folderOf ?? '')]);
+  });
+
+  it('has nothing for a card that is not there', async () => {
+    const missing = path.join(await folder(), 'missing');
+    expect(await cardFolder(missing, recording().run, [])).toBeUndefined();
   });
 });

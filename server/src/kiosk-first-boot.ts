@@ -28,24 +28,13 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Stats } from 'node:fs';
 import { constants } from 'node:fs';
-import {
-  access,
-  chown,
-  mkdir,
-  mkdtemp,
-  readFile,
-  realpath,
-  rename,
-  rm,
-  rmdir,
-  stat,
-  writeFile
-} from 'node:fs/promises';
+import { access, chown, mkdir, mkdtemp, readFile, realpath, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { parse } from 'yaml';
 import { cleanBrandName, kioskNameFor } from '../../shared/src/brand.ts';
+import { writeAtomic } from './atomic-file.ts';
 import { runCommand } from './run-command.ts';
 import type { Run } from './run-command.ts';
 
@@ -261,14 +250,10 @@ async function readOptional(file: string): Promise<string | undefined> {
   }
 }
 
-/**
- * Writes beside the file, flushed to the card, and moves it over, so a power cut leaves the old file or the new one.
- * The move itself is on the card after the next sync.
- */
-async function writeAtomic(file: string, content: string, mode: number): Promise<void> {
+/** writeAtomic, into a folder made if need be. The move itself is on the card after the next sync. */
+async function writeInFolder(file: string, content: string, mode: number): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true, mode: 0o755 });
-  await writeFile(`${file}.tmp`, content, { mode, flush: true });
-  await rename(`${file}.tmp`, file);
+  await writeAtomic(file, content, { mode });
 }
 
 /**
@@ -286,6 +271,19 @@ interface Imported {
   wifi: string[];
 }
 
+/** `document` as `read` reads it; `fallback` when there is none or it is not YAML, which is logged. */
+function readOr<T>(name: string, document: string | undefined, read: (document: string) => T, fallback: T): T {
+  if (document === undefined) return fallback;
+  try {
+    return read(document);
+  } catch (error) {
+    console.warn(
+      `Skipped Imager's ${name}, which is not YAML: ${error instanceof Error ? error.message : String(error)}`
+    );
+    return fallback;
+  }
+}
+
 /**
  * Takes in Imager's files from the card folder `card` onto the data partition mounted at `data`, then deletes them from
  * the card. Undefined when the card has none. `owner` is the admin account's, for its SSH keys (tests pass their own).
@@ -298,23 +296,25 @@ export async function importImager(
   const userData = await readOptional(path.join(card, 'user-data'));
   const networkConfig = await readOptional(path.join(card, 'network-config'));
   if (userData === undefined && networkConfig === undefined) return undefined;
-  const user: UserData = userData === undefined ? { sshKeys: [] } : parseUserData(userData);
-  const wifi = networkConfig === undefined ? [] : parseNetworkConfig(networkConfig);
+  const user: UserData = readOr('user-data', userData, parseUserData, { sshKeys: [] });
+  const wifi = readOr('network-config', networkConfig, parseNetworkConfig, []);
 
-  if (user.hostname) await writeAtomic(path.join(data, DATA_PATHS.hostname), `${user.hostname}\n`, 0o644);
+  if (user.hostname) await writeInFolder(path.join(data, DATA_PATHS.hostname), `${user.hostname}\n`, 0o644);
   if (user.sshKeys.length > 0) {
     const home = path.join(data, DATA_PATHS.adminHome);
     const ssh = path.join(home, '.ssh');
     const keys = path.join(ssh, 'authorized_keys');
     await mkdir(ssh, { recursive: true, mode: 0o700 });
-    await writeAtomic(keys, `${user.sshKeys.join('\n')}\n`, 0o600);
+    await writeInFolder(keys, `${user.sshKeys.join('\n')}\n`, 0o600);
     await Promise.all([home, ssh, keys].map(owned => chown(owned, owner.uid, owner.gid)));
   }
   const connections = path.join(data, DATA_PATHS.connections);
   const names = connectionFileNames(wifi.map(network => network.ssid));
   // NetworkManager reads a profile only when it is root's and nobody else can read it (it holds the password).
   await Promise.all(
-    wifi.map((network, index) => writeAtomic(path.join(connections, names[index] ?? ''), nmConnection(network), 0o600))
+    wifi.map((network, index) =>
+      writeInFolder(path.join(connections, names[index] ?? ''), nmConnection(network), 0o600)
+    )
   );
 
   // The card's copies go once everything is on /data, synced: they hold the Wi-Fi password, and would be taken in
@@ -340,7 +340,7 @@ export async function didImportOwnConfig(
   const file = path.join(card, CARD_CONFIG);
   const lines = await readOptional(file);
   if (lines === undefined) return false;
-  await writeAtomic(path.join(data, DATA_PATHS.ownConfig), lines, 0o644);
+  await writeInFolder(path.join(data, DATA_PATHS.ownConfig), lines, 0o644);
   await sync(run);
   // Off the card once it is on /data, so that a later boot does not put it over lines changed there since.
   await rm(file, { force: true });
@@ -365,13 +365,13 @@ export async function ensureIdentity(data: string, current?: string, serial?: st
   const machineId = path.join(data, DATA_PATHS.machineId);
   if (!isMachineId((await readOptional(machineId))?.trim() ?? '')) {
     const now = current?.trim() ?? '';
-    await writeAtomic(machineId, `${isMachineId(now) ? now : randomBytes(16).toString('hex')}\n`, 0o444);
+    await writeInFolder(machineId, `${isMachineId(now) ? now : randomBytes(16).toString('hex')}\n`, 0o444);
   }
   const hostnameFile = path.join(data, DATA_PATHS.hostname);
   const hostname = (await readOptional(hostnameFile))?.trim() ?? '';
   if (isHostname(hostname)) return hostname;
   const made = defaultHostname(serial);
-  await writeAtomic(hostnameFile, `${made}\n`, 0o644);
+  await writeInFolder(hostnameFile, `${made}\n`, 0o644);
   return made;
 }
 
@@ -381,7 +381,7 @@ export async function ensureKioskName(data: string, hostname: string): Promise<s
   const kept = cleanBrandName((await readOptional(file)) ?? '');
   if (kept) return kept;
   const given = kioskNameFor(hostname);
-  await writeAtomic(file, `${given}\n`, 0o644);
+  await writeInFolder(file, `${given}\n`, 0o644);
   return given;
 }
 
@@ -599,7 +599,9 @@ export async function prepareData(
   if (isFormatted) {
     await format(run, partition);
     await mount();
-    await Promise.all((kept ?? []).map(([file, content]) => writeAtomic(path.join(mountpoint, file), content, 0o644)));
+    await Promise.all(
+      (kept ?? []).map(([file, content]) => writeInFolder(path.join(mountpoint, file), content, 0o644))
+    );
     await sync(run);
     if (stageCard !== undefined) await clearStage(run, stageCard);
     await forgetFlash(run, fresh);
@@ -615,13 +617,26 @@ async function nameThePi(data: string): Promise<void> {
   console.log(`Kiosk name ${await ensureKioskName(data, hostname)}`);
 }
 
-/** A card folder, or a FAT partition (mounted here for the import, `mounted` collects it to unmount). */
-async function cardFolder(card: string, run: Run, mounted: string[]): Promise<string | undefined> {
+/**
+ * A card folder, or a FAT partition (mounted in a new folder in `places` for the import, `mounted` collects it to
+ * unmount).
+ */
+export async function cardFolder(
+  card: string,
+  run: Run,
+  mounted: string[],
+  places = '/run'
+): Promise<string | undefined> {
   const info = await statOrNull(card);
   if (!info) return undefined;
   if (info.isDirectory()) return card;
-  const folder = await mkdtemp('/run/kiosk-first-boot-card-');
-  await must(run, ['mount', '-t', 'vfat', card, folder]);
+  const folder = await mkdtemp(path.join(places, 'kiosk-first-boot-card-'));
+  try {
+    await must(run, ['mount', '-t', 'vfat', card, folder]);
+  } catch (error) {
+    await rmdir(folder);
+    throw error;
+  }
   mounted.push(folder);
   return folder;
 }

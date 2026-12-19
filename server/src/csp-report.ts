@@ -65,7 +65,10 @@ function sourceOf(file: unknown, line: unknown): string {
 /** One violation from a report's fields, which report-uri names in kebab-case and the Reporting API in camelCase. */
 function violation(fields: Record<string, unknown>, isCamelCase: boolean): CspViolation | null {
   const field = (kebab: string, camel: string): unknown => fields[isCamelCase ? camel : kebab];
-  const directive = clean(field('effective-directive', 'effectiveDirective') ?? fields['violated-directive'], 60);
+  const directive = clean(
+    field('effective-directive', 'effectiveDirective') ?? field('violated-directive', 'violatedDirective'),
+    60
+  );
   if (!directive) return null;
   return {
     disposition: clean(field('disposition', 'disposition'), 10) || 'report',
