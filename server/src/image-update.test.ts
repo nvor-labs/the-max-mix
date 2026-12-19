@@ -457,6 +457,21 @@ describe('run', () => {
     expect(world.ran).toEqual([['/usr/bin/systemctl', 'restart', 'kiosk.service']]);
   });
 
+  it('installs nothing until a new slot’s first boot is settled: the other slot is the way back', async () => {
+    const { world, io } = pi({
+      trial: true,
+      booted: 'b',
+      state: { pending: { version: 'v1.0.0+aaa', slot: 'b', tried: true } }
+    });
+    expect(await run(io, 'manual')).toBeNull();
+    expect(await run(io, 'nightly')).toBeNull();
+    expect(world.installed).toEqual([]);
+    expect(world.ran).toEqual([]);
+    expect(world.apps.isHeld).toBe(false);
+    await keep(io, await afterBoot(io));
+    expect((await run(io, 'manual'))?.result).toBe('installed');
+  });
+
   it('does not install a version that failed here, or while RAUC is busy', async () => {
     const { io, world } = pi({ state: { failed: ['v1.0.1+bbb'] } });
     await run(io, 'manual');
