@@ -6,9 +6,12 @@ import { stubRuntimeConfig } from '../config/runtimeConfig';
 import {
   deviceCredentials,
   deviceSecret,
+  clearSeedFromProdPending,
   finishSetup,
   forgetRegistration,
   forgetSetupVerifier,
+  hasProductionIdentity,
+  isSeedFromProdPending,
   keepDeviceId,
   kioskScreen,
   matchIdentityToApi,
@@ -16,6 +19,7 @@ import {
   pairingPageUrl,
   pairingState,
   pairingToken,
+  productionConfigSnapshot,
   registerScreen,
   restoreSetupDone,
   secretHash,
@@ -295,6 +299,59 @@ describe('matchIdentityToApi', () => {
     });
   });
 
+  it("marks production's config to be copied once the kiosk moves from stable to beta, and only then", () => {
+    const config = touchscreen.config;
+    stubRuntimeConfig('countdownApi', RUN);
+    matchIdentityToApi();
+    localStorage.setItem('maxmix.deviceSecret', 'stable-secret');
+    localStorage.setItem('maxmix.deviceId', 'stable-device');
+    localStorage.setItem('maxmix.deviceConfig', JSON.stringify(config));
+    expect(isSeedFromProdPending()).toBe(false);
+    expect(hasProductionIdentity()).toBe(false);
+
+    stubRuntimeConfig('countdownApi', BUILD);
+    matchIdentityToApi();
+    expect(localStorage.getItem('maxmix.seedFromProdPending')).toBe('1');
+    expect(isSeedFromProdPending()).toBe(true);
+    expect(hasProductionIdentity()).toBe(true);
+    expect(productionConfigSnapshot()).toEqual(config);
+    // The mark is the kiosk's, not production's: what is put away stays the identity alone.
+    const putAway = JSON.parse(localStorage.getItem(`maxmix.identityFor:${RUN}`) ?? '{}') as Record<string, string>;
+    expect(putAway).not.toHaveProperty(['maxmix.seedFromProdPending']);
+
+    // A start on beta again, once the copy is made, marks nothing.
+    clearSeedFromProdPending();
+    matchIdentityToApi();
+    expect(isSeedFromProdPending()).toBe(false);
+
+    // Back on stable before the copy was made: nothing is copied, and nothing goes from beta to production.
+    localStorage.setItem('maxmix.seedFromProdPending', '1');
+    stubRuntimeConfig('countdownApi', RUN);
+    matchIdentityToApi();
+    expect(localStorage.getItem('maxmix.seedFromProdPending')).toBeNull();
+    expect(isSeedFromProdPending()).toBe(false);
+    expect(hasProductionIdentity()).toBe(false);
+    expect(productionConfigSnapshot()).toBeNull();
+  });
+
+  it('has no production identity or config on beta when the kiosk never was on production', () => {
+    expect(hasProductionIdentity()).toBe(false);
+    expect(productionConfigSnapshot()).toBeNull();
+    localStorage.setItem(`maxmix.identityFor:${RUN}`, 'not json');
+    expect(hasProductionIdentity()).toBe(false);
+    expect(productionConfigSnapshot()).toBeNull();
+    localStorage.setItem(
+      `maxmix.identityFor:${RUN}`,
+      JSON.stringify({ 'maxmix.deviceId': '', 'maxmix.deviceConfig': '{"type":"epaper"}' })
+    );
+    expect(hasProductionIdentity()).toBe(false);
+    expect(productionConfigSnapshot()).toBeNull();
+    // Off production, a mark left from before means nothing on production itself.
+    localStorage.setItem('maxmix.seedFromProdPending', '1');
+    stubRuntimeConfig('countdownApi', RUN);
+    expect(isSeedFromProdPending()).toBe(false);
+  });
+
   it('does nothing without an API', () => {
     stubRuntimeConfig('countdownApi', '');
     localStorage.setItem('maxmix.deviceSecret', 'kept-secret');
@@ -349,9 +406,11 @@ describe('keeping the device', () => {
     localStorage.setItem('maxmix.deviceSecret', '0123abcd');
     localStorage.setItem('maxmix.deviceId', '0a1b2c3d4e5f');
     localStorage.setItem('maxmix.setupVerifier', RFC_VERIFIER);
+    localStorage.setItem('maxmix.seedFromProdPending', '1');
     finishSetup();
     forgetRegistration();
     expect(deviceCredentials()).toBeNull();
+    expect(isSeedFromProdPending()).toBe(false);
     expect(localStorage.getItem('maxmix.deviceSecret')).toBeNull();
     expect(localStorage.getItem('maxmix.setupDone')).toBeNull();
     expect(setupVerifier()).toBeNull();
@@ -386,17 +445,29 @@ describe('the first setup report', () => {
     expect(setupVerifier()).toBeNull();
   });
 
-  it("names Soloist as the kiosk's own name, and says nothing of Spotify once someone is signed in", async () => {
+  const signIn = (phoneAddress: string) =>
     localStorage.setItem(
       'maxmix.people',
       JSON.stringify({
         clientId: touchscreen.setup_start.spotify.client_id,
         active: 'max',
-        people: [{ spotifyId: 'max', name: 'Max', imageUrl: '', refreshToken: 'r', phoneAddress: '' }]
+        people: [{ spotifyId: 'max', name: 'Max', imageUrl: '', refreshToken: 'r', phoneAddress }]
       })
     );
-    expect(await setupStart()).toEqual({ soloist_device: 'The Max Mix' });
+
+  it("names Soloist as the kiosk's own name, and says Spotify is signed in once someone is", async () => {
+    signIn('');
+    expect(await setupStart()).toEqual({ soloist_device: 'The Max Mix', spotify_signed_in: true });
     expect(setupVerifier()).toBeNull();
+  });
+
+  it("says the phone is paired when the active person's is, as on a Pi moved from stable", async () => {
+    signIn('1C:3C:78:F2:61:1D');
+    expect(await setupStart()).toEqual({
+      soloist_device: 'The Max Mix',
+      spotify_signed_in: true,
+      phone_paired: true
+    });
   });
 
   it('still answers the report when the verifier cannot be kept', async () => {

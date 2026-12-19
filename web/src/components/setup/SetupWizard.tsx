@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AudioLines, LoaderCircle } from 'lucide-react';
 import type { SetupStep, SpotifySignIn as ServerSignIn } from 'countdown-api';
@@ -8,9 +8,12 @@ import {
   deviceCredentials,
   deviceSecret,
   finishSetup,
+  hasProductionIdentity,
+  isSeedFromProdPending,
   pairingPageUrl,
   pairingToken
 } from '../../countdown/registration';
+import { seedConfigFromProduction } from '../../countdown/seedConfig';
 import { countdownServer } from '../../countdown/server';
 import { tellSoloistPerson } from '../../countdown/soloist';
 import { useSetupSignIn } from '../../hooks/usePhoneSignIn';
@@ -253,6 +256,11 @@ function WifiByCamera({
  *
  * Pairing and signing in reload the page, so every chapter's state is read from what the kiosk keeps and what the
  * server says. Done marks the setup finished and opens the app.
+ *
+ * A Pi moved from stable to beta, set up on production already, has less to do on the dev server: no welcome, its
+ * people's Spotify sign-in and phone are there from production (setupStart says so), and once it is paired here its
+ * production config is copied to it (seedConfigFromProduction) while the Soloist key is saved on the phone. Location
+ * then has nothing left to ask, so the setup finishes there, Presence and all, and the app opens with that config.
  */
 export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFinished?: () => void }>) {
   const t = useT();
@@ -266,9 +274,23 @@ export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFi
     quiet: false
   });
   const [registered] = useState(() => deviceCredentials() !== null);
+  // A Pi moved here from production (stable to beta), which has been through all of this there.
+  const [fromProduction] = useState(hasProductionIdentity);
   // A kiosk nobody owns yet opens on the welcome, which says what is coming; once owned (the page reloads on the way),
-  // it goes straight to the chapter it is on.
-  const [isWelcoming, setIsWelcoming] = useState(!registered);
+  // it goes straight to the chapter it is on. One moved from production knows what is coming.
+  const [isWelcoming, setIsWelcoming] = useState(!registered && !fromProduction);
+  // Production's config is copied to this server once the kiosk is paired here, while the setup goes on.
+  const [isSeeding, setIsSeeding] = useState(() => registered && isSeedFromProdPending());
+  useEffect(() => {
+    if (!isSeeding) return;
+    let isCurrent = true;
+    void seedConfigFromProduction().finally(() => {
+      if (isCurrent) setIsSeeding(false);
+    });
+    return () => {
+      isCurrent = false;
+    };
+  }, [isSeeding]);
   const [wifiDone, setWifiDone] = useState(registered);
   // Asked all through setup, not just in its chapter: the chapters after it need the network too.
   const [wifi, recheckWifi] = useWifi(true);
@@ -402,7 +424,7 @@ export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFi
 
   // Done was tapped and the kiosk restarts the session, which opens the app.
   const [isRestarting, setIsRestarting] = useState(false);
-  const finish = async () => {
+  const finish = useCallback(async () => {
     finishSetup();
     // The server is told, so the phone says so too; Done opens the app whether or not it hears.
     await Promise.race([report({ finished: true }), new Promise(resolve => setTimeout(resolve, FINISH_REPORT_MS))]);
@@ -412,8 +434,17 @@ export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFi
     const deviceId = deviceCredentials()?.deviceId ?? null;
     if (await finishKioskSetup(cachedDeviceConfig()?.timezone ?? null, deviceId)) setIsRestarting(true);
     else onFinished();
-  };
+  }, [report, onFinished]);
   const onDone = () => void finish();
+  // Moved from production, Location and Presence were done there, and production's config is copied: the setup is
+  // finished once the phone gets to Location and the copy is made.
+  const isFinishingFromProduction = fromProduction && current === 'location';
+  const hasAutoFinishedRef = useRef(false);
+  useEffect(() => {
+    if (!isFinishingFromProduction || isSeeding || hasAutoFinishedRef.current) return;
+    hasAutoFinishedRef.current = true;
+    void finish();
+  }, [isFinishingFromProduction, isSeeding, finish]);
 
   let page: ReactNode;
   if (current === 'wifi' && hasKioskCamera === undefined) {
@@ -432,7 +463,7 @@ export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFi
     ) : (
       <WifiSettings wifi={wifi} onJoined={recheckWifi} />
     );
-  } else if (isAsking || wasDone || isRestarting) {
+  } else if (isAsking || wasDone || isRestarting || isFinishingFromProduction) {
     page = <Waiting />;
   } else if (current === 'location') {
     // They picked the kiosk in Spotify, so the phone is in Spotify's app, not the wizard, which says Soloist is signed in

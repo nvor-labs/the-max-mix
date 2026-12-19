@@ -1,10 +1,17 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SetupStatus, TouchscreenConfig } from 'countdown-api';
+import { deferred } from '../../test/deferred';
 import userEvent from '../../test/user';
 import { BRAND_NAME } from '../../brand';
 import { cachedDeviceConfig, loadDeviceConfig } from '../../countdown/config';
-import { deviceCredentials, finishSetup } from '../../countdown/registration';
+import {
+  deviceCredentials,
+  finishSetup,
+  hasProductionIdentity,
+  isSeedFromProdPending
+} from '../../countdown/registration';
+import { seedConfigFromProduction } from '../../countdown/seedConfig';
 import { tellSoloistPerson } from '../../countdown/soloist';
 import { usePhonePairing } from '../../hooks/usePhonePairing';
 import { useSetupSignIn } from '../../hooks/usePhoneSignIn';
@@ -25,8 +32,11 @@ vi.mock('../../countdown/registration', async importOriginal => ({
   ...(await importOriginal<typeof import('../../countdown/registration')>()),
   deviceCredentials: vi.fn(),
   finishSetup: vi.fn(),
+  hasProductionIdentity: vi.fn(),
+  isSeedFromProdPending: vi.fn(),
   pairingToken: vi.fn(() => Promise.resolve('a-token'))
 }));
+vi.mock('../../countdown/seedConfig', () => ({ seedConfigFromProduction: vi.fn() }));
 vi.mock('../../countdown/server', () => ({ countdownServer: () => 'https://countdown.build' }));
 vi.mock('../../countdown/config', () => ({ cachedDeviceConfig: vi.fn(), loadDeviceConfig: vi.fn() }));
 vi.mock('../../countdown/soloist', () => ({ tellSoloistPerson: vi.fn() }));
@@ -113,6 +123,10 @@ beforeEach(() => {
   onWifi({ state: 'connected', ssid: 'Home', address: 'an address' });
   vi.mocked(loadDeviceConfig).mockResolvedValue(null);
   vi.mocked(cachedDeviceConfig).mockReturnValue(null);
+  // A kiosk set up here for the first time, never on production.
+  vi.mocked(hasProductionIdentity).mockReturnValue(false);
+  vi.mocked(isSeedFromProdPending).mockReturnValue(false);
+  vi.mocked(seedConfigFromProduction).mockResolvedValue(null);
   // Off the Pi: no kiosk service to restart the session, so Done opens the app itself.
   vi.mocked(finishKioskSetup).mockResolvedValue(false);
   report.mockResolvedValue(true);
@@ -594,5 +608,69 @@ describe('SetupWizard, following the setup on the server', () => {
     onWifi({ state: 'disconnected', address: null });
     asking.rerender(<SetupWizard />);
     expect(current()).toBe('Wi-Fi');
+  });
+});
+
+describe('SetupWizard, on a Pi moved from stable to beta', () => {
+  beforeEach(() => {
+    vi.mocked(hasProductionIdentity).mockReturnValue(true);
+    vi.mocked(isSeedFromProdPending).mockReturnValue(true);
+  });
+
+  it('skips the welcome and shows the code to scan, copying nothing before the kiosk is paired here', async () => {
+    vi.mocked(deviceCredentials).mockReturnValue(null);
+    render(<SetupWizard />);
+    expect(screen.queryByRole('heading', { name: 'Welcome' })).not.toBeInTheDocument();
+    expect(current()).toBe('Account');
+    expect(await screen.findByRole('img', { name: CODE })).toBeInTheDocument();
+    expect(seedConfigFromProduction).not.toHaveBeenCalled();
+  });
+
+  it("copies production's config once paired, while the Soloist key is saved on the phone", () => {
+    onServer({ step: 'soloist_key' });
+    vi.mocked(seedConfigFromProduction).mockReturnValue(new Promise<never>(() => {}));
+    render(<SetupWizard />);
+    expect(seedConfigFromProduction).toHaveBeenCalled();
+    expect(current()).toBe('Soloist');
+    expect(chapter('Soloist')).toHaveTextContent('Soloist needs an API key from you.');
+    expect(finishSetup).not.toHaveBeenCalled();
+  });
+
+  it('waits on Location until the copy is made, then finishes the setup without asking for Location or Presence', async () => {
+    onServer({ step: 'location' });
+    vi.mocked(cachedDeviceConfig).mockReturnValue({ timezone: 'Europe/Oslo' } as TouchscreenConfig);
+    const copy = deferred<TouchscreenConfig | null>();
+    vi.mocked(seedConfigFromProduction).mockReturnValue(copy.promise);
+    const onFinished = vi.fn();
+    render(<SetupWizard onFinished={onFinished} />);
+    expect(current()).toBe('Location');
+    expect(chapter('Location')).not.toHaveTextContent('Please return to the wizard on your phone.');
+    expect(finishSetup).not.toHaveBeenCalled();
+    expect(report).not.toHaveBeenCalledWith({ finished: true });
+
+    await act(async () => {
+      copy.resolve(null);
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(onFinished).toHaveBeenCalledTimes(1);
+    });
+    expect(finishSetup).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenCalledWith({ finished: true });
+    expect(finishKioskSetup).toHaveBeenCalledWith('Europe/Oslo', CREDENTIALS.deviceId);
+    expect(screen.queryByText('Please return to the wizard on your phone.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
+  });
+
+  it('finishes at Location at once when the copy was made before', async () => {
+    onServer({ step: 'location' });
+    vi.mocked(isSeedFromProdPending).mockReturnValue(false);
+    const onFinished = vi.fn();
+    render(<SetupWizard onFinished={onFinished} />);
+    await waitFor(() => {
+      expect(onFinished).toHaveBeenCalledTimes(1);
+    });
+    expect(seedConfigFromProduction).not.toHaveBeenCalled();
+    expect(report).toHaveBeenCalledWith({ finished: true });
   });
 });

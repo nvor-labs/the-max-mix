@@ -47,7 +47,8 @@ export function forgetDeviceConfig(): void {
   }
 }
 
-function cache(config: TouchscreenConfig): void {
+/** Keeps a config the server answered, for starts while it can't be reached. */
+export function cacheDeviceConfig(config: TouchscreenConfig): void {
   try {
     localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
   } catch {
@@ -91,7 +92,7 @@ export async function loadDeviceConfig(): Promise<TouchscreenConfig | null> {
   const config =
     import.meta.env.VITE_COUNTDOWN_CONFIG === 'mock' ? await mockDeviceConfig() : await fetchDeviceConfig();
   if (!config) return cachedDeviceConfig();
-  cache(config);
+  cacheDeviceConfig(config);
   return config;
 }
 
@@ -123,7 +124,7 @@ async function putSection<K extends ConfigSection>(
     const kept = cachedDeviceConfig() ?? (await mockDeviceConfig());
     if (!kept) return { error: 'failed' };
     const changed: TouchscreenConfig = { ...kept, [section]: value };
-    cache(changed);
+    cacheDeviceConfig(changed);
     return { saved: changed };
   }
   const server = serverClient();
@@ -136,7 +137,7 @@ async function putSection<K extends ConfigSection>(
     if (response.status === 409 || response.status === 428) return { error: 'conflict' };
     if (!isTouchscreen(data)) return { error: 'failed' };
     version = response.headers.get('ETag');
-    cache(data);
+    cacheDeviceConfig(data);
     return { saved: data };
   } catch {
     return { error: 'failed' };
