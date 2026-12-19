@@ -88,6 +88,20 @@ jobs:
               exit 1
             fi
             echo "Finishing $stable, which a failed run left on $sha"
+          else
+            # GitHub refused (HTTP 403) to let this run's token make a tag on a commit whose workflows differ from
+            # main's, after the bundle was signed. Seen on the one such promotion so far (v2.104.0-beta, run
+            # 48601692892), so say so here, with the way out.
+            workflows() {
+              gh api "repos/$GH_REPO/contents/.github?ref=$1" --jq '.[] | select(.name == "workflows").sha'
+            }
+            released=$(workflows "$sha")
+            current=$(workflows main)
+            if [[ $released != "$current" ]]; then
+              echo "::error::main's workflows changed since $BETA, so GitHub would refuse to make $stable on its commit." \
+                "Release a new beta from main and promote that."
+              exit 1
+            fi
           fi
           echo "Promoting $BETA ($sha) to $stable"
           {

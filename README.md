@@ -187,7 +187,8 @@ THE MAX MIX is not hosted anywhere: each kiosk serves the copy of the web app th
 2. **Stable:** once the beta has been tried, Actions > Promote > Run workflow with the beta tag.
    [`promote.yml`](.github/workflows/promote.yml) makes `v1.2.3` at the same commit from the beta's bundle, with only
    the app's `config.json` (now naming countdown.run) and the release's name changed, publishes it as the latest
-   release, which stable Pis install, and makes it the flash image. A plain `v1.2.3` tag push is refused.
+   release, which stable Pis install, and makes it the flash image. A plain `v1.2.3` tag push is refused. If a workflow
+   changed on `main` since the beta, Promote refuses it: release a new beta from `main` and promote that.
 
 The app reads which countdown-server it uses, and its version, from `config.json` beside `index.html`
 (`web/src/config/runtimeConfig.ts`), so a promotion swaps that file and builds nothing again. A merge to `main` reaches
