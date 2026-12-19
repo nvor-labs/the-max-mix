@@ -192,15 +192,15 @@ describe('server/lyrics-sources', () => {
     expect(krcToLrc(Buffer.from('[00:01.00]Words').toString('base64'))).toBe('');
   });
 
-  it('KuGou: reads XML entities in both kinds of lyrics as the characters they stand for', async () => {
+  it('KuGou: reads HTML entities in both kinds of lyrics as the characters they stand for', async () => {
     const song = { id: 'hash', title: 'Placeholder Song', artist: 'A' };
     // The last word is text that looks like one of KRC's times once it is decoded, not another time.
     const words = krc('[1000,900]<0,300,0>It&apos;s <300,300,0>&quot;A &amp; B&quot; <600,300,0>&lt;1,2,0&gt;');
     await expect(kugou.words(song, downloading(words))).resolves.toBe(
       `[00:01.000]<00:01.000>It's <00:01.300>"A & B" <00:01.600><1,2,0><00:01.900>`
     );
-    const lines = Buffer.from('[00:01.00]It&apos;s &amp;lt; &nbsp;').toString('base64');
-    await expect(kugou.lines(song, downloading(lines))).resolves.toBe("[00:01.00]It's &lt; &nbsp;");
+    const lines = Buffer.from('[00:01.00]It&#39;s &copy; R&B &amp;lt;').toString('base64');
+    await expect(kugou.lines(song, downloading(lines))).resolves.toBe("[00:01.00]It's © R&B &lt;");
   });
 
   it('getJson parses the answer whatever its content type, and rejects a failed request', async () => {

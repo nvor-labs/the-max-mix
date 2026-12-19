@@ -3,6 +3,7 @@
 // the Pi's Node service asks them, not the app. Each is searched by title and artist, and gives back LRC text (time-stamped lines) for the song it found.
 // Each also has lyrics that time every word, in a format of its own (NetEase: YRC, QQ Music: QRC, KuGou: KRC), which
 // is asked for apart from the line-timed ones; those times come back as `<mm:ss.xxx>` tags inside the LRC's lines.
+import { decode } from 'html-entities';
 import { decryptQrc, inflateLyrics } from './qrc-cipher.ts';
 
 /**
@@ -193,17 +194,14 @@ export function yrcToLrc(yrc: string): string {
   return wordTimedLrc(yrc, rest => wordsAfterTimes(rest, /\((\d+),(\d+),\d+\)/g));
 }
 
-const XML_ENTITIES: Record<string, string> = { amp: '&', apos: "'", gt: '>', lt: '<', quot: '"' };
-
-/** `value` with XML's entities (`&apos;`) as the characters they stand for. */
-const withoutEntities = (value: string): string =>
-  value.replaceAll(/&(amp|apos|gt|lt|quot);/g, (entity, name: string) => XML_ENTITIES[name] ?? entity);
+/** `value` with HTML entities (`&apos;`, `&#39;`) as the characters they stand for; only those that end in a `;`. */
+const withoutEntities = (value: string): string => decode(value, { scope: 'strict' });
 
 const KRC_MAGIC = 'krc1';
 const KRC_KEY = [64, 71, 97, 119, 94, 50, 116, 71, 81, 54, 49, 45, 206, 210, 110, 105];
 
 /**
- * The words of a KRC line. Some songs have XML entities in them, which are decoded once the times are read, so a
+ * The words of a KRC line. Some songs have HTML entities in them, which are decoded once the times are read, so a
  * decoded `<` is never taken for the start of one.
  */
 function krcWords(rest: string): TimedWord[] {
