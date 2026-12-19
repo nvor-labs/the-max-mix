@@ -1,9 +1,9 @@
 import { House, X, Zap } from 'lucide-react';
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import { bikesZoom, projector } from '../bikes/camera';
+import { docksZoom, projector } from '../bikes/camera';
 import type { MapTiles } from '../bikes/mapTiles';
-import { homeStem, stationClearOf, TAB_VEHICLE_PIN, topDown, vehicleClearOf } from '../bikes/pins';
+import { homeStem, STATION_ROOM, stationClearOf, TAB_VEHICLE_PIN, topDown, vehicleClearOf } from '../bikes/pins';
 import type { BikesTabProps, BikeTabStation } from '../dashboard/props';
 import { useChangeCount } from '../hooks/useChangeCount';
 import { useT } from '../i18n/translate';
@@ -88,7 +88,7 @@ export default function BikesView({ tab, tiles }: Readonly<{ tab: BikesTabProps;
   }, []);
 
   const view = { ...size, left: 0, top: BAR_INSET };
-  const zoom = bikesZoom(tab.home.latitude, (size.height - BAR_INSET) / 2);
+  const zoom = docksZoom(tab.home, tab.stations, view, STATION_ROOM);
   const project = projector(tab.home, zoom, view);
   const homeAt = project(tab.home);
   // Where the tab bar lies is left out, as if the screen began below it: no pin is drawn even partly under it.

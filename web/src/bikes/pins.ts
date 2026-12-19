@@ -24,6 +24,16 @@ const HOME_HEIGHT = 56;
 const BADGE_RISE = 14;
 const BADGE_RIGHT = 46;
 /**
+ * The room a station's pin takes round the point it stands on, and 8 pixels clear of the edges: for its e-bike badge
+ * too, whether or not it wears one now, so where a pin fits doesn't change with its counts.
+ */
+export const STATION_ROOM = {
+  top: BUBBLE_BOTTOM + BUBBLE_HEIGHT + BADGE_RISE + 8,
+  right: BADGE_RIGHT + 8,
+  bottom: 8,
+  left: BUBBLE_HALF_WIDTH + 8
+};
+/**
  * A parked vehicle's pin (components/bikes/VehiclePin.tsx), in pixels: a round head 26 across over a point 34 below its
  * top, the point on the vehicle. Its size on the scooters card's small map.
  */

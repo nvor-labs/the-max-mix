@@ -1,13 +1,16 @@
 // Where the Bikes tab looks: its map centred on home in the space the tab bar leaves, zoomed to show a few
-// minutes' walk round it, and where any place falls on screen; and where the scooters card's map looks, fitted round
-// home and the scooters on it. The projection is Web Mercator as MapLibre draws it (the
-// world 512 pixels wide at zoom 0), so the pins drawn over the map land where its streets are, and they need no map to
-// be drawn: with none, or none yet, they stand on the cream ground in the same places.
+// minutes' walk round it, a little more where that brings a second dock into view, and where any place falls on
+// screen; and where the scooters card's map looks, fitted round home and the scooters on it. The projection is Web
+// Mercator as MapLibre draws it (the world 512 pixels wide at zoom 0), so the pins drawn over the map land where its
+// streets are, and they need no map to be drawn: with none, or none yet, they stand on the cream ground in the same
+// places.
 
 import type { LatLon } from '../dashboard/props';
 
-/** How far the map shows above and below home, in metres: a 4-minute walk. */
+/** How far the Bikes tab's map shows above and below home, in metres, unless a dock is worth more: a 4-minute walk. */
 export const SHOWN_METRES = 300;
+/** The farthest above and below home it zooms out to show, in metres, to bring a second dock into view. */
+export const MAX_SHOWN_METRES = 400;
 /** The zooms the map's extract has (12 to 16), less what would show past its edge, and a little over-zoom. */
 export const MIN_ZOOM = 14.5;
 export const MAX_ZOOM = 17;
@@ -50,6 +53,39 @@ export function projector(home: LatLon, zoom: number, view: MapView): (place: La
     x: middleX + (worldX(place.longitude) - worldX(home.longitude)) * scale,
     y: middleY + (worldY(place.latitude) - worldY(home.latitude)) * scale
   });
+}
+
+/** How many docks the Bikes tab zooms out for. */
+const DOCKS_WANTED = 2;
+
+/**
+ * The Bikes tab's zoom: bikesZoom's with DOCKS_WANTED of `docks` in view, else as far out as it takes to show that
+ * many, each at least `room` inside `view`'s edges. It shows no more than MAX_SHOWN_METRES above and below `home`: a
+ * dock it would take more than that for is left out, not zoomed out towards. It goes by where the docks are, not what
+ * they have, so the map keeps still as their counts change.
+ */
+export function docksZoom(home: LatLon, docks: readonly LatLon[], view: MapView, room: FitPadding): number {
+  const halfWidth = (view.width - view.left) / 2;
+  const halfHeight = (view.height - view.top) / 2;
+  const zoom = bikesZoom(home.latitude, halfHeight);
+  const project = projector(home, zoom, view);
+  const middle = project(home);
+  // How many times as far as at `zoom` the map has to show for each dock, nearest first: 1 or less is in view.
+  const reaches = docks
+    .map(dock => {
+      const point = project(dock);
+      const [x, y] = [point.x - middle.x, point.y - middle.y];
+      return Math.max(
+        x / (halfWidth - room.right),
+        -x / (halfWidth - room.left),
+        y / (halfHeight - room.bottom),
+        -y / (halfHeight - room.top)
+      );
+    })
+    .filter(reach => reach <= MAX_SHOWN_METRES / SHOWN_METRES)
+    .toSorted((a, b) => a - b);
+  const reach = Math.max(1, reaches[Math.min(DOCKS_WANTED, reaches.length) - 1] ?? 1);
+  return Math.max(MIN_ZOOM, zoom - Math.log2(reach));
 }
 
 /** Where a map looks: the place in the middle of its view, and its zoom. */

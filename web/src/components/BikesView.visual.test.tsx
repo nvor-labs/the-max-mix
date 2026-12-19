@@ -146,6 +146,18 @@ describe('BikesView', () => {
     await expectScreenshot(screen.container, 'bikes-tab-ebike-badges');
   });
 
+  it('zooms out a little to bring a second dock into view', async () => {
+    const { position, stations } = EBIKE_DOCKS;
+    const [first, second] = [defined(stations[0]), defined(stations[1])];
+    // Some 340 metres south, past the 300 the map shows unless a dock is worth more.
+    const south = { ...second, latitude: position.latitude - 0.0031, longitude: position.longitude };
+    const screen = await render(<BikesTab bikes={{ ...EBIKE_DOCKS, stations: [first, south] }} />);
+    const view = defined(screen.container.querySelector('.bikes-view')).getBoundingClientRect();
+    const bubbles = [...screen.container.querySelectorAll(`${STATIONS} > .bikes-pin-bubble`)];
+    expect(bubbles).toHaveLength(2);
+    for (const bubble of bubbles) expect(bubble.getBoundingClientRect().bottom).toBeLessThan(view.bottom);
+  });
+
   it("hops a pin's bubble when its count changes and its e-bike badge when its e-bikes do, each a beat apart", async () => {
     const before = EBIKE_DOCKS;
     const screen = await render(<BikesTab bikes={before} />);
