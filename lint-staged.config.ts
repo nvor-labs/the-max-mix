@@ -10,14 +10,18 @@ const lint = (files: string[]) => `eslint --max-warnings 0 --no-warn-ignored ${q
 const shellcheck = (files: string[]) =>
   `bash -c 'command -v shellcheck >/dev/null || { echo "shellcheck not installed; skipping"; exit 0; }; shellcheck "$@"' _ ${quote(files)}`;
 
+const checkImage = 'node scripts/check-image.ts';
+const isImageFile = (file: string) => path.relative(import.meta.dirname, file).startsWith(`image${path.sep}`);
+
 // Prettier for every data/doc file, then the package.json and lockfile checks on the staged manifests (npmPkgJsonLint takes
-// directories).
+// directories), and the image's checks after Prettier rewrote an image file.
 const formatAndLintData = (files: string[]) => {
   const named = (name: string) => files.filter(file => path.basename(file) === name);
   const manifests = named('package.json');
   const lockfiles = named('package-lock.json');
   return [
     `${prettier} ${quote(files)}`,
+    ...(files.some(file => isImageFile(file)) ? [checkImage] : []),
     ...(manifests.length > 0 ? [`npmPkgJsonLint ${quote(manifests.map(file => path.dirname(file)))}`] : []),
     ...(lockfiles.length > 0
       ? [
@@ -39,6 +43,9 @@ const tasks = {
   '*.css': [prettier, (files: string[]) => `stylelint --max-warnings 0 ${quote(files)}`],
   '*.{json,html}': formatAndLintData
 };
+// The image's checks (`npm run lint:image`) read the whole of image/, so they run once, not per file; the JSON files
+// above run them after Prettier instead, which may be rewriting them meanwhile.
+const imageTasks = { 'image/**/!(*.json)': () => checkImage };
 
 // Spelling and .editorconfig checks run last in every pattern's task list, so they never race with Prettier's rewrite.
 // editorconfig-checker is a system binary like ShellCheck: skipped, not failed, when it is not installed (CI still runs it).
@@ -53,4 +60,7 @@ const withChecks = (task: Task | Task[]) => (files: string[]) => {
   return [...own, spelling(files), editorconfig(files)];
 };
 
-export default Object.fromEntries(Object.entries(tasks).map(([glob, task]) => [glob, withChecks(task)]));
+export default {
+  ...Object.fromEntries(Object.entries(tasks).map(([glob, task]) => [glob, withChecks(task)])),
+  ...imageTasks
+};

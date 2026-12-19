@@ -16,3 +16,15 @@ RuntimeDirectoryMode=0700
 UMask=0077
 ExecStart=/usr/local/lib/the-max-mix/app-node kiosk-tailscale-join.ts
 TimeoutStartSec=3min
+# It reads the pairing in the kiosk user's home and the app on /data, talks to tailscaled over its socket and to
+# countdown-server, and writes only in the folder above.
+# cspell:ignore Tunables
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK

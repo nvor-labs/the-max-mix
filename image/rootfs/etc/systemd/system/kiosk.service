@@ -47,8 +47,8 @@ ExecStartPre=-+/usr/bin/systemctl --user -M kiosk@ try-restart kiosk-server.serv
 # kiosk-session to exit. Tell kiosk-session to stop first (the + runs this as root, the - ignores a failure), and wait
 # for it: it waits for Chromium to quit, and Cage must keep the display until then. Chromium that loses its display
 # crashes before writing what it last saved (a device ID saved seconds before an update's restart was lost that way).
-ExecStop=-+/usr/bin/pkill -TERM -f "^bash /usr/local/bin/kiosk-session"
-ExecStop=-+/usr/bin/timeout 15 /usr/bin/pidwait -f "^bash /usr/local/bin/kiosk-session"
+ExecStop=-+/usr/bin/pkill -TERM -u kiosk -f "^bash /usr/local/bin/kiosk-session"
+ExecStop=-+/usr/bin/timeout 15 /usr/bin/pidwait -u kiosk -f "^bash /usr/local/bin/kiosk-session"
 Environment=WLR_LIBINPUT_NO_DEVICES=1
 # No mouse pointer on the touch screen. Cage draws the pointer itself (its own default, and the shapes Chromium asks for
 # over the cursor-shape protocol) from the theme called "default" and ignores XCURSOR_THEME, so the folder first in

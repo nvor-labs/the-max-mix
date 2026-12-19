@@ -6,3 +6,6 @@ Description=Restart THE MAX MIX kiosk, into an installed update if one waits
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/kiosk-update restart
+# Longest when it changes over to an app that waits: the updater's lock (2 minutes), the kiosk's restart, the health
+# check (5 minutes) and a change back if that fails.
+TimeoutStartSec=15min
