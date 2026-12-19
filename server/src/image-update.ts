@@ -323,7 +323,9 @@ export function parseManifest(text: string): AppManifest | null {
       typeof os === 'string' &&
       typeof sha256 === 'string' &&
       /^[0-9a-f]{64}$/.test(sha256) &&
-      typeof size === 'number';
+      typeof size === 'number' &&
+      Number.isSafeInteger(size) &&
+      size > 0;
     return isValid ? { version, os, sha256, size } : null;
   } catch {
     return null;
@@ -705,9 +707,9 @@ async function afterBootLocked(io: UpdateIO): Promise<'trial' | 'normal'> {
 
 /** The health check passed: keep the running slot (on a trial boot, this makes it the one every boot starts). */
 export async function keep(io: UpdateIO, boot: 'trial' | 'normal'): Promise<void> {
-  await io.rauc.mark('good', 'booted');
-  if (boot !== 'trial') return;
   await locked(io, BOOT_LOCK_WAIT_MS, async () => {
+    await io.rauc.mark('good', 'booted');
+    if (boot !== 'trial') return;
     const state = await readState(io);
     io.log(`Kept ${state.pending?.version ?? 'the update'}.`);
     await io.writeState({ ...state, pending: null });

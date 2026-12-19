@@ -11,6 +11,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as WebStream } from 'node:stream/web';
 import type { Apps } from './image-update.ts';
+import { monotonicNow } from './watchdog.ts';
 
 const APPS = '/data/the-max-mix/apps';
 /** The app in use (image/rootfs/usr/local/lib/the-max-mix/app-select). */
@@ -295,11 +296,11 @@ export function appsOnData(run: Run, options: StoreOptions = {}): Apps {
     },
     prune,
     lock: async (waitMs = 0) => {
-      const deadline = Date.now() + waitMs;
+      const deadline = monotonicNow() + waitMs;
       // Each try is a few file operations: cheap enough to repeat every second while another updater finishes.
       // eslint-disable-next-line no-await-in-loop
       while (!(await didLock(lockFile, pid, isAlive))) {
-        if (Date.now() >= deadline) return false;
+        if (monotonicNow() >= deadline) return false;
         // eslint-disable-next-line no-await-in-loop
         await new Promise(resolve => setTimeout(resolve, pollMs));
       }

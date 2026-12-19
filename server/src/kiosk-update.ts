@@ -14,9 +14,8 @@
 //                                            config.txt lines (/data/the-max-mix/config.txt) into the slot
 //   node kiosk-update.ts boot-config         write the Pi's own config.txt lines into the slot it runs from, after
 //                                            they changed; they count from the next boot
-import { mkdtemp, rmdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { readText, replaceFile, runProgram, updateIO } from './image-update-io.ts';
+import { readText, replaceFile, runProgram, updateIO, withMounted } from './image-update-io.ts';
 import {
   apply,
   check,
@@ -61,41 +60,32 @@ async function postInstall(): Promise<void> {
   const device = installedBootDevice(process.env);
   if (!device) return;
   const videoMode = parseEnv((await readText(KIOSK_ENV)) ?? '')['KIOSK_VIDEO_MODE'];
-  const mountPoint = await mkdtemp('/run/kiosk-update-boot-');
-  await runProgram(['/usr/bin/mount', device, mountPoint]);
-  try {
+  await withMounted(device, async mountPoint => {
     const cmdline = path.join(mountPoint, 'cmdline.txt');
     const root = installedRootLabel(process.env);
     if (!root) throw new Error('RAUC wrote a boot slot without its root slot.');
     // Not caught: a slot that would boot the other slot's root must fail the install.
-    await writeFile(cmdline, cmdlineWithRoot((await readText(cmdline)) ?? '', root));
-  } catch (error) {
-    await runProgram(['/usr/bin/umount', mountPoint]);
-    await rmdir(mountPoint);
-    throw error;
-  }
-  try {
-    await didWriteOwnConfig(mountPoint);
-  } catch (error) {
-    console.warn(`Could not write the Pi's own config.txt lines into the new slot: ${String(error)}`);
-  }
-  try {
-    // An empty --mode is the screen's own (EDID) mode; screen-mode.ts rewrites only the video= words.
-    await runProgram([
-      process.execPath,
-      path.join(import.meta.dirname, 'screen-mode.ts'),
-      '--cmdline',
-      path.join(mountPoint, 'cmdline.txt'),
-      '--mode',
-      videoMode ?? ''
-    ]);
-  } catch (error) {
-    // Most screens start without it; the kiosk's own start sets the mode again.
-    console.warn(`Could not set the new slot's screen mode: ${String(error)}`);
-  } finally {
-    await runProgram(['/usr/bin/umount', mountPoint]);
-    await rmdir(mountPoint);
-  }
+    await replaceFile(cmdline, cmdlineWithRoot((await readText(cmdline)) ?? '', root));
+    try {
+      await didWriteOwnConfig(mountPoint);
+    } catch (error) {
+      console.warn(`Could not write the Pi's own config.txt lines into the new slot: ${String(error)}`);
+    }
+    try {
+      // An empty --mode is the screen's own (EDID) mode; screen-mode.ts rewrites only the video= words.
+      await runProgram([
+        process.execPath,
+        path.join(import.meta.dirname, 'screen-mode.ts'),
+        '--cmdline',
+        cmdline,
+        '--mode',
+        videoMode ?? ''
+      ]);
+    } catch (error) {
+      // Most screens start without it; the kiosk's own start sets the mode again.
+      console.warn(`Could not set the new slot's screen mode: ${String(error)}`);
+    }
+  });
 }
 
 async function main(command: string | undefined, option = ''): Promise<void> {

@@ -8,6 +8,7 @@ import { ignoreFailure, untilConnected } from './system-bus.ts';
 const SERVICE = 'de.pengutronix.rauc';
 const INSTALLER = 'de.pengutronix.rauc.Installer';
 const PROPERTIES = 'org.freedesktop.DBus.Properties';
+const DBUS = 'org.freedesktop.DBus';
 /** Inspecting a bundle on GitHub reads its signature and manifest over a few range requests. */
 const INSPECT_TIMEOUT_MS = 60_000;
 /**
@@ -126,6 +127,7 @@ export async function raucOverDbus(given?: MessageBus): Promise<Rauc> {
     install: async (source, onProgress) => {
       const installer = await bus.proxy(SERVICE, '/', { interface: INSTALLER });
       const properties = await bus.proxy(SERVICE, '/', { interface: PROPERTIES });
+      const daemon = await bus.proxy(DBUS, '/org/freedesktop/DBus', { interface: DBUS });
       // It never rejects: nothing waits for it until InstallBundle has answered, so a rejection before that would end
       // the process as unhandled.
       const { promise: completed, resolve: finish } = Promise.withResolvers<{ code: number } | { error: Error }>();
@@ -136,6 +138,10 @@ export async function raucOverDbus(given?: MessageBus): Promise<Rauc> {
         await properties.$watch('PropertiesChanged', (iface: string, changed: Plain) => {
           const progress = iface === INSTALLER ? toProgress(dbus.toPlain(changed['Progress'])) : null;
           if (progress) onProgress(progress);
+        }),
+        // An empty new owner: rauc.service ended, and no Completed signal will come. A start by D-Bus activation has one.
+        await daemon.$watch('NameOwnerChanged', (name: string, _oldOwner: string, newOwner: string) => {
+          if (name === SERVICE && newOwner === '') finish({ error: new Error('RAUC stopped during the install.') });
         })
       ];
       // Without these the updater would wait for ever on a Completed signal that never comes.

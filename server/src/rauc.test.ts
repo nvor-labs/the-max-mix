@@ -72,7 +72,7 @@ function fakeRauc(completed: number | null = 0) {
       }),
     close: () => Promise.resolve()
   };
-  return { bus: bus as unknown as MessageBus, calls, removed, connection };
+  return { bus: bus as unknown as MessageBus, calls, removed, connection, handlers };
 }
 
 describe('raucOverDbus', () => {
@@ -101,7 +101,11 @@ describe('raucOverDbus', () => {
       progress.push(step);
     });
     expect(progress).toEqual([{ percent: 40, message: 'Copying image' }]);
-    expect(removed.toSorted((a, b) => a.localeCompare(b))).toEqual(['Completed', 'PropertiesChanged']);
+    expect(removed.toSorted((a, b) => a.localeCompare(b))).toEqual([
+      'Completed',
+      'NameOwnerChanged',
+      'PropertiesChanged'
+    ]);
   });
 
   it('rejects with RAUC’s own error when the install fails', async () => {
@@ -125,7 +129,7 @@ describe('raucOverDbus', () => {
     expect(removed).toEqual([]);
     await vi.advanceTimersByTimeAsync(1000);
     await expect(installing).rejects.toThrow('RAUC did not finish the install in 40 minutes.');
-    expect(removed).toHaveLength(2);
+    expect(removed).toHaveLength(3);
     expect(connection.listenerCount('close')).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -137,6 +141,26 @@ describe('raucOverDbus', () => {
     await new Promise(resolve => setImmediate(resolve));
     connection.emit('close', new Error('read ECONNRESET'));
     await expect(installing).rejects.toThrow('The system bus closed during the install: read ECONNRESET');
+    expect(connection.listenerCount('close')).toBe(0);
+  });
+
+  it('gives up on an install at once when RAUC leaves the bus, and not when it is started or another service leaves', async () => {
+    const { bus, connection, handlers, removed } = fakeRauc(null);
+    const rauc = await raucOverDbus(bus);
+    let isSettled = false;
+    const installing = rauc.install('https://example.test/b.raucb', vi.fn());
+    const settle = () => {
+      isSettled = true;
+    };
+    void installing.catch(vi.fn()).finally(settle);
+    await new Promise(resolve => setImmediate(resolve));
+    handlers['NameOwnerChanged']?.('de.pengutronix.rauc', '', ':1.7');
+    handlers['NameOwnerChanged']?.('org.bluez', ':1.3', '');
+    await new Promise(resolve => setImmediate(resolve));
+    expect(isSettled).toBe(false);
+    handlers['NameOwnerChanged']?.('de.pengutronix.rauc', ':1.7', '');
+    await expect(installing).rejects.toThrow('RAUC stopped during the install.');
+    expect(removed).toHaveLength(3);
     expect(connection.listenerCount('close')).toBe(0);
   });
 

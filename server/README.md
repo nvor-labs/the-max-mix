@@ -406,7 +406,7 @@ timestamp), `{"type":"error","line":"…"}` for journalctl's own complaints, and
 It starts `journalctl --unit kiosk-update.service --follow` (from the second before, so nothing is missed), then
 `systemctl start kiosk-update.service`, which returns when the check and any install are done. Nothing reboots during
 the stream: an installed update is offered afterwards with the restart countdown (see [Updates](#updates)). The journalctl is stopped when
-the unit ends, when the app goes away, after 35 minutes, and when the service stops. If the app goes away, the update
+the unit ends, when the app goes away, after 45 minutes, and when the service stops. If the app goes away, the update
 goes on by itself. Only one update runs at a time.
 
 It needs the `kiosk` user to read the journal (the `systemd-journal` group) and to start the unit
