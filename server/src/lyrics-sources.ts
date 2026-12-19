@@ -3,6 +3,7 @@
 // the Pi's Node service asks them, not the app. Each is searched by title and artist, and gives back LRC text (time-stamped lines) for the song it found.
 // Each also has lyrics that time every word, in a format of its own (NetEase: YRC, QQ Music: QRC, KuGou: KRC), which
 // is asked for apart from the line-timed ones; those times come back as `<mm:ss.xxx>` tags inside the LRC's lines.
+import { decode } from 'html-entities';
 import { decryptQrc, inflateLyrics } from './qrc-cipher.ts';
 
 /**
@@ -193,8 +194,20 @@ export function yrcToLrc(yrc: string): string {
   return wordTimedLrc(yrc, rest => wordsAfterTimes(rest, /\((\d+),(\d+),\d+\)/g));
 }
 
+/** `value` with HTML entities (`&apos;`, `&#39;`) as the characters they stand for; only those that end in a `;`. */
+const withoutEntities = (value: string): string => decode(value, { scope: 'strict' });
+
 const KRC_MAGIC = 'krc1';
 const KRC_KEY = [64, 71, 97, 119, 94, 50, 116, 71, 81, 54, 49, 45, 206, 210, 110, 105];
+
+/**
+ * The words of a KRC line. Some songs have HTML entities in them, which are decoded once the times are read, so a
+ * decoded `<` is never taken for the start of one.
+ */
+function krcWords(rest: string): TimedWord[] {
+  const words = wordsAfterTimes(rest, /<(\d+),(\d+),\d+>/g);
+  return words.map(word => ({ ...word, text: withoutEntities(word.text) }));
+}
 
 /**
  * KuGou's word-timed lyrics as LRC, from the base64 it downloads as: "krc1", then zlib data XORed with a fixed key.
@@ -206,10 +219,9 @@ export function krcToLrc(content: string): string {
   if (data.subarray(0, KRC_MAGIC.length).toString('latin1') !== KRC_MAGIC) return '';
   const zipped = data.subarray(KRC_MAGIC.length).map((byte, index) => byte ^ (KRC_KEY[index % KRC_KEY.length] ?? 0));
   const krc = inflateLyrics(zipped).toString('utf8');
-  return wordTimedLrc(krc, rest => wordsAfterTimes(rest, /<(\d+),(\d+),\d+>/g), true);
+  return wordTimedLrc(krc, krcWords, true);
 }
 
-const XML_ENTITIES: Record<string, string> = { amp: '&', apos: "'", gt: '>', lt: '<', quot: '"' };
 const QRC_TIME = /\((\d+),(\d+)\)/g;
 
 /** The words of a QRC line, where each word's time comes after its text. */
@@ -230,8 +242,7 @@ function qrcWords(rest: string): TimedWord[] {
  */
 export function qrcToLrc(xml: string): string {
   const content = /LyricContent="([^"]*)"/.exec(xml)?.[1] ?? '';
-  const lyrics = content.replaceAll(/&(amp|apos|gt|lt|quot);/g, (entity, name: string) => XML_ENTITIES[name] ?? entity);
-  return wordTimedLrc(lyrics, qrcWords);
+  return wordTimedLrc(withoutEntities(content), qrcWords);
 }
 
 export const netease: LyricsSource = {
@@ -306,7 +317,7 @@ export const kugou: LyricsSource = {
   },
   async lines(candidate, get) {
     const content = await kugouDownload(candidate, 'lrc', get);
-    return content ? Buffer.from(content, 'base64').toString('utf8') : null;
+    return content ? withoutEntities(Buffer.from(content, 'base64').toString('utf8')) : null;
   }
 };
 
