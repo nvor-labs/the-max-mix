@@ -2,7 +2,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { dump, link, silence } from './fixtures.ts';
 import { parseDump } from './pipewire.ts';
 import type { Plan } from './pipewire.ts';
@@ -163,7 +163,61 @@ describe('route', () => {
     const fake = new FakePipeWire();
     // Kitchen is at 40%.
     await route(fake, [{ name: 'Kitchen' }]);
-    expect(fake.volumes).toEqual([[50, 0.25]]);
+    expect(fake.volumes).toEqual([[50, 0.1]]);
+  });
+
+  describe('to an AirPlay speaker that says no volume until it is linked', () => {
+    /** Silent about its volume until some reads after it is linked, when it says the last one set since, or else 100%. */
+    class UnheardPipeWire extends FakePipeWire {
+      reads = 0;
+      heardAfter: number;
+
+      constructor(heardAfter: number) {
+        super();
+        this.heardAfter = heardAfter;
+      }
+
+      override graph() {
+        const graph = parseDump(dump([], this.applied.length > 0 ? [link(80, 71, 61), link(81, 72, 62)] : undefined));
+        const lounge = graph.nodes.find(node => node.id === 60);
+        if (this.applied.length > 0) this.reads += 1;
+        if (lounge && this.applied.length > 0 && this.reads >= this.heardAfter) {
+          lounge.volume = this.volumes.at(-1)?.[1] ?? 1;
+        }
+        return Promise.resolve(graph);
+      }
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      silence('info');
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('turns it down as soon as it says one', async () => {
+      const fake = new UnheardPipeWire(3);
+      const routed = route(fake, [{ name: 'Lounge' }]);
+      await vi.advanceTimersByTimeAsync(1000);
+      await routed;
+      expect(fake.volumes).toEqual([[60, 0.1]]);
+      // Only as it joins: what someone sets afterwards stays.
+      fake.volumes.push([60, 0.6]);
+      await route(fake, [{ name: 'Lounge' }]);
+      expect(fake.volumes).toHaveLength(2);
+    });
+
+    it('leaves it to a later round when it takes long', async () => {
+      const fake = new UnheardPipeWire(Infinity);
+      const routed = route(fake, [{ name: 'Lounge' }]);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await routed;
+      expect(fake.volumes).toEqual([]);
+      fake.heardAfter = 0;
+      await route(fake, [{ name: 'Lounge' }]);
+      expect(fake.volumes).toEqual([[60, 0.1]]);
+    });
   });
 });
 

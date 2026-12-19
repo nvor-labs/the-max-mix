@@ -151,8 +151,8 @@ export interface PodcastOutput {
   speakerLabel: string | undefined;
   speakersOpen: boolean;
   onOpenSpeakers: () => void;
-  /** 0 to 100. */
-  volume: number;
+  /** 0 to 100; null while it is not known, which greys the slider. */
+  volume: number | null;
   onVolumeChange: (volume: number) => void;
 }
 
@@ -160,6 +160,7 @@ export interface PodcastOutput {
 function OutputRow({ output }: Readonly<{ output: PodcastOutput }>) {
   const t = useT();
   const label = output.speakerLabel;
+  const volume = output.volume ?? 0;
   const state = label ? t('player.playing_on', { device: label }) : t('player.select_device');
   return (
     <div className="podcast-output">
@@ -181,11 +182,12 @@ function OutputRow({ output }: Readonly<{ output: PodcastOutput }>) {
           type="range"
           min={0}
           max={100}
-          value={output.volume}
+          disabled={output.volume === null}
+          value={volume}
           aria-label={t('player.volume')}
           onChange={event => output.onVolumeChange(Number(event.target.value))}
           className="range-control volume-range"
-          style={{ '--range-progress': `${output.volume}%` } as CSSProperties}
+          style={{ '--range-progress': `${volume}%` } as CSSProperties}
         />
       </label>
     </div>

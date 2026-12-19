@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, screen } from '@testing-library/react';
 import { defined } from '../test/defined';
-import type { MusicChoice } from '../types';
+import { deferred } from '../test/deferred';
+import type { MusicChoice, PlaybackState } from '../types';
 import { renderOnSpotifyTab } from '../test/onSpotifyTab';
 import { createPositionStore } from '../hooks/positionStore';
 import TabletView from './TabletView';
@@ -14,10 +15,15 @@ interface SelectionOptions {
 interface PickerProps {
   onPlay?: (choice: MusicChoice) => Promise<boolean>;
 }
+interface ShownPlayer {
+  playback?: PlaybackState | null;
+  onVolumeChange?: (volume: number) => void;
+}
 const props = vi.hoisted(() => {
   const selection: SelectionOptions = {};
   const picker: PickerProps = {};
-  return { selection, picker };
+  const shown: ShownPlayer = {};
+  return { selection, picker, shown };
 });
 const state = vi.hoisted(() => {
   const player: Record<string, unknown> = {};
@@ -25,22 +31,36 @@ const state = vi.hoisted(() => {
   return { player, sonos };
 });
 const playOnSonosRoom = vi.hoisted(() => vi.fn());
+const getSonosNow = vi.hoisted(() => vi.fn());
+const setSonosVolume = vi.hoisted(() => vi.fn());
+const along = vi.hoisted(() => ({ room: null as string | null }));
 const NEXT = 'spotify:track:0123456789abcdefABCDEF';
 const getQueue = vi.hoisted(() => vi.fn());
 vi.mock('../spotify/api', () => ({ getQueue }));
 vi.mock('../hooks/useSpotifyPlayer', () => ({ useSpotifyPlayer: () => state.player }));
 vi.mock('../hooks/useSonosPlayer', () => ({ useSonosPlayer: () => state.sonos }));
-vi.mock('../sonos/kiosk', () => ({ playOnSonosRoom, getKioskSonosLeader: () => 'Kitchen' }));
+vi.mock('../sonos/kiosk', () => ({
+  playOnSonosRoom,
+  getSonosNow,
+  setSonosVolume,
+  watchSonosOnPi: () => () => {},
+  getKioskSonosLeader: () => 'Kitchen'
+}));
 vi.mock('../utils/kiosk', () => ({ isKiosk: () => true, currentWifi: () => Promise.resolve(undefined) }));
 vi.mock('../hooks/useKioskUpdate', () => ({ useKioskUpdate: () => ({ countdown: false }) }));
 vi.mock('../utils/colorExtractor', () => ({ extractArtColours: vi.fn().mockResolvedValue(null) }));
-vi.mock('./AlbumArtPlayer', () => ({ default: () => null }));
+vi.mock('./AlbumArtPlayer', () => ({
+  default: (shown: ShownPlayer) => {
+    props.shown = shown;
+    return null;
+  }
+}));
 vi.mock('./LyricsPanel', () => ({ default: () => null }));
 vi.mock('./SettingsPanel', () => ({ default: () => null }));
 vi.mock('../speakers/useSpeakerSelection', () => ({
   useSpeakerSelection: (options: SelectionOptions) => {
     props.selection = options;
-    return { playingLabel: undefined, saving: false, dirty: false, save: vi.fn() };
+    return { playingLabel: undefined, saving: false, dirty: false, save: vi.fn(), alongRoom: along.room };
   }
 }));
 vi.mock('./SpeakersView', () => ({ default: () => null }));
@@ -102,6 +122,7 @@ function setUp(following: boolean, spotify: Record<string, unknown> = {}) {
 describe('TabletView with Sonos', () => {
   beforeEach(() => {
     playOnSonosRoom.mockReset().mockResolvedValue(undefined);
+    along.room = null;
     getQueue.mockReset().mockResolvedValue({ queue: [{ uri: NEXT, name: 'Next' }, { name: 'No URI' }] });
   });
 
@@ -161,6 +182,31 @@ describe('TabletView with Sonos', () => {
     setUp(false);
     expect(await screen.findByRole('button', { name: 'Play No URI by Unknown artist' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Move / })).not.toBeInTheDocument();
+  });
+
+  it('never shows or moves the tablet’s own full volume while rooms play along, even before theirs is known', async () => {
+    vi.useFakeTimers();
+    try {
+      along.room = 'Kitchen';
+      const answer = deferred<{ volume: number }>();
+      getSonosNow.mockReturnValue(answer.promise);
+      setSonosVolume.mockResolvedValue(undefined);
+      const setVolume = vi.fn().mockResolvedValue(true);
+      const device = { id: 'web-1', name: 'Kiosk', volume_percent: 100, supports_volume: true };
+      setUp(false, { playbackState: { is_playing: true, item: SONG, device }, setVolume });
+      expect(props.shown.playback?.device?.volume_percent).toBeNull();
+      act(() => defined(props.shown.onVolumeChange)(12));
+      await act(() => vi.advanceTimersByTimeAsync(300));
+      expect(setSonosVolume).toHaveBeenCalledWith('Kitchen', 12);
+      expect(setVolume).not.toHaveBeenCalled();
+      await act(async () => {
+        answer.resolve({ volume: 10 });
+        await answer.promise;
+      });
+      expect(props.shown.playback?.device?.volume_percent).toBe(10);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('asks for a song first when nothing plays', async () => {
