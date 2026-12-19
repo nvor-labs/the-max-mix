@@ -4,7 +4,14 @@ import { BRAND_LABEL } from './brand';
 import App from './App';
 import { loadRuntimeConfig } from './config/runtimeConfig';
 import { startHealthReports } from './countdown/health';
-import { matchIdentityToApi, needsSetup, restoreSetupDone, shareIdentity } from './countdown/registration';
+import {
+  isSeedFromProdPending,
+  matchIdentityToApi,
+  needsSetup,
+  restoreSetupDone,
+  shareIdentity
+} from './countdown/registration';
+import { seedConfigFromProduction } from './countdown/seedConfig';
 import { startSoloistPerson } from './countdown/soloist';
 import { captureBrowserErrors } from './utils/debugLog';
 import { installHttpLog } from './utils/httpLog';
@@ -18,6 +25,9 @@ document.title = BRAND_LABEL;
 // Copies console errors and uncaught errors into the hidden debug console from the start.
 captureBrowserErrors();
 installHttpLog();
+
+/** How long a start waits for production's config to be copied to beta before it opens the app anyway. */
+const SEED_WAIT_MS = 10_000;
 
 // Remembers ?kiosk=1 and the Pi version before anything can navigate away (registration returns without the query).
 piVersion();
@@ -57,6 +67,11 @@ void loadRuntimeConfig().then(async () => {
     matchIdentityToApi();
     // A finished setup the browser lost as the session restarted at Done opens the app, not the wizard.
     await restoreSetupDone();
+    // Back on beta from stable, as a device it is set up on there: production's config is copied to it first, so the
+    // app opens with it. The first time on beta, the setup wizard copies it once the kiosk is paired there.
+    if (!needsSetup() && isSeedFromProdPending()) {
+      await Promise.race([seedConfigFromProduction(), new Promise(resolve => setTimeout(resolve, SEED_WAIT_MS))]);
+    }
     startKioskServices();
   }
   startApp();

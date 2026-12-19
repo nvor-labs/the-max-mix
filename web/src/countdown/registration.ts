@@ -13,7 +13,13 @@
 // the name its Soloist goes by in Spotify, which is the kiosk's own; later, whether Soloist is signed in, and whether
 // the phone is paired.
 
-import type { SetupReport, SetupStatus, TouchscreenRegistration } from 'countdown-api';
+import type {
+  ConfigResponse,
+  SetupReport,
+  SetupStatus,
+  TouchscreenConfig,
+  TouchscreenRegistration
+} from 'countdown-api';
 import {
   getAccount,
   getSetup,
@@ -43,6 +49,11 @@ const IDENTITY_API_KEY = 'maxmix.deviceApi';
 const PUT_AWAY_PREFIX = 'maxmix.identityFor:';
 /** What is the kiosk's on one countdown-server: its identity, its setup there and the config it last read. */
 const PER_SERVER_KEYS = [SECRET_KEY, DEVICE_ID_KEY, SETUP_DONE_KEY, SETUP_VERIFIER_KEY, 'maxmix.deviceConfig'];
+/** The production screens' API, the one stable builds name (server/src/registry.ts's REGISTRY_API). */
+export const PRODUCTION_API = 'https://api.countdown.run';
+// Set when the kiosk moves from the production API to another (stable to beta), until the production config it put
+// away has been copied to that one (countdown/seedConfig.ts). The kiosk's, not one server's, so not in PER_SERVER_KEYS.
+const SEED_FROM_PROD_PENDING_KEY = 'maxmix.seedFromProdPending';
 
 /** The kiosk's secret and the device ID the server gave it, once it is registered. */
 export interface DeviceCredentials {
@@ -86,6 +97,7 @@ export function forgetRegistration(): void {
     localStorage.removeItem(SECRET_KEY);
     localStorage.removeItem(SETUP_DONE_KEY);
     localStorage.removeItem(SETUP_VERIFIER_KEY);
+    localStorage.removeItem(SEED_FROM_PROD_PENDING_KEY);
   } catch {
     // Storage is unavailable, so there was nothing kept to forget.
   }
@@ -97,6 +109,9 @@ export function forgetRegistration(): void {
  * origin, but is a different device on each server: the other server's secret, device ID, setup and config are put
  * away, and this server's come back when it had some, so a Pi back on stable is its old device there again. A kiosk
  * whose identity names no server yet (from before this) keeps it for this one.
+ *
+ * A move from production to another server (stable to beta) marks the production config as to be copied there
+ * (seedConfigFromProduction); a move back to production drops that mark. A start on the same server changes neither.
  */
 export function matchIdentityToApi(): void {
   const api = countdownApi();
@@ -120,10 +135,60 @@ export function matchIdentityToApi(): void {
         }
         localStorage.removeItem(`${PUT_AWAY_PREFIX}${api}`);
       }
+      if (owner === PRODUCTION_API) localStorage.setItem(SEED_FROM_PROD_PENDING_KEY, '1');
+      else if (api === PRODUCTION_API) localStorage.removeItem(SEED_FROM_PROD_PENDING_KEY);
     }
     localStorage.setItem(IDENTITY_API_KEY, api);
   } catch {
     // Storage is unavailable, so there is no identity to match.
+  }
+}
+
+/** What the kiosk put away of its identity on production, while it is on another server; null when there is none. */
+function productionItems(): Record<string, unknown> | null {
+  if (countdownApi() === PRODUCTION_API) return null;
+  const kept = read(`${PUT_AWAY_PREFIX}${PRODUCTION_API}`);
+  if (kept === null) return null;
+  try {
+    const items = JSON.parse(kept) as unknown;
+    return typeof items === 'object' && items !== null ? (items as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether the kiosk, on another server, is a device on production too: a Pi moved from stable to beta. */
+export function hasProductionIdentity(): boolean {
+  const deviceId = productionItems()?.[DEVICE_ID_KEY];
+  return typeof deviceId === 'string' && deviceId.length > 0;
+}
+
+/**
+ * The config the kiosk last got from production, as it put it away when it moved to another server; null on production
+ * itself (the copy only ever goes from production), or when there is none.
+ */
+export function productionConfigSnapshot(): TouchscreenConfig | null {
+  const stored = productionItems()?.['maxmix.deviceConfig'];
+  if (typeof stored !== 'string') return null;
+  try {
+    const config = JSON.parse(stored) as ConfigResponse | null;
+    return config?.type === 'touchscreen' ? config : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether production's config is still to be copied to the server the kiosk moved to from it. */
+export function isSeedFromProdPending(): boolean {
+  return countdownApi() !== PRODUCTION_API && read(SEED_FROM_PROD_PENDING_KEY) === '1';
+}
+
+/** Production's config has been copied (or there was none to copy). */
+export function clearSeedFromProdPending(): void {
+  try {
+    localStorage.removeItem(SEED_FROM_PROD_PENDING_KEY);
+  } catch {
+    // Storage is unavailable, so there was no mark kept.
   }
 }
 
@@ -224,11 +289,20 @@ export function forgetSetupVerifier(): void {
  * The kiosk's first setup report: the name its Soloist goes by in Spotify (the kiosk's own, server/src/kiosk-name.ts),
  * so the owner's phone has it from the start; and what its first person's Spotify sign-in asks for, with the challenge
  * of the verifier it keeps (a new one the first time, the same one after), so the server can make that sign-in when the
- * phone gets there. No sign-in once someone is signed in on the kiosk.
+ * phone gets there. Once someone is signed in on the kiosk (as on a Pi moved from stable to beta, whose people stay), no
+ * sign-in but that Spotify is signed in, and that their phone is paired when it is, so the phone skips those steps.
  */
 export async function setupStart(): Promise<SetupReport> {
   const facts: SetupReport = { soloist_device: BRAND_NAME };
-  if (peopleOnKiosk().length > 0) return facts;
+  const people = peopleOnKiosk();
+  if (people.length > 0) {
+    const person = people.find(someone => someone.active) ?? people[0];
+    return {
+      ...facts,
+      spotify_signed_in: true,
+      ...(person && person.phoneAddress !== '' && { phone_paired: true })
+    };
+  }
   let verifier = read(SETUP_VERIFIER_KEY);
   let challenge: string;
   if (verifier) {
