@@ -105,18 +105,19 @@ describe('PodcastsView', () => {
     expect(output.onVolumeChange).toHaveBeenCalledWith(65);
   });
 
-  it('asks for a speaker while none is known', () => {
+  it('asks for a speaker while none is known, with the volume greyed while that is not known', () => {
     const output = {
       speakerLabel: undefined,
       speakersOpen: true,
       onOpenSpeakers: vi.fn(),
-      volume: 0,
+      volume: null,
       onVolumeChange: vi.fn()
     };
     render(<PodcastsView podcasts={PODCASTS} player={player({ current: CHOICE, duration: 3539 })} output={output} />);
     fireEvent.click(screen.getByRole('button', { name: 'Open Dagsnytt 18 – 27. november in the player' }));
     const speakers = screen.getByRole('button', { name: 'Speakers: Select a device' });
     expect(speakers).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('slider', { name: 'Volume' })).toBeDisabled();
   });
 
   it('plays, jumps and seeks from the player, the seek made when the finger lets go', () => {

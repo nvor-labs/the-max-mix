@@ -515,23 +515,24 @@ export default function TabletView() {
     setTabletVolume: setVolume
   });
   // While Sonos rooms play along with this tablet, its slider moves their volume (useAlongVolume).
-  const along = useAlongVolume(onKiosk && !followingSonos ? speakers.alongRoom : null);
-  const alongVolume = along.volume;
+  const alongRoom = onKiosk && !followingSonos ? (speakers.alongRoom ?? null) : null;
+  const along = useAlongVolume(alongRoom);
   // As Soloist's, an episode plays at full level while Sonos rooms play along, and the slider moves their volume.
   const setPodcastFullLevel = podcastPlayer.setFullLevel;
   useEffect(() => {
-    setPodcastFullLevel(alongVolume !== null);
-  }, [alongVolume, setPodcastFullLevel]);
+    setPodcastFullLevel(alongRoom !== null);
+  }, [alongRoom, setPodcastFullLevel]);
   const podcastOutput = {
     speakerLabel: playingOnLabel(speakers.playingOn, language),
     speakersOpen: podcastSpeakersOpen,
     onOpenSpeakers: () => setPodcastSpeakersOpen(true),
-    volume: alongVolume ?? podcastPlayer.volume,
-    onVolumeChange: (vol: number) => (alongVolume === null ? podcastPlayer.setVolume(vol) : along.setVolume(vol))
+    volume: alongRoom === null ? podcastPlayer.volume : along.volume,
+    onVolumeChange: (vol: number) => (alongRoom === null ? podcastPlayer.setVolume(vol) : along.setVolume(vol))
   };
+  // Until the rooms' volume is known it is left out (null), which greys the slider: the tablet's own, at full, is not it.
   const playerPlayback =
-    alongVolume !== null && shownPlayback?.device
-      ? { ...shownPlayback, device: { ...shownPlayback.device, volume_percent: alongVolume, supports_volume: true } }
+    alongRoom !== null && shownPlayback?.device
+      ? { ...shownPlayback, device: { ...shownPlayback.device, volume_percent: along.volume, supports_volume: true } }
       : shownPlayback;
   // The song playing, in a card under the Dashboard's clock: there while it plays, and a while after a pause.
   const songShown = useLingers(isPlaying, PAUSED_SHOWN_MS) && !needsConnection;
@@ -625,7 +626,7 @@ export default function TabletView() {
             onSeek: followingSonos ? sonos.seek : seek,
             onVolumeChange: (vol: number) => {
               if (followingSonos) sonos.setVolume(vol);
-              else if (alongVolume === null) void setVolume(vol / 100);
+              else if (alongRoom === null) void setVolume(vol / 100);
               else along.setVolume(vol);
             },
             onToggleShuffle: toggleShuffle,

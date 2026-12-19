@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-react';
 import { airPlayOutput } from '../../../e2e/fake-kiosk';
 import { fakeAccount, PIXEL_GIF } from '../../../e2e/fake-spotify-account';
-import { SAFE_START_VOLUME } from '../audio/safeVolume';
 import { tabletChoice } from '../speakers/selection';
 import type { SpeakerChoice } from '../speakers/selection';
 import type { SpeakerSelection } from '../speakers/useSpeakerSelection';
@@ -113,8 +112,7 @@ describe('SpeakersView', () => {
   });
 
   it('shows the volumes of the AirPlay speakers this kiosk plays on', async () => {
-    // Kitchen, left at 40, was turned down as it joined, as the app does with a loud speaker.
-    const kitchen = { ...airPlayOutput('Kitchen', SAFE_START_VOLUME), linked: true };
+    const kitchen = { ...airPlayOutput('Kitchen', 25), linked: true };
     const lounge = { ...airPlayOutput('Lounge', 20), linked: true };
     const given = selection(tabletChoice([kitchen.id, lounge.id]), {
       outputs: [kitchen, lounge, airPlayOutput('Study', 30)],

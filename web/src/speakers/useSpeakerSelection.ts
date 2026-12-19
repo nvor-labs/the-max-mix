@@ -61,10 +61,10 @@ function groupRooms(leader: string, groups: readonly PiSonosGroup[] | null): str
   return group?.rooms.map(room => room.name) ?? [leader];
 }
 
-/** Turns the room's group down to SAFE_START_VOLUME when it is louder, before music starts on it. */
+/** Turns the room's group down to SAFE_START_VOLUME, unless it says it is no louder, before music starts on it. */
 async function turnDownSonos(room: string): Promise<void> {
   const { volume } = await getSonosNow(room).catch(() => ({ volume: null }));
-  if (volume !== null && volume > SAFE_START_VOLUME) await setSonosVolume(room, SAFE_START_VOLUME);
+  if (volume === null || volume > SAFE_START_VOLUME) await setSonosVolume(room, SAFE_START_VOLUME);
 }
 
 /** Starts the rooms in order from a group that is not the kiosk's: the first one plays, the others join it. */
@@ -168,7 +168,8 @@ export interface SpeakerSelectionOptions {
   leaveSonos: () => Promise<void>;
   /**
    * Sets this tablet's own Spotify volume, 0 to 1. Rooms that play along take its sound after that volume, so it goes
-   * to full when they start; their own volume, turned down first, is what the slider then moves.
+   * to full when they start; their own volume, turned down first, is what the slider then moves. Once they are gone it
+   * comes down to SAFE_START_VOLUME, before the sound goes to anything else.
    */
   setTabletVolume?: (volume: number) => Promise<unknown>;
   /**
@@ -199,6 +200,10 @@ export function useSpeakerSelection({
   const [groups, setGroups] = useState<PiSonosGroup[] | null>(null);
   // The rooms that play this tablet's sound, as the Pi last said, each group's leading room first.
   const [streaming, setStreaming] = useState<string[]>([]);
+  // The room just told to play this tablet's sound, until the Pi says it does: the slider is the rooms' from the start.
+  const [startingRoom, setStartingRoom] = useState<string | null>(null);
+  // This tablet's own volume went to full for rooms playing along, and has not come down since.
+  const isFullRef = useRef(false);
   const [outputs, setOutputs] = useState<AudioOutput[] | null>(null);
   const [legacy, setLegacy] = useState(false);
   const [draft, setDraft] = useState<SpeakerChoice | null>(null);
@@ -219,10 +224,10 @@ export function useSpeakerSelection({
   }, []);
   const readGroups = useCallback(async () => {
     try {
-      // A Pi from before the tablet's stream answers 404 there: no rooms play along.
-      const [{ groups: list }, rooms] = await Promise.all([findSonosOnPi(), getStreamingRooms().catch(() => [])]);
+      // Without an answer about the stream, the rooms that played along are taken to go on.
+      const [{ groups: list }, rooms] = await Promise.all([findSonosOnPi(), getStreamingRooms().catch(() => null)]);
       setGroups(list);
-      setStreaming(current => (current.join('\n') === rooms.join('\n') ? current : rooms));
+      setStreaming(current => (rooms === null || current.join('\n') === rooms.join('\n') ? current : rooms));
     } catch (caught) {
       debugLog('warn', 'sonos', `Finding the Sonos rooms failed: ${errorMessage(caught)}`);
     }
@@ -286,6 +291,9 @@ export function useSpeakerSelection({
   // stream starting or stopping (here or in the Sonos app) are read again as the Pi reports them: only while someone can
   // see it, and read again at once when they can again.
   const isAlong = streaming.length > 0;
+  useEffect(() => {
+    if (isAlong) isFullRef.current = true;
+  }, [isAlong]);
   const missedRef = useRef(false);
   useEffect(() => {
     if (!onKiosk || (!open && !isAlong)) return;
@@ -337,12 +345,22 @@ export function useSpeakerSelection({
     setError(null);
   };
 
+  /** Brings this tablet's own volume down from the full that rooms playing along had it at; nothing otherwise. */
+  const endFullVolume = async () => {
+    if (!isFullRef.current) return;
+    isFullRef.current = false;
+    await setTabletVolume?.(SAFE_START_VOLUME / 100);
+  };
+
   /** Does what moving from `from` to `to` takes, without waiting for it to show. */
   const carryOut = async (from: SpeakerChoice | null, to: SpeakerChoice) => {
     const alongBefore = from?.family === 'tablet' ? from.rooms : [];
     // The tablet's outputs are handed back to the Pi's own output as soon as the music goes anywhere else.
     const outputsBefore = () => (from?.family === 'tablet' ? from.outputs.length : getChosenSpeakers().length);
     const routed = onKiosk && (alongBefore.length > 0 || outputsBefore() > 0);
+    const isAlongAfter = to.family === 'tablet' && to.rooms.length > 0;
+    // First, while this tablet is still the player: no speaker gets its sound at full, now or the next time it plays.
+    if (!isAlongAfter && from?.family === 'tablet') await endFullVolume();
     if (routed && to.family !== 'tablet') {
       routeAudio([], legacy);
       setChosenSpeakers([]);
@@ -360,6 +378,7 @@ export function useSpeakerSelection({
       return;
     }
     if (browserDeviceId && from?.family !== 'tablet') await transfer(browserDeviceId);
+    if (!isAlongAfter) await endFullVolume();
     const before = from?.family === 'tablet' ? from.outputs : [];
     // A speaker that joins is turned down first, so one left loud does not blast.
     const known = outputs ?? [];
@@ -373,7 +392,11 @@ export function useSpeakerSelection({
     setChosenSpeakers(to.outputs);
     const playing = alongBefore.length > 0 ? streaming : [];
     if (to.rooms.length > 0 || playing.length > 0) await streamTo(to.rooms, playing, groups);
-    if (alongBefore.length === 0 && to.rooms.length > 0) await setTabletVolume?.(1);
+    if (isAlongAfter && alongBefore.length === 0) {
+      setStartingRoom(to.rooms[0] ?? null);
+      isFullRef.current = true;
+      await setTabletVolume?.(1);
+    }
   };
 
   /** Reads again what shows the change, until it does; whether it did. */
@@ -407,6 +430,7 @@ export function useSpeakerSelection({
       return false;
     } finally {
       setSaving(false);
+      setStartingRoom(null);
       void readDevices();
     }
   };
@@ -464,7 +488,7 @@ export function useSpeakerSelection({
     /** This tablet plays, so its outputs (AirPlay, Bluetooth) can be chosen. */
     tabletPlaying: confirmed?.family === 'tablet',
     /** The room leading the Sonos rooms that play along with this tablet, whose group volume the slider moves; or null. */
-    alongRoom: streaming.find(room => along.includes(room)) ?? null,
+    alongRoom: streaming.find(room => along.includes(room)) ?? startingRoom,
     /** What plays, in English for the debug console. */
     playingLabel,
     /** What plays, for the player to name in the tablet's language. */

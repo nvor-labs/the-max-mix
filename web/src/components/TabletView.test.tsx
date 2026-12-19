@@ -1976,7 +1976,7 @@ describe('TabletView', () => {
       expect(airplay.routeAudio).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       await act(() => vi.advanceTimersByTimeAsync(0));
-      expect(airplay.setSpeakerVolume).toHaveBeenCalledWith(expect.objectContaining({ id: kitchen.id }), 25);
+      expect(airplay.setSpeakerVolume).toHaveBeenCalledWith(expect.objectContaining({ id: kitchen.id }), 10);
       expect(airplay.routeAudio).toHaveBeenCalledWith([kitchen.id], false);
       expect(player.current.transferPlayback).not.toHaveBeenCalled();
       // The Pi says the sound goes there now.
