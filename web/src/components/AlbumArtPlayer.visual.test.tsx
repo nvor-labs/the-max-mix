@@ -113,7 +113,12 @@ describe('AlbumArtPlayer', () => {
     // The seek bar reaches up to the artwork and stops above the transport row, and the volume is beside that row.
     expect(seekBox.top).toBeGreaterThan(art.bottom);
     expect(seekBox.bottom).toBeLessThanOrEqual(pause.top + 0.5);
-    expect(volumeBox.left).toBeGreaterThan(pause.right);
+    // It fills what is left of that row: from the repeat button (and its speaker icon) to where the seek bar's row ends.
+    const repeat = boxOf(screen.getByRole('button', { name: /^Repeat/ }));
+    const bar = screen.container.querySelector('.player-controls')?.getBoundingClientRect();
+    expect(volumeBox.left).toBeGreaterThan(repeat.right);
+    expect(volumeBox.left - repeat.right).toBeLessThanOrEqual(48);
+    expect(Math.abs((bar?.right ?? 0) - volumeBox.right)).toBeLessThanOrEqual(1);
 
     // A tap near the top or bottom edge of the touch area, well away from the thin track, still moves the slider.
     const value = () => (volume.element() as HTMLInputElement).value;
