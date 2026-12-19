@@ -27,15 +27,30 @@ export function dashboardTrouble(snapshot: LiveSnapshot, now: number): Dashboard
   return oldDepartures ? 'departures' : null;
 }
 
-/** Reports what is wrong with the Dashboard's data while it lasts. */
-export function useDashboardProblem(source: LiveDashboard = liveDashboard()): void {
+/**
+ * Reports what is wrong with the Dashboard's data while it lasts. The check stops while the screen is `asleep`, and runs
+ * at once on waking; the hook draws again only when what is wrong changes.
+ */
+export function useDashboardProblem({
+  source = liveDashboard(),
+  asleep = false
+}: { source?: LiveDashboard; asleep?: boolean } = {}): void {
   const t = useT();
   const snapshot = useSyncExternalStore(source.subscribe, source.getSnapshot);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), CHECK_MS);
-    return () => window.clearInterval(timer);
-  }, []);
+    // The clock moves on only when that changes what is wrong, so nothing draws again while all stays as it was.
+    const check = () => {
+      const later = Date.now();
+      if (dashboardTrouble(snapshot, later) !== dashboardTrouble(snapshot, now)) setNow(later);
+    };
+    const first = window.setTimeout(check, 0);
+    const timer = asleep ? undefined : window.setInterval(check, CHECK_MS);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(timer);
+    };
+  }, [snapshot, now, asleep]);
   const trouble = dashboardTrouble(snapshot, now);
   const titles: Record<DashboardTrouble, string> = {
     feed: t('problems.dashboard'),

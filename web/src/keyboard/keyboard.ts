@@ -3,6 +3,10 @@
 // has focus. Keys type with the editing command a real key press uses, which fires the same input events, so the page
 // sees the text. Nothing is stored or sent anywhere.
 
+import { DEFAULT_LANGUAGE } from '../i18n/language';
+import type { Language } from '../i18n/language';
+import { translate } from '../i18n/translate';
+
 type Page = 'letters' | 'symbols' | 'more';
 export type Key =
   | { kind: 'char'; text: string }
@@ -32,13 +36,14 @@ type Layouts = Partial<Record<Page, Key[][]>> & { letters: Key[][] };
 
 const DIGITS = chars('1 2 3 4 5 6 7 8 9 0');
 
-const LAYOUTS: Layouts = {
-  letters: [
-    chars('q w e r t y u i o p'),
-    chars('a s d f g h j k l'),
-    [SHIFT, ...chars('z x c v b n m'), BACKSPACE],
-    bottomRow(toPage('symbols', '?123'))
-  ],
+// The three rows of letters: Norwegian adds å, ø and æ where a Norwegian keyboard has them.
+const LETTERS: Readonly<Record<Language, Key[][]>> = {
+  en: [chars('q w e r t y u i o p'), chars('a s d f g h j k l'), [SHIFT, ...chars('z x c v b n m'), BACKSPACE]],
+  nb: [chars('q w e r t y u i o p å'), chars('a s d f g h j k l ø æ'), [SHIFT, ...chars('z x c v b n m'), BACKSPACE]]
+};
+
+const layoutsFor = (language: Language): Layouts => ({
+  letters: [...LETTERS[language], bottomRow(toPage('symbols', '?123'))],
   symbols: [
     DIGITS,
     chars('- / : ; ( ) $ & " +'),
@@ -51,17 +56,11 @@ const LAYOUTS: Layouts = {
     [toPage('symbols', '123'), ...chars(", ? ! ' _ ="), BACKSPACE],
     bottomRow(toPage('letters', 'ABC'))
   ]
-};
+});
 
 // With the digits always in the top row (for passwords): the letters, and one page with every other ASCII symbol.
-const NUMBER_ROW_LAYOUTS: Layouts = {
-  letters: [
-    DIGITS,
-    chars('q w e r t y u i o p'),
-    chars('a s d f g h j k l'),
-    [SHIFT, ...chars('z x c v b n m'), BACKSPACE],
-    bottomRow(toPage('symbols', '#+='))
-  ],
+const numberRowLayoutsFor = (language: Language): Layouts => ({
+  letters: [DIGITS, ...LETTERS[language], bottomRow(toPage('symbols', '#+='))],
   symbols: [
     DIGITS,
     chars('- / : ; ( ) $ & " +'),
@@ -69,7 +68,7 @@ const NUMBER_ROW_LAYOUTS: Layouts = {
     [...chars("\\ | ~ ` ? ! ' _ = ,"), BACKSPACE],
     bottomRow(toPage('letters', 'ABC'))
   ]
-};
+});
 
 export interface KeyboardOptions {
   /** Keep a row of digits above the letters and the symbols. */
@@ -81,6 +80,8 @@ export interface KeyboardOptions {
 interface StartOptions extends KeyboardOptions {
   /** Where the keyboard goes; the whole page unless given. */
   mount?: Element;
+  /** The tablet's language, for the letters and the keys' words; English unless given. */
+  language?: Language;
 }
 
 /** The layouts without their Shift keys, for a keyboard that only types capitals. */
@@ -104,7 +105,7 @@ export function isTextField(element: Element | null): element is Field {
   return isText && !field.disabled && !field.readOnly;
 }
 
-export function keyLabel(key: Key, isShifted: boolean): string {
+export function keyLabel(key: Key, isShifted: boolean, language: Language = DEFAULT_LANGUAGE): string {
   switch (key.kind) {
     case 'char': {
       return isShifted ? key.text.toUpperCase() : key.text;
@@ -119,10 +120,10 @@ export function keyLabel(key: Key, isShifted: boolean): string {
       return '⌫';
     }
     case 'space': {
-      return 'space';
+      return translate('keyboard.space', language);
     }
     case 'done': {
-      return 'Done';
+      return translate('common.done', language);
     }
   }
 }
@@ -205,9 +206,14 @@ export function adoptStyle(root: ShadowRoot, css: string): void {
  */
 export function start(
   doc: Document,
-  { mount = doc.documentElement, hasNumberRow = false, isUppercase = false }: StartOptions = {}
+  {
+    mount = doc.documentElement,
+    hasNumberRow = false,
+    isUppercase = false,
+    language = DEFAULT_LANGUAGE
+  }: StartOptions = {}
 ): () => void {
-  const chosen = hasNumberRow ? NUMBER_ROW_LAYOUTS : LAYOUTS;
+  const chosen = hasNumberRow ? numberRowLayoutsFor(language) : layoutsFor(language);
   const layouts = isUppercase ? withoutShift(chosen) : chosen;
   // Capitals for good with isUppercase, or for one letter after Shift.
   const isCapital = (): boolean => (isUppercase || isShifted) && page === 'letters';
@@ -219,7 +225,7 @@ export function start(
   const board = doc.createElement('div');
   board.className = 'board';
   board.setAttribute('role', 'group');
-  board.setAttribute('aria-label', 'On-screen keyboard');
+  board.setAttribute('aria-label', translate('keyboard.label', language));
   root.append(board);
 
   let page: Page = 'letters';
@@ -236,14 +242,14 @@ export function start(
         button.type = 'button';
         button.tabIndex = -1;
         button.dataset['key'] = `${row}:${column}`;
-        button.textContent = keyLabel(key, isCapital());
+        button.textContent = keyLabel(key, isCapital(), language);
         if (key.kind === 'space') button.className = 'space';
         else if (key.kind !== 'char') button.className = 'action';
         if (key.kind === 'shift') {
-          button.setAttribute('aria-label', 'Shift');
+          button.setAttribute('aria-label', translate('keyboard.shift', language));
           if (isShifted) button.classList.add('on');
         } else if (key.kind === 'backspace') {
-          button.setAttribute('aria-label', 'Delete');
+          button.setAttribute('aria-label', translate('keyboard.delete', language));
         }
         line.append(button);
       }
@@ -327,8 +333,10 @@ export function start(
   };
 
   // Focus moves through nothing on its way to another field, so look again once it has settled.
+  let settling: ReturnType<typeof setTimeout> | undefined;
   const onFocusOut = (): void => {
-    setTimeout(() => {
+    clearTimeout(settling);
+    settling = setTimeout(() => {
       if (!isTextField(doc.activeElement)) hide();
     }, 0);
   };
@@ -342,6 +350,7 @@ export function start(
   return () => {
     doc.removeEventListener('focusin', onFocusIn, { capture: true });
     doc.removeEventListener('focusout', onFocusOut, { capture: true });
+    clearTimeout(settling);
     hide();
     host.remove();
   };

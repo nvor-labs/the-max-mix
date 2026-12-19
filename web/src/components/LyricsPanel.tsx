@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties } from 'react';
 import { MicVocal, RotateCcw } from 'lucide-react';
 import { useLyrics } from '../hooks/useLyrics';
 import type { LyricsLookup } from '../hooks/useLyrics';
 import { activeLineIndex } from '../lyrics/lrc';
-import type { LyricsProvider } from '../lyrics/types';
+import type { LyricsProvider, SyncedLine } from '../lyrics/types';
 import type { Track } from '../types';
 import { getLyricsStyle, lyricsScale, subscribeLyricsStyle } from '../utils/lyricsStyle';
 import { useT } from '../i18n/translate';
@@ -54,19 +54,46 @@ const SMOOTH_STEP_MS = 100;
 /** The furthest the lyrics run on from the last position update, in case updates stop without a pause. */
 const MAX_RUN_ON_MS = 2000;
 
+/** Where `positionMs` is in the lyrics: the line being sung and how many of its timed words are lit. */
+function placeOf(lines: readonly SyncedLine[], positionMs: number): string {
+  const line = activeLineIndex(lines, positionMs);
+  const reached = lines[line]?.words?.filter(word => word.timeMs <= positionMs).length ?? 0;
+  return `${String(line)}:${String(reached)}`;
+}
+
 /**
- * The playback position, moved on between the player's once-a-second updates while the song plays, so that lines and
- * words light up on time rather than at the next update.
+ * The position the synced `lines` are drawn at: the playback position `aheadMs` early, moved on between the player's
+ * once-a-second updates while the song is `running`, so that lines and words light up on time rather than at the next
+ * update. It changes between updates only when a line or a word lights up, so the list is not drawn again ten times a
+ * second. `smoothNow` is the moved-on playback position at this moment, for a tap.
  */
-function useSmoothProgress(progressMs: number, running: boolean): number {
-  const [tick, setTick] = useState({ progressMs, elapsed: 0 });
+function useLyricsPosition(
+  lines: readonly SyncedLine[] | undefined,
+  progressMs: number,
+  aheadMs: number,
+  running: boolean
+): { positionMs: number; smoothNow: () => number } {
+  const [tick, setTick] = useState({ progressMs, aheadMs, positionMs: progressMs + aheadMs });
+  const startRef = useRef(0);
   useEffect(() => {
-    if (!running) return;
     const start = performance.now();
-    const timer = setInterval(() => setTick({ progressMs, elapsed: performance.now() - start }), SMOOTH_STEP_MS);
+    startRef.current = start;
+    if (!running || !lines) return;
+    let place = placeOf(lines, progressMs + aheadMs);
+    const timer = setInterval(() => {
+      const positionMs = progressMs + Math.min(performance.now() - start, MAX_RUN_ON_MS) + aheadMs;
+      const next = placeOf(lines, positionMs);
+      if (next === place) return;
+      place = next;
+      setTick({ progressMs, aheadMs, positionMs });
+    }, SMOOTH_STEP_MS);
     return () => clearInterval(timer);
-  }, [progressMs, running]);
-  return running && tick.progressMs === progressMs ? progressMs + Math.min(tick.elapsed, MAX_RUN_ON_MS) : progressMs;
+  }, [lines, progressMs, aheadMs, running]);
+  const isCurrent = running && tick.progressMs === progressMs && tick.aheadMs === aheadMs;
+  return {
+    positionMs: isCurrent ? tick.positionMs : progressMs + aheadMs,
+    smoothNow: () => (running ? progressMs + Math.min(performance.now() - startRef.current, MAX_RUN_ON_MS) : progressMs)
+  };
 }
 
 function EmptyState({ title, text }: Readonly<{ title: string; text: string }>) {
@@ -98,8 +125,19 @@ function LyricsPanelContent({
   const look = useSyncExternalStore(subscribeLyricsStyle, getLyricsStyle);
   // A tap in sync mode moves this song's lyrics earlier or later; the panel is remade for every song, so it starts at 0.
   const [shiftMs, setShiftMs] = useState(0);
-  const smooth = useSmoothProgress(progressMs, playing && shown && lyrics?.kind === 'synced');
-  const position = smooth + LYRICS_LEAD_MS + shiftMs;
+  const synced = lyrics?.kind === 'synced' ? lyrics.lines : undefined;
+  const { positionMs: position, smoothNow } = useLyricsPosition(
+    synced,
+    progressMs,
+    LYRICS_LEAD_MS + shiftMs,
+    playing && shown
+  );
+  // An empty synced line is an instrumental break.
+  const lines = useMemo(() => {
+    if (lyrics?.kind === 'synced') return lyrics.lines.map(line => line.text || MUSIC_NOTE);
+    return lyrics?.kind === 'plain' ? lyrics.lines : [];
+  }, [lyrics]);
+  const keys = useMemo(() => lineKeys(lines), [lines]);
   const listRef = useRef<HTMLOListElement | null>(null);
   const [isFollowing, setIsFollowing] = useState(true);
   // The same as isFollowing, but set the moment the reader touches the list. A line change rendered just before the touch
@@ -148,7 +186,7 @@ function LyricsPanelContent({
 
   /** Sync mode: the tapped line is the one being sung now, so the timing moves to match, and the mode ends. */
   const syncTo = (lineMs: number) => {
-    const shift = lineMs - (smooth + LYRICS_LEAD_MS);
+    const shift = lineMs - (smoothNow() + LYRICS_LEAD_MS);
     setShiftMs(Math.max(-MAX_SYNC_SHIFT_MS, Math.min(MAX_SYNC_SHIFT_MS, shift)));
     onSynced?.();
     followingRef.current = true;
@@ -187,9 +225,6 @@ function LyricsPanelContent({
     if (lyrics.kind === 'instrumental') {
       return <EmptyState title={t('lyrics.instrumental_title')} text={t('lyrics.instrumental_text')} />;
     }
-    // An empty synced line is an instrumental break.
-    const lines = lyrics.kind === 'synced' ? lyrics.lines.map(line => line.text || MUSIC_NOTE) : lyrics.lines;
-    const keys = lineKeys(lines);
     const songTitle = track?.name || track?.title;
     return (
       <ol

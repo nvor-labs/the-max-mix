@@ -603,6 +603,10 @@ export const STRINGS = {
   'speakers.looking': { en: 'Looking for speakers…', nb: 'Ser etter høyttalere …' },
   'speakers.find': { en: 'Find speakers', nb: 'Finn høyttalere' },
   'speakers.refresh': { en: 'Refresh speakers', nb: 'Oppdater høyttalerne' },
+  'speakers.not_confirmed': {
+    en: 'The speakers did not take the change.',
+    nb: 'Høyttalerne tok ikke imot endringen.'
+  },
 
   // The music picker.
   'music.close': { en: 'Close music', nb: 'Lukk musikkvelgeren' },
@@ -748,6 +752,12 @@ export const STRINGS = {
     en: 'The app will restart when you tap Done.',
     nb: 'Appen starter på nytt når du trykker på Ferdig.'
   },
+
+  // The kiosk's on-screen keyboard (keyboard/keyboard.ts).
+  'keyboard.label': { en: 'On-screen keyboard', nb: 'Skjermtastatur' },
+  'keyboard.space': { en: 'space', nb: 'mellomrom' },
+  'keyboard.shift': { en: 'Shift', nb: 'Skift' },
+  'keyboard.delete': { en: 'Delete', nb: 'Slett' },
 
   // The phone's half of the setup wizard, and the words of the kiosk's own that it shows too: wizardStrings.ts. They
   // come last, so an id here that is also there is a compile error.

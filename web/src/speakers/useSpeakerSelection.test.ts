@@ -3,6 +3,7 @@ import { act, renderHook } from '@testing-library/react';
 import { getKioskSonosLeader, setKioskSonosLeader } from '../sonos/kiosk';
 import { getDevices } from '../spotify/api';
 import { deferred } from '../test/deferred';
+import { translate } from '../i18n/translate';
 import type { SpotifyDevice } from '../types';
 import { recordSpotifyRetryAfter, resetSpotifyRateLimit, SpotifyApiError } from '../spotify/http';
 import type { PiSonosGroup } from '../sonos/kiosk';
@@ -248,6 +249,23 @@ describe('useSpeakerSelection with Sonos', () => {
     expect(result.current.error).toBe('Sonos: no speakers answered.');
     expect(result.current.dirty).toBe(true);
   });
+
+  it('says in the tablet’s language when the speakers did not take the change', async () => {
+    setKioskSonosLeader('Kitchen');
+    const given = options({ playingDeviceId: null, language: 'nb' });
+    const { result } = renderHook(() => useSpeakerSelection(given));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    act(() => result.current.toggle('sonos:Bath'));
+    let saved: Promise<boolean> = Promise.resolve(true);
+    act(() => {
+      saved = result.current.save();
+    });
+    await seconds(10);
+    await act(async () => {
+      expect(await saved).toBe(false);
+    });
+    expect(result.current.error).toBe(translate('speakers.not_confirmed', 'nb'));
+  });
 });
 
 describe('useSpeakerSelection keeping the lists fresh', () => {
@@ -287,6 +305,23 @@ describe('useSpeakerSelection keeping the lists fresh', () => {
     rerender({ visible: true });
     await act(() => vi.advanceTimersByTimeAsync(DEVICES_POLL_MS));
     expect(devicesRead()).toBe(2 + DEVICES_POLL_FOR_MS / DEVICES_POLL_MS);
+  });
+
+  it('stops watching the Sonos rooms while nobody can see them, and reads them again when someone can', async () => {
+    const stopWatching = vi.fn();
+    pi.watchSonosOnPi.mockReturnValue(stopWatching);
+    const { rerender } = renderHook((props: Partial<SpeakerSelectionOptions>) => useSpeakerSelection(options(props)), {
+      initialProps: { visible: true }
+    });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(pi.watchSonosOnPi).toHaveBeenCalledOnce();
+    const read = pi.findSonosOnPi.mock.calls.length;
+    rerender({ visible: false });
+    expect(stopWatching).toHaveBeenCalledOnce();
+    rerender({ visible: true });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(pi.watchSonosOnPi).toHaveBeenCalledTimes(2);
+    expect(pi.findSonosOnPi).toHaveBeenCalledTimes(read + 1);
   });
 
   it('does not poll while Spotify has asked the app to wait', async () => {

@@ -1,3 +1,4 @@
+import { Profiler } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { clearLyricsCache } from '../hooks/useLyrics';
@@ -110,6 +111,27 @@ describe('LyricsPanel', () => {
       vi.advanceTimersByTime(1000);
     });
     expect(screen.getAllByRole('listitem')[3]).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('draws again only when the line being sung changes, not at each step between position updates', async () => {
+    vi.useFakeTimers();
+    let commits = 0;
+    render(
+      <Profiler id="lyrics" onRender={() => (commits += 1)}>
+        <LyricsPanel track={track} progressMs={1000} playing provider={providerOf(synced)} />
+      </Profiler>
+    );
+    await flush();
+    expect(screen.getAllByRole('listitem')[0]).toHaveAttribute('aria-current', 'true');
+    const drawn = commits;
+    // 1.5s, lit half a second early, to 2.4s: the second line (2s) lights up once on the way.
+    for (let step = 0; step < 9; step++) {
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+    }
+    expect(screen.getAllByRole('listitem')[1]).toHaveAttribute('aria-current', 'true');
+    expect(commits - drawn).toBe(1);
   });
 
   it('in sync mode, takes the tapped line as the one being sung now and says so', async () => {

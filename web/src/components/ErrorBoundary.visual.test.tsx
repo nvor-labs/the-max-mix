@@ -51,4 +51,21 @@ describe('ErrorBoundary', () => {
       await screen.unmount();
     }
   });
+
+  it('shows a sheet that failed in a dialog over the tab, which keeps its room', async () => {
+    const screen = await render(
+      <Tab>
+        <p>The queue</p>
+        <ErrorBoundary name="music" onDismiss={() => {}}>
+          <Broken />
+        </ErrorBoundary>
+      </Tab>
+    );
+    const dialog = screen.getByRole('dialog');
+    await expect.element(dialog).toBeVisible();
+    await expect.element(screen.getByRole('button', { name: 'Close' })).toBeVisible();
+    expectTouchTargets(dialog.element());
+    expect(screen.container.querySelector('.tab-failed')).toBeNull();
+    expectNoSideScroll();
+  });
 });

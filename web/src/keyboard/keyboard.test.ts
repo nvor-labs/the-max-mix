@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { translate } from '../i18n/translate';
 import {
   adoptStyle,
   deleteBackward,
@@ -224,6 +225,39 @@ describe('start', () => {
     tap('ABC');
     tap('A');
     expect(field.value).toBe('SW1-A');
+  });
+
+  it('adds æ, ø and å to the letters, and speaks Norwegian, when the tablet does', () => {
+    stop();
+    stop = start(document, { language: 'nb' });
+    const field = input();
+    field.focus();
+    expect(board()).toHaveAttribute('aria-label', translate('keyboard.label', 'nb'));
+    tap(translate('keyboard.shift', 'nb'));
+    tap('Å');
+    tap('ø');
+    tap('æ');
+    tap(translate('keyboard.space', 'nb'));
+    tap(translate('keyboard.delete', 'nb'));
+    expect(field.value).toBe('Åøæ');
+    tap(translate('common.done', 'nb'));
+    expect(isShown()).toBe(false);
+  });
+
+  it('has the Norwegian letters in the layout with a number row and in capitals too', () => {
+    stop();
+    stop = start(document, { language: 'nb', hasNumberRow: true, isUppercase: true });
+    input().focus();
+    const labels = [...board().querySelectorAll('button')].map(button => button.textContent);
+    expect(labels).toEqual(expect.arrayContaining(['Æ', 'Ø', 'Å', '1']));
+  });
+
+  it('leaves no timer behind once stopped', () => {
+    const field = input();
+    field.focus();
+    field.blur();
+    stop();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('goes in the element it is given', () => {

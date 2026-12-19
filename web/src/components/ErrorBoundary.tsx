@@ -1,9 +1,10 @@
-import { Component } from 'react';
+import { Component, useId } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
 import { RotateCw } from 'lucide-react';
 import { useT } from '../i18n/translate';
 import { debugLog } from '../utils/debugLog';
 import { reloadApp } from '../utils/reloadApp';
+import Modal from './Modal';
 
 /** How many of the component stack's lines the log keeps: the nearest components say where it failed. */
 const STACK_LINES = 8;
@@ -41,11 +42,49 @@ function Failed({ notLoaded, onRetry }: Readonly<{ notLoaded: boolean; onRetry: 
   );
 }
 
+/**
+ * What shows in place of a sheet that failed: the same words and button in a dialog of its own, with one to close it,
+ * so the tab behind keeps its room and the sheet can be put away.
+ */
+function FailedSheet({
+  notLoaded,
+  onRetry,
+  onDismiss
+}: Readonly<{ notLoaded: boolean; onRetry: () => void; onDismiss: () => void }>) {
+  const t = useT();
+  const messageId = useId();
+  return (
+    <Modal
+      labelledBy={messageId}
+      onClose={onDismiss}
+      className="app-modal-panel search-dialog border rounded-3xl p-6 shadow-2xl text-left select-none"
+    >
+      <p id={messageId} role="alert" className="text-lg">
+        {t(notLoaded ? 'boundary.not_loaded' : 'boundary.failed')}
+      </p>
+      <div className="search-dialog-actions">
+        <button type="button" className="button button-secondary" onClick={onDismiss}>
+          {t('common.close')}
+        </button>
+        <button type="button" className="button button-primary" onClick={notLoaded ? reloadApp : onRetry}>
+          <RotateCw className="lucide" aria-hidden="true" />
+          {t(notLoaded ? 'boundary.reload' : 'common.try_again')}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
 interface Props {
   /** What it holds, such as a tab's id: the source of the error in the debug log, and so in the Pi's journal. */
   name: string;
   /** When this changes (another tab or person), what failed is drawn again by itself. */
   resetKey?: unknown;
+  /**
+   * Closes what it holds (a sheet): given, the message shows in a dialog with a button that calls this, rather than in
+   * the page, where it would take room from the tab behind.
+   */
+  onDismiss?: () => void;
   children?: ReactNode;
 }
 
@@ -76,6 +115,11 @@ export default class ErrorBoundary extends Component<Props, State> {
     this.setState({ failed: false, notLoaded: false });
   };
 
+  private readonly dismiss = () => {
+    this.setState({ failed: false, notLoaded: false });
+    this.props.onDismiss?.();
+  };
+
   override state: State = { failed: false, notLoaded: false, resetKey: this.props.resetKey };
 
   override componentDidCatch(error: unknown, info: ErrorInfo): void {
@@ -84,6 +128,12 @@ export default class ErrorBoundary extends Component<Props, State> {
 
   override render(): ReactNode {
     // What it holds was unmounted when it failed, so drawing it again mounts it afresh.
-    return this.state.failed ? <Failed notLoaded={this.state.notLoaded} onRetry={this.retry} /> : this.props.children;
+    const { failed, notLoaded } = this.state;
+    const fallback = this.props.onDismiss ? (
+      <FailedSheet notLoaded={notLoaded} onRetry={this.retry} onDismiss={this.dismiss} />
+    ) : (
+      <Failed notLoaded={notLoaded} onRetry={this.retry} />
+    );
+    return failed ? fallback : this.props.children;
   }
 }

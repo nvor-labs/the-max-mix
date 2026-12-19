@@ -74,6 +74,21 @@ describe('useClipInbox', () => {
     expect(localStorage.getItem('maxmix.clipsAvailable')).toBeNull();
   });
 
+  it('stops reading while paused, keeping what it has, and reads at once when it carries on', async () => {
+    const { result, rerender } = renderHook(({ paused }) => useClipInbox(true, false, paused), {
+      initialProps: { paused: false }
+    });
+    await settle();
+    rerender({ paused: true });
+    await act(() => vi.advanceTimersByTimeAsync(CLIP_INBOX_POLL_MS * 4));
+    expect(clipInbox).toHaveBeenCalledOnce();
+    expect(result.current.available).toBe(true);
+    expect(result.current.unread).toBe(2);
+    rerender({ paused: false });
+    await settle();
+    expect(clipInbox).toHaveBeenCalledTimes(2);
+  });
+
   it('asks nothing while disabled', async () => {
     localStorage.setItem('maxmix.clipsAvailable', '1');
     const { result } = renderHook(() => useClipInbox(false, true));
