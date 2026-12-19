@@ -236,6 +236,38 @@ describe('ClipComposer', () => {
     expect(URL.revokeObjectURL).not.toHaveBeenCalled();
   });
 
+  it('shows the camera picture under StrictMode, which turns it off and on again', async () => {
+    compose(true, StrictMode);
+    fireEvent.click(screen.getByRole('button', { name: 'Video' }));
+    await settle();
+    expect(screen.getByRole('img', { name: 'What the camera sees' })).toHaveAttribute(
+      'src',
+      'http://127.0.0.1:7341/camera/stream?mode=clip'
+    );
+  });
+
+  it('says nothing of a clip that was sent after the composer was left', async () => {
+    let answer: (result: { sentTo: string[] }) => void = () => {};
+    vi.mocked(sendClip).mockReturnValue(
+      // eslint-disable-next-line unicorn/prefer-promise-with-resolvers -- the app's lib has no Promise.withResolvers
+      new Promise(resolve => {
+        answer = resolve;
+      })
+    );
+    vi.mocked(clipRecipients).mockResolvedValue([KITCHEN]);
+    const props = { onClose: vi.fn(), onSent: vi.fn(), onSound: vi.fn() };
+    const { unmount } = render(<ClipComposer hasCamera={false} {...props} />);
+    await recordVoice();
+    act(() => finish(RECORDING));
+    fireEvent.click(screen.getByRole('button', { name: 'Choose who gets it' }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Send to 1 tablet' }));
+    unmount();
+    answer({ sentTo: ['kitchen'] });
+    await settle();
+    expect(props.onSent).not.toHaveBeenCalled();
+  });
+
   it('stops drawing the camera picture, and says so, when the recording cannot start', async () => {
     const stopPicture = vi.fn();
     vi.mocked(pictureTrack).mockReturnValue({

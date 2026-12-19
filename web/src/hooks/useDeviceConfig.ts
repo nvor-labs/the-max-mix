@@ -60,6 +60,15 @@ export function useDeviceConfig(): DeviceConfig {
   const [status, setStatus] = useState<SaveStatus>('idle');
   // The config as the server last gave it, which a failed save goes back to.
   const savedRef = useRef<TouchscreenConfig | null>(null);
+  // Loads and saves are numbered as they go out: savedRef keeps the answer to the last one sent that has answered, as
+  // an answer to an older one, coming after it, says what the server had before.
+  const sentRef = useRef(0);
+  const savedFromRef = useRef(0);
+  const keepSaved = useCallback((sent: number, saved: TouchscreenConfig) => {
+    if (sent < savedFromRef.current) return;
+    savedFromRef.current = sent;
+    savedRef.current = saved;
+  }, []);
   // The config as shown, changes and all, which the next change builds on.
   const shownRef = useRef<TouchscreenConfig | null>(null);
   // The sections waiting to save.
@@ -83,9 +92,10 @@ export function useDeviceConfig(): DeviceConfig {
     // be from before that change was saved.
     const kept = unsaved();
     const edits = new Map(editsRef.current);
+    const sent = ++sentRef.current;
     void loadDeviceConfig().then(loaded => {
       if (!loaded || !mountedRef.current) return;
-      savedRef.current = loaded;
+      keepSaved(sent, loaded);
       for (const key of unsaved()) kept.add(key);
       for (const [key, count] of editsRef.current) if (edits.get(key) !== count) kept.add(key);
       const shown = shownRef.current;
@@ -94,7 +104,7 @@ export function useDeviceConfig(): DeviceConfig {
       next = keepUnchanged(shown, next);
       if (next !== shown) show(next);
     });
-  }, [show]);
+  }, [keepSaved, show]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -135,6 +145,7 @@ export function useDeviceConfig(): DeviceConfig {
           timers.delete(section);
           saving.set(section, (saving.get(section) ?? 0) + 1);
           setStatus('saving');
+          const sent = ++sentRef.current;
           void saveConfigSection(section, value).then(result => {
             const left = (saving.get(section) ?? 1) - 1;
             if (left > 0) saving.set(section, left);
@@ -144,7 +155,7 @@ export function useDeviceConfig(): DeviceConfig {
             // neither shows the section nor puts it back.
             const isLatest = editsRef.current.get(section) === edit;
             if ('saved' in result) {
-              savedRef.current = result.saved;
+              keepSaved(sent, result.saved);
               if (!isLatest) return;
               const current = shownRef.current ?? result.saved;
               // Another section changed meanwhile keeps its change; this one takes the server's answer.
@@ -164,7 +175,7 @@ export function useDeviceConfig(): DeviceConfig {
         }, SAVE_DEBOUNCE_MS)
       );
     },
-    [reload, show]
+    [keepSaved, reload, show]
   );
 
   return { config, owned: config !== null, save, status, reload };

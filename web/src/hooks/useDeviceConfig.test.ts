@@ -219,6 +219,55 @@ describe('useDeviceConfig', () => {
     expect(result.current.config?.style).toEqual(NIGHT);
   });
 
+  it('undoes a refused change to what the server saved last, not to an older answer that came after it', async () => {
+    const { save, answer } = heldSaves();
+    const { result } = await owned();
+
+    act(() => {
+      result.current.save('style', DAY);
+    });
+    await debounce();
+    act(() => {
+      result.current.save('style', NIGHT);
+    });
+    await debounce();
+    await answer(1, { saved: { ...OWNED, style: NIGHT } });
+    await answer(0, { saved: { ...OWNED, style: DAY } });
+
+    act(() => {
+      result.current.save('style', DAY);
+    });
+    await debounce();
+    expect(save).toHaveBeenCalledTimes(3);
+    await answer(2, { error: 'failed' });
+    expect(result.current.config?.style).toEqual(NIGHT);
+  });
+
+  it('undoes a refused change to what the server saved, not to a load asked for before that save', async () => {
+    const { answer } = heldSaves();
+    const { result } = await owned();
+    const load = deferred<TouchscreenConfig | null>();
+    vi.mocked(config.loadDeviceConfig).mockReturnValue(load.promise);
+
+    act(() => {
+      result.current.reload();
+      result.current.save('style', NIGHT);
+    });
+    await debounce();
+    await answer(0, { saved: { ...OWNED, style: NIGHT } });
+    await act(async () => {
+      load.resolve(OWNED);
+      await Promise.resolve();
+    });
+
+    act(() => {
+      result.current.save('style', DAY);
+    });
+    await debounce();
+    await answer(1, { error: 'failed' });
+    expect(result.current.config?.style).toEqual(NIGHT);
+  });
+
   it('changes nothing before someone owns the kiosk', async () => {
     const save = vi.spyOn(config, 'saveConfigSection');
     const load = vi.spyOn(config, 'loadDeviceConfig').mockResolvedValue(null);

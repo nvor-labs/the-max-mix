@@ -726,6 +726,27 @@ describe('spotify/auth', () => {
       expect(storedLogin()).toEqual({ clientId: 'client-1', refreshToken: 'rf' });
     });
 
+    it('refreshes with the new person’s token when switched while the last person’s refresh was out', async () => {
+      setClientId('client-1');
+      localStorage.setItem('maxmix.people', JSON.stringify(twoPeople));
+      const { switchPerson, getAccessToken } = await load();
+      let answerNikolai: (response: Response) => void = () => {};
+      fetchMock.mockReturnValueOnce(
+        // eslint-disable-next-line unicorn/prefer-promise-with-resolvers -- the app's lib has no Promise.withResolvers
+        new Promise<Response>(resolve => {
+          answerNikolai = resolve;
+        })
+      );
+      const nikolai = getAccessToken();
+      switchPerson('friend');
+      fetchMock.mockResolvedValueOnce(json({ access_token: 'af', expires_in: 3600 }));
+      await expect(getAccessToken()).resolves.toBe('af');
+      answerNikolai(json({ access_token: 'an', expires_in: 3600 }));
+      await expect(nikolai).resolves.toBeNull();
+      await expect(getAccessToken()).resolves.toBe('af');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
     it('gives a token for someone who is not active without changing who is', async () => {
       setClientId('client-1');
       localStorage.setItem('maxmix.people', JSON.stringify(twoPeople));

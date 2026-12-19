@@ -120,6 +120,21 @@ describe('the toy map, when its extract fails to load', () => {
     expect(map.setStyle).not.toHaveBeenCalled();
   });
 
+  it('waits the first wait again once the extract has loaded', () => {
+    draw();
+    extractFails();
+    vi.advanceTimersByTime(RETRY_FIRST_MS);
+    extractFails();
+    vi.advanceTimersByTime(RETRY_FIRST_MS * 2);
+    map.setStyle.mockClear();
+
+    map.handlers.get('sourcedata')?.({ sourceId: MAP_SOURCE, sourceDataType: 'metadata' });
+    extractFails();
+    vi.advanceTimersByTime(RETRY_FIRST_MS);
+
+    expect(map.setStyle).toHaveBeenCalledOnce();
+  });
+
   it('stops trying once the map is removed', () => {
     draw();
 

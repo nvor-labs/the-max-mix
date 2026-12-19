@@ -99,6 +99,9 @@ export function drawToyMap(
       map.setStyle(toyMapStyle(tiles.url, glyphsUrl()), { diff: false });
     }, wait);
   });
+  map.on('sourcedata', event => {
+    if (event.sourceId === MAP_SOURCE && event.sourceDataType === 'metadata') failures = 0;
+  });
   // MapLibre sizes a map whose box measures nothing (the Bikes tab hidden, the card away) 400 by 300, which this map, as
   // it doesn't follow its box, would keep: it takes its size from the box once the box shows. That happens when it is
   // drawn afresh then, or the browser gives its WebGL context back then.

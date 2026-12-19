@@ -86,7 +86,7 @@ export function useLights(enabled: boolean, config: unknown): Lights {
     if ('on' in wanted) next = { on: wanted.on, brightness: wanted.on ? light.brightness : null };
     else if ('colour' in wanted) next = { on: true, brightness: light.brightness, colour: wanted.colour };
     else next = { on: wanted.brightness > 0, brightness: wanted.brightness > 0 ? wanted.brightness : null };
-    setAsked(current => ({ ...current, [light.id]: next }));
+    setAsked(current => ({ ...current, [light.id]: { ...current[light.id], ...next } }));
     const held = timersRef.current.get(light.id) ?? {};
     timersRef.current.set(light.id, held);
     clearTimeout(held.send);

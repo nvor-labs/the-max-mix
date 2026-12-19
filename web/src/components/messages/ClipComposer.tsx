@@ -100,7 +100,9 @@ function RecordStep({
       .catch((error: unknown) => {
         if (!isOver) setProblem(microphoneProblem(error));
       });
+    // Set here rather than in the JSX, so StrictMode's second run turns the camera on again after its cleanup.
     const picture = pictureRef.current;
+    if (picture) picture.src = CLIP_CAMERA_STREAM;
     return () => {
       isOver = true;
       const recording = recordingRef.current;
@@ -157,7 +159,6 @@ function RecordStep({
       {kind === 'video' ? (
         <img
           ref={pictureRef}
-          src={CLIP_CAMERA_STREAM}
           crossOrigin="anonymous"
           alt={t('messages.camera_picture')}
           className="clip-picture clip-camera"
@@ -247,6 +248,13 @@ function SendStep({
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<StringId | null>(null);
   const [asked, setAsked] = useState(0);
+  const isLeftRef = useRef(false);
+  useEffect(() => {
+    isLeftRef.current = false;
+    return () => {
+      isLeftRef.current = true;
+    };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -264,6 +272,7 @@ function SendStep({
     setSending(true);
     setFailure(null);
     const result: SendResult = await sendClip({ ...recording, recipients: [...picked] });
+    if (isLeftRef.current) return;
     setSending(false);
     if ('error' in result) {
       setFailure(SEND_PROBLEMS[result.error]);

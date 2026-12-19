@@ -34,6 +34,9 @@ export function crossfade(update: () => void) {
   void transition.finished.then(done).catch(done);
 }
 
+/** Takes the name off the ends of the latest fly, while it is the latest: a newer one clears it first. */
+let clearLastFly: (() => void) | null = null;
+
 /**
  * Like crossfade, but one element flies from where it was to where its counterpart is after `update`, growing or
  * shrinking on the way (a shared-element transition: `from` names the element before the change, `to` after it; both
@@ -54,18 +57,28 @@ export function flyAcross(
     return;
   }
   let target: HTMLElement | null = null;
-  source.style.viewTransitionName = name;
-  const transition = start(() => {
-    // eslint-disable-next-line @eslint-react/dom-no-flush-sync -- the snapshot of the new screen is taken when this returns
-    flushSync(update);
-    source.style.viewTransitionName = '';
-    target = to();
-    if (target) target.style.viewTransitionName = name;
-  });
   const clear = () => {
     source.style.viewTransitionName = '';
     if (target) target.style.viewTransitionName = '';
   };
+  // The fly this one cuts short lets go of its names now, before this one names its own, and leaves them alone after.
+  clearLastFly?.();
+  clearLastFly = clear;
+  const isLatest = () => clearLastFly === clear;
+  source.style.viewTransitionName = name;
+  const transition = start(() => {
+    // eslint-disable-next-line @eslint-react/dom-no-flush-sync -- the snapshot of the new screen is taken when this returns
+    flushSync(update);
+    if (!isLatest()) return;
+    source.style.viewTransitionName = '';
+    target = to();
+    if (target) target.style.viewTransitionName = name;
+  });
+  const done = () => {
+    if (!isLatest()) return;
+    clear();
+    clearLastFly = null;
+  };
   // `finished` rejects when the fly is cut short; `finally` would pass that on as an unhandled rejection.
-  void transition.finished.then(clear).catch(clear);
+  void transition.finished.then(done).catch(done);
 }

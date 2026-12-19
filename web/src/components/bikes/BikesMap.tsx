@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MapTiles } from '../../bikes/mapTiles';
 import type { LatLon } from '../../dashboard/props';
-import { drawToyMap } from './toyMap';
+import { drawToyMap, RESTORE_WAIT_MS } from './toyMap';
 
 /**
  * The map round `home` at `zoom`, with home in the middle of what `padding` (the tab bar) leaves, as the pins'
@@ -29,7 +29,12 @@ export default function BikesMap({
     const map = drawToyMap(container, tiles, { latitude, longitude }, zoom, () => {
       setDrawing(count => count + 1);
     });
-    if (!map) return;
+    if (!map) {
+      // Drawn afresh after its context was lost, while the GPU is still resetting: it tries again after a while.
+      if (drawing === 0) return;
+      const again = setTimeout(() => setDrawing(count => count + 1), RESTORE_WAIT_MS);
+      return () => clearTimeout(again);
+    }
     map.once('idle', () => {
       container.dataset['drawn'] = '';
     });

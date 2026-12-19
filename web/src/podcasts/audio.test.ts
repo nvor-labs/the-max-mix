@@ -34,7 +34,7 @@ function fakeHls(supported: boolean) {
   const fail = (type: string, fatal = true) => {
     for (const listener of listeners) listener(ERROR, { type, fatal });
   };
-  return { instance, load, fail };
+  return { Hls, instance, load, fail };
 }
 
 const HLS = { url: 'https://nrk.example/master.m3u8', format: 'hls' } as const;
@@ -43,7 +43,7 @@ describe('attachSource', () => {
   it('plays an MP3 straight in the element, and never loads hls.js', async () => {
     const audio = new Audio();
     const { load } = fakeHls(true);
-    const release = await attachSource(audio, { url: 'https://podkast.nrk.no/fil/a.mp3', format: 'mp3' }, load);
+    const release = await attachSource(audio, { url: 'https://podkast.nrk.no/fil/a.mp3', format: 'mp3' }, 0, load);
     expect(audio.src).toBe('https://podkast.nrk.no/fil/a.mp3');
     expect(load).not.toHaveBeenCalled();
     release();
@@ -53,7 +53,7 @@ describe('attachSource', () => {
   it('plays an HLS playlist through hls.js, loaded only then', async () => {
     const audio = new Audio();
     const { instance, load } = fakeHls(true);
-    const release = await attachSource(audio, { url: 'https://nrk.example/master.m3u8', format: 'hls' }, load);
+    const release = await attachSource(audio, { url: 'https://nrk.example/master.m3u8', format: 'hls' }, 0, load);
     expect(load).toHaveBeenCalledOnce();
     expect(instance.loadSource).toHaveBeenCalledWith('https://nrk.example/master.m3u8');
     expect(instance.attachMedia).toHaveBeenCalledWith(audio);
@@ -61,11 +61,17 @@ describe('attachSource', () => {
     expect(instance.destroy).toHaveBeenCalledOnce();
   });
 
+  it('has hls.js start where the episode was left', async () => {
+    const { Hls, load } = fakeHls(true);
+    await attachSource(new Audio(), HLS, 1027, load);
+    expect(Hls).toHaveBeenCalledWith({ startPosition: 1027 });
+  });
+
   it('plays HLS straight in an element that can', async () => {
     const audio = new Audio();
     vi.spyOn(audio, 'canPlayType').mockReturnValue('maybe');
     const { load } = fakeHls(true);
-    await attachSource(audio, { url: 'https://nrk.example/master.m3u8', format: 'hls' }, load);
+    await attachSource(audio, { url: 'https://nrk.example/master.m3u8', format: 'hls' }, 0, load);
     expect(audio.src).toBe('https://nrk.example/master.m3u8');
     expect(load).not.toHaveBeenCalled();
   });
@@ -75,7 +81,7 @@ describe('attachSource', () => {
     const onError = vi.fn();
     audio.addEventListener('error', onError);
     const { instance, load, fail } = fakeHls(true);
-    await attachSource(audio, HLS, load);
+    await attachSource(audio, HLS, 0, load);
     fail(NETWORK_ERROR, false);
     expect(instance.destroy).not.toHaveBeenCalled();
     expect(onError).not.toHaveBeenCalled();
@@ -86,7 +92,7 @@ describe('attachSource', () => {
     const onError = vi.fn();
     audio.addEventListener('error', onError);
     const { instance, load, fail } = fakeHls(true);
-    const release = await attachSource(audio, HLS, load);
+    const release = await attachSource(audio, HLS, 0, load);
     fail(MEDIA_ERROR);
     expect(instance.recoverMediaError).toHaveBeenCalledOnce();
     expect(onError).not.toHaveBeenCalled();
@@ -103,7 +109,7 @@ describe('attachSource', () => {
     const onError = vi.fn();
     audio.addEventListener('error', onError);
     const { instance, load, fail } = fakeHls(true);
-    await attachSource(audio, HLS, load);
+    await attachSource(audio, HLS, 0, load);
     fail(NETWORK_ERROR);
     expect(instance.recoverMediaError).not.toHaveBeenCalled();
     expect(instance.destroy).toHaveBeenCalledOnce();
@@ -113,7 +119,7 @@ describe('attachSource', () => {
   it('cannot play HLS where neither the browser nor hls.js can', async () => {
     const { load } = fakeHls(false);
     await expect(
-      attachSource(new Audio(), { url: 'https://nrk.example/master.m3u8', format: 'hls' }, load)
+      attachSource(new Audio(), { url: 'https://nrk.example/master.m3u8', format: 'hls' }, 0, load)
     ).rejects.toThrow(UnplayableError);
   });
 });

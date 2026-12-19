@@ -231,6 +231,21 @@ describe('usePodcastPlayer, as the audio goes', () => {
     expect(result.current.phase).toBe('failed');
   });
 
+  it('stops playing, and says where it stopped, when the audio fails while it plays', async () => {
+    const { result, report } = opened();
+    await waitFor(() => {
+      expect(result.current.isPlaying).toBe(true);
+    });
+    report.mockClear();
+    act(() => {
+      audio().currentTime = 1100;
+      audio().error = { code: 2 };
+      audio().dispatchEvent(new Event('error'));
+    });
+    expect(result.current).toMatchObject({ phase: 'failed', isPlaying: false });
+    expect(report).toHaveBeenCalledWith('dagsnytt_atten', PART_LISTENED.id, 1100);
+  });
+
   it("says so when the audio can't be played at all", async () => {
     vi.spyOn(audioModule, 'attachSource').mockRejectedValue(new audioModule.UnplayableError('no HLS'));
     const { result } = opened({ playback: { ...PLAYBACK, format: 'hls' } });

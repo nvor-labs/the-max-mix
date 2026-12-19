@@ -373,7 +373,8 @@ export async function getAccessToken(): Promise<string | null> {
   if (cachedAccess?.clientId === login.clientId && Date.now() < cachedAccess.expiresAt) {
     return cachedAccess.token;
   }
-  refreshing ??= (async () => {
+  if (refreshing) return refreshing;
+  const refresh = (async () => {
     const started = generation;
     const tokens = await requestTokens(
       { grant_type: 'refresh_token', refresh_token: login.refreshToken },
@@ -392,9 +393,10 @@ export async function getAccessToken(): Promise<string | null> {
     };
     return tokens.accessToken;
   })().finally(() => {
-    refreshing = null;
+    if (refreshing === refresh) refreshing = null;
   });
-  return refreshing;
+  refreshing = refresh;
+  return refresh;
 }
 
 /**
@@ -443,6 +445,7 @@ export function switchPerson(spotifyId: string): void {
   if (!people?.people.some(person => person.spotifyId === spotifyId)) return;
   generation += 1;
   cachedAccess = null;
+  refreshing = null;
   writePeople({ ...people, activeId: spotifyId });
 }
 
@@ -460,6 +463,7 @@ export function discardAccessToken(): void {
 export function signOut(): void {
   generation += 1;
   cachedAccess = null;
+  refreshing = null;
   otherAccess.clear();
   writePeople(null);
 }
@@ -477,13 +481,13 @@ export interface PersonOnKiosk {
 }
 
 /** The list peopleOnKiosk last gave, and what it was made from, so that it is made again only after a change. */
-let lastOnKiosk: { from: People | null; clientId: string; people: PersonOnKiosk[] } | null = null;
+let lastOnKiosk: { from: People | null; clientId: string; people: readonly PersonOnKiosk[] } | null = null;
 
 /**
  * Everyone signed in with the client ID in use, in the order they were added. The same list while nothing changed:
  * the screen asks on every render.
  */
-export function peopleOnKiosk(): PersonOnKiosk[] {
+export function peopleOnKiosk(): readonly PersonOnKiosk[] {
   const people = readPeople();
   const clientId = getClientId();
   if (lastOnKiosk?.from === people && lastOnKiosk.clientId === clientId) return lastOnKiosk.people;
@@ -564,6 +568,7 @@ export function removePerson(spotifyId: string): 'kept' | 'switched' | 'signed-o
   }
   generation += 1;
   cachedAccess = null;
+  refreshing = null;
   writePeople({ ...people, activeId: next.spotifyId, people: remaining });
   return 'switched';
 }

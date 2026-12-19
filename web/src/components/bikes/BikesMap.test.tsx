@@ -11,6 +11,8 @@ const onceHandlers = vi.hoisted(() => new Map<string, () => void>());
 const onHandlers = vi.hoisted(() => new Map<string, () => void>());
 // Each map's remove, in the order they were drawn.
 const removes = vi.hoisted((): ReturnType<typeof vi.fn>[] => []);
+// Set while MapLibre can't draw (no WebGL context to be had), as when the GPU is still resetting.
+const webgl = vi.hoisted(() => ({ fails: false }));
 
 vi.mock('maplibre-gl', () => ({
   addProtocol: () => {
@@ -20,6 +22,7 @@ vi.mock('maplibre-gl', () => ({
     calls.push(`setWorkerUrl ${url}`);
   },
   Map: function MapLibreMap() {
+    if (webgl.fails) throw new Error('Failed to initialize WebGL');
     calls.push('Map');
     const remove = vi.fn();
     removes.push(remove);
@@ -74,6 +77,26 @@ describe("the Bikes tab's map", () => {
     expect(removes).toHaveLength(drawn + 1);
     expect(removes[drawn - 1]).toHaveBeenCalled();
     expect(removes[drawn]).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it('is drawn again later where it could not be drawn afresh after its context was lost', () => {
+    vi.useFakeTimers();
+    render(<BikesMap tiles={TILES} home={HOME} zoom={15} padding={{ left: 0, top: 0 }} />);
+    const drawn = removes.length;
+
+    webgl.fails = true;
+    act(() => {
+      onHandlers.get('webglcontextlost')?.();
+      vi.advanceTimersByTime(RESTORE_WAIT_MS);
+    });
+    expect(removes).toHaveLength(drawn);
+    webgl.fails = false;
+    act(() => {
+      vi.advanceTimersByTime(RESTORE_WAIT_MS);
+    });
+
+    expect(removes).toHaveLength(drawn + 1);
     vi.useRealTimers();
   });
 
