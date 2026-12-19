@@ -145,6 +145,16 @@ describe('PodcastsView', () => {
     expect(screen.getByRole('list', { name: 'Dagsnytt 18' })).toBeInTheDocument();
   });
 
+  it('seeks when the browser takes the finger over, as it lets go', () => {
+    const controls = player({ current: CHOICE, position: 100, duration: 3539 });
+    render(<PodcastsView podcasts={PODCASTS} player={controls} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open Dagsnytt 18 – 27. november in the player' }));
+    const position = screen.getByRole('slider', { name: 'Playback position' });
+    fireEvent.change(position, { target: { value: '600' } });
+    fireEvent.pointerCancel(position);
+    expect(controls.seek).toHaveBeenCalledWith(600);
+  });
+
   it('says so when the episode can’t be played', () => {
     const failed = player({ current: CHOICE, phase: 'failed' });
     render(<PodcastsView podcasts={PODCASTS} player={failed} />);

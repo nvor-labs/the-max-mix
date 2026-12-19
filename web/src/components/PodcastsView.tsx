@@ -244,6 +244,7 @@ function Player({
             style={{ '--range-progress': `${(shown / duration) * 100}%` } as CSSProperties}
             onChange={event => setScrub(Number(event.target.value))}
             onPointerUp={commit}
+            onPointerCancel={commit}
             onKeyUp={commit}
             onBlur={commit}
           />

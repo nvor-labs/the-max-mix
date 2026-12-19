@@ -15,13 +15,15 @@ export class UnplayableError extends Error {
 }
 
 /**
- * Gives `audio` the episode's audio. Returns what lets it go again. `loadHls` is for the tests. When hls.js cannot go
+ * Gives `audio` the episode's audio, which hls.js starts `from` seconds in. Returns what lets it go again. `loadHls` is
+ * for the tests. When hls.js cannot go
  * on (a fatal error it could not get over), the element gets an `error` event, as it does when it fails to play an
  * MP3, rather than stalling.
  */
 export async function attachSource(
   audio: HTMLAudioElement,
   source: Pick<PodcastPlayback, 'url' | 'format'>,
+  from: number,
   loadHls: () => Promise<HlsModule> = loadHlsJs
 ): Promise<() => void> {
   const release = () => {
@@ -34,7 +36,7 @@ export async function attachSource(
   }
   const { default: Hls } = await loadHls();
   if (!Hls.isSupported()) throw new UnplayableError('this browser cannot play HLS');
-  const hls = new Hls();
+  const hls = new Hls({ startPosition: from });
   let isDestroyed = false;
   const destroy = () => {
     if (isDestroyed) return;

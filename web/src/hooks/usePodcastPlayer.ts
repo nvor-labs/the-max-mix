@@ -151,6 +151,8 @@ export function usePodcastPlayer(onPlay: () => void): PodcastPlayer {
       if (!sessionRef.current?.release) return;
       debugLog('warn', 'podcasts', `The episode's audio failed (${element.error?.code ?? '?'})`);
       setPhase('failed');
+      setIsPlaying(false);
+      reporterOf()?.stopped();
     };
     const listeners: [string, () => void][] = [
       ['playing', onPlaying],
@@ -206,7 +208,7 @@ export function usePodcastPlayer(onPlay: () => void): PodcastPlayer {
         // NRK's progress now, which may be newer than the list's (another device played on).
         const from = startPosition(playback.progress ?? progressOf(episode, local));
         try {
-          session.release = await attachSource(element, playback);
+          session.release = await attachSource(element, playback, from);
         } catch (caught) {
           debugLog('warn', 'podcasts', `Can't play the episode: ${String(caught)}`);
           if (sessionRef.current === session) setPhase('failed');
