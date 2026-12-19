@@ -679,6 +679,10 @@ export const STRINGS = {
   'update.percent_short': { en: '{percent}%', nb: '{percent} %' },
   'update.working': { en: 'Still installing', nb: 'Installerer fortsatt' },
   'update.failed': { en: 'The update failed.', nb: 'Oppdateringen mislyktes.' },
+  'update.unreachable': {
+    en: 'Could not check for updates. The kiosk may be offline.',
+    nb: 'Kunne ikke se etter oppdateringer. Kiosken kan være uten nett.'
+  },
   'update.lost': { en: 'Lost the connection to the kiosk.', nb: 'Mistet forbindelsen til kiosken.' },
   'update.unanswered': { en: 'The kiosk service is not answering.', nb: 'Kiosktjenesten svarer ikke.' },
   'update.gave_up': {

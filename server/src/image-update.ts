@@ -273,6 +273,13 @@ function withFailed(state: UpdateState, version: string, now: number): UpdateSta
   return { ...state, failed, nightly: isTheNightRuns ? { at: now, result: 'rolled_back', version } : nightly };
 }
 
+/** What went wrong, for the journal: a failed fetch says only "fetch failed", and its cause has the code. */
+function failureReason(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  const code = (error.cause as { code?: unknown } | undefined)?.code;
+  return typeof code === 'string' ? `${error.message} (${code})` : error.message;
+}
+
 /** The channel with no look at the registry: its last answer, else stable. */
 async function knownChannel(io: Pick<UpdateIO, 'readText'>): Promise<RegistryChannel> {
   return (await readState(io)).channel ?? 'stable';
@@ -287,8 +294,12 @@ async function currentChannel(io: UpdateIO, shouldRemember: boolean): Promise<Re
   let answer: RegistryChannel | null;
   try {
     answer = await io.registry();
-  } catch {
+  } catch (error) {
     answer = null;
+    if (shouldRemember) {
+      const kept = state.channel ?? 'stable';
+      io.warn(`Could not ask the registry for the channel, so it stays ${kept}: ${failureReason(error)}`);
+    }
   }
   if (answer === null) return state.channel ?? 'stable';
   if (shouldRemember && answer !== state.channel) {
@@ -393,7 +404,8 @@ async function look(io: UpdateIO, shouldRemember: boolean): Promise<{ checked: C
   try {
     const pointer = await io.fetchText(pointerUrl(now.channel));
     url = pointer === null ? null : parsePointer(pointer);
-  } catch {
+  } catch (error) {
+    if (shouldRemember) io.warn(`Could not check for updates: ${failureReason(error)}`);
     return { checked: { ...now, result: 'unreachable', latest: null }, url: null };
   }
   if (url === null) return { checked: { ...now, result: 'none', latest: null }, url };
@@ -599,7 +611,18 @@ async function offer(io: UpdateIO): Promise<void> {
 /** How run was started: `manual` is Check for updates on the screen, `nightly` the run at 04:30. */
 type RunMode = 'manual' | 'nightly';
 
-/** Logs why a run that installed nothing did not. */
+/**
+ * kiosk-update.service's exit status when the channel could not be reached: update.ts tells the app so, which would
+ * otherwise call the Pi up to date.
+ */
+export const UNREACHABLE_STATUS = 75;
+
+/** The exit status of a manual run: UNREACHABLE_STATUS when it could not check, unless an earlier update waits. */
+export function exitStatus(done: Checked | null): number {
+  return done?.result === 'unreachable' && done.installed === null ? UNREACHABLE_STATUS : 0;
+}
+
+/** Logs why a run that installed nothing did not; one that could not check has said so already. */
 function logUnchanged(io: UpdateIO, done: Checked | null): void {
   if (done?.result === 'up-to-date') {
     io.log(`Up to date (${done.current ?? 'unknown version'}).`);

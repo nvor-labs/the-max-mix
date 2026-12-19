@@ -6,6 +6,7 @@ import {
   APP_RELEASE_ENV,
   apply,
   check,
+  exitStatus,
   giveUp,
   history,
   cmdlineWithRoot,
@@ -24,7 +25,8 @@ import {
   rollback,
   run,
   status,
-  STATE_FILE
+  STATE_FILE,
+  UNREACHABLE_STATUS
 } from './image-update.ts';
 import type { UpdateIO, UpdateState } from './image-update.ts';
 import type { Progress, Rauc, Slot } from './rauc.ts';
@@ -455,6 +457,32 @@ describe('run', () => {
     await run(io, 'nightly');
     expect(world.warnings).toEqual(['Could not update: The download broke off.']);
     expect(world.ran).toEqual([['/usr/bin/systemctl', 'restart', 'kiosk.service']]);
+  });
+
+  it('says why it could not check, and ends with a status of its own when nothing waits either', async () => {
+    const { io, world } = pi({ state: { channel: 'beta' } });
+    const timedOut = Object.assign(new Error('Connect Timeout Error'), { code: 'UND_ERR_CONNECT_TIMEOUT' });
+    const unreachable = () => Promise.reject(new TypeError('fetch failed', { cause: timedOut }));
+    io.registry = unreachable;
+    io.fetchText = unreachable;
+    const checked = await run(io, 'manual');
+    expect(checked?.result).toBe('unreachable');
+    expect(world.warnings).toEqual([
+      'Could not ask the registry for the channel, so it stays beta: fetch failed (UND_ERR_CONNECT_TIMEOUT)',
+      'Could not check for updates: fetch failed (UND_ERR_CONNECT_TIMEOUT)'
+    ]);
+    expect(exitStatus(checked)).toBe(UNREACHABLE_STATUS);
+
+    // An update installed earlier is offered all the same, so that run did something.
+    world.state.pending = { version: 'v1.0.1+bbb', slot: 'b', tried: false };
+    expect(exitStatus(await run(io, 'manual'))).toBe(0);
+    expect(world.state.offeredAt).toBe(world.now);
+
+    const online = pi();
+    online.world.remote.version = 'v1.0.0+aaa';
+    expect(exitStatus(await run(online.io, 'manual'))).toBe(0);
+    expect(online.world.warnings).toEqual([]);
+    expect(exitStatus(null)).toBe(0);
   });
 
   it('installs nothing until a new slot’s first boot is settled: the other slot is the way back', async () => {

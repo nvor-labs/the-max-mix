@@ -405,7 +405,8 @@ NodeSource's archive, since Debian trixie has Node 20.
 `WS /power/update` is a WebSocket on the same port. Connecting to it starts an update, and the service sends JSON text
 frames: `{"type":"log","line":"…"}` for each line of the journal (`journalctl --output short-iso`, so each carries its
 timestamp), `{"type":"error","line":"…"}` for journalctl's own complaints, and `{"type":"status","state":…}` with state
-`installing`, `installed` (with the version), `done` or `failed` (and a `message`). It then closes the connection.
+`installing`, `installed` (with the version), `done`, `unreachable` (it could not check: the channel did not answer, or
+the Pi has no network) or `failed` (and a `message`). It then closes the connection.
 
 It starts `journalctl --unit kiosk-update.service --follow` (from the second before, so nothing is missed), then
 `systemctl start kiosk-update.service`, which returns when the check and any install are done. Nothing reboots during
@@ -436,7 +437,8 @@ code path the timer, the screen and `kiosk-rollback` share:
   (`/usr/lib/the-max-mix/release.env`), the one waiting for a restart and the ones that failed here.
 - **Install.** `kiosk-update.service` (root) runs `rauc install` over D-Bus, streaming from the URL, and logs
   `Update progress: N% …` lines. `WS /power/update` starts that unit and streams its journal (above), and ends with
-  `installed` (with the version) or `done`. The tablet stays usable meanwhile.
+  `installed` (with the version), `done` or `unreachable`. The tablet stays usable meanwhile. A run that could not reach
+  the channel logs why and exits with status 75.
 - **Offer.** After an install, and for one waiting from before when someone checks or at 04:30, the updater sets
   `offeredAt` in its state. `GET /update/status` (no network, the app's origin only) says what waits and when it was offered; the app shows
   "Restarting to update" and counts down from 20 seconds. "Not now" leaves it installed until the next night's offer.
