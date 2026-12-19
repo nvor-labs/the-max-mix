@@ -19,7 +19,7 @@ const CHECK_LIMIT_MS = 15_000;
  * is not. Null when the active person has no phone linked (nothing tells they have gone), is heard, or when nobody
  * else or more than one other person is heard.
  */
-export function whoToSwitchTo(people: PersonOnKiosk[], phones: SavedPhone[]): string | null {
+export function whoToSwitchTo(people: readonly PersonOnKiosk[], phones: SavedPhone[]): string | null {
   const isHeard = (address: string) => phones.some(phone => phone.isHere && samePhone(address, phone.address));
   const active = people.find(person => person.active);
   if (!active?.phoneAddress || isHeard(active.phoneAddress)) return null;
@@ -29,7 +29,7 @@ export function whoToSwitchTo(people: PersonOnKiosk[], phones: SavedPhone[]): st
 }
 
 /** Whether a check could switch at all, before asking the Pi to listen. */
-function couldSwitch(people: PersonOnKiosk[]): boolean {
+function couldSwitch(people: readonly PersonOnKiosk[]): boolean {
   const active = people.find(person => person.active);
   return (
     Boolean(active?.phoneAddress) && people.some(person => !person.active && person.signedIn && person.phoneAddress)
