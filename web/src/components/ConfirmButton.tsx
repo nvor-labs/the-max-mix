@@ -28,7 +28,7 @@ export default function ConfirmButton({
         setArmed(true);
         timerRef.current = setTimeout(() => setArmed(false), CONFIRM_MS);
       }}
-      className={`modal-option settings-action ${className} flex items-center justify-center gap-2 rounded-2xl border font-bold active:scale-98 transition-all ${armed ? 'modal-confirm-armed' : ''}`}
+      className={`modal-option settings-action ${className} flex items-center justify-center gap-2 rounded-2xl border font-bold press transition-all ${armed ? 'modal-confirm-armed' : ''}`}
     >
       {icon}
       {armed ? confirmLabel : label}

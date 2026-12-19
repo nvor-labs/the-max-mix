@@ -57,7 +57,7 @@ export default function KioskSystem({ update }: Readonly<{ update: KioskUpdate }
           onClick={start}
           disabled={!version || isUpdating || busy}
           aria-label={t('about.check')}
-          className="modal-icon-button shrink-0 rounded-full border active:scale-90 flex items-center justify-center transition-all"
+          className="modal-icon-button shrink-0 rounded-full border press-deep flex items-center justify-center transition-all"
         >
           <RefreshCw className={`w-6 h-6 ${isUpdating ? 'animate-spin' : ''}`} aria-hidden="true" />
         </button>

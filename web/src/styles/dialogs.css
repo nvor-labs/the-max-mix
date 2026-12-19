@@ -28,8 +28,8 @@ body:has(.app-dialog[open]) {
 }
 .app-modal-panel {
   /*
-    Sized for fingers on the 7-inch kiosk, where 60 px is about 9 mm. Every modal builds on Tailwind's spacing and type
-    steps, so scaling those here enlarges padding, gaps, icons, row heights and text in all of them together.
+    Sized for fingers on the 7-inch kiosk, where 60 px is about 9 mm. Every modal builds on the spacing and type
+    steps of utilities.css, so scaling those here enlarges padding, gaps, icons, row heights and text in all of them together.
   */
   --spacing: 5px;
   --text-xs: 16px;
@@ -77,6 +77,9 @@ body:has(.app-dialog[open]) {
   object-fit: cover;
   display: grid;
   place-items: center;
+}
+.music-tabs {
+  gap: calc(var(--spacing) * 1.5);
 }
 .music-search {
   background: var(--surface-raised);
