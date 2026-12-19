@@ -18,7 +18,7 @@ test.describe('Speakers', { tag: '@speakers' }, () => {
       page
     }) => {
       const api = await fakeSpotify(page);
-      const pi = await fakeKioskOutputs(page, [airPlayOutput('Kitchen', 60), airPlayOutput('Lounge', 20)], ['Den']);
+      const pi = await fakeKioskOutputs(page, [airPlayOutput('Kitchen', 60), airPlayOutput('Lounge', 5)], ['Den']);
       await openSpotifyTab(page);
       await nav(page).getByRole('button', { name: 'Speakers' }).click();
       const view = page.getByRole('region', { name: 'Speakers' });
@@ -55,13 +55,13 @@ test.describe('Speakers', { tag: '@speakers' }, () => {
       await nav(page).getByRole('button', { name: 'Save' }).click();
       await expect(nav(page).getByRole('button', { name: 'Speakers' })).toBeVisible();
       expect(pi.routes.at(-1)).toEqual(['raop_sink.Kitchen.local.7000', 'raop_sink.Lounge.local.7000']);
-      expect(pi.volumes).toEqual([{ output: 'raop_sink.Kitchen.local.7000', volume: 25 }]);
+      expect(pi.volumes).toEqual([{ output: 'raop_sink.Kitchen.local.7000', volume: 10 }]);
       await expect(page.getByRole('button', { name: /^Speakers: Playing on 2 speakers/ })).toBeVisible();
 
       // Each playing speaker's own volume, on request.
       await view.getByRole('button', { name: 'Volumes' }).click();
       const lounge = view.getByRole('slider', { name: 'Lounge volume' });
-      await expect(lounge).toHaveValue('20');
+      await expect(lounge).toHaveValue('5');
       await lounge.fill('35');
       await expect.poll(() => pi.volumes.at(-1)).toEqual({ output: 'raop_sink.Lounge.local.7000', volume: 35 });
 
@@ -73,7 +73,7 @@ test.describe('Speakers', { tag: '@speakers' }, () => {
       await nav(page).getByRole('button', { name: 'Save' }).click();
       await expect(page.getByRole('button', { name: /^Speakers: Playing on Den/ })).toBeVisible();
       expect(pi.routes.at(-1)).toEqual(['kiosk_sonos']);
-      expect(pi.sonos).toEqual(['volume Den 25', 'stream Den']);
+      expect(pi.sonos).toEqual(['volume Den 10', 'stream Den']);
 
       // Moving to a Spotify speaker hands the sound back to the Pi's own output first, and the room stops.
       await view.getByRole('checkbox', { name: 'Test speaker' }).click();

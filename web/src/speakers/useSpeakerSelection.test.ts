@@ -141,10 +141,12 @@ describe('useSpeakerSelection with Sonos', () => {
     });
     await act(() => vi.advanceTimersByTimeAsync(0));
     expect(airplay.routeAudio).toHaveBeenCalledWith(['kiosk_sonos'], false);
-    expect(pi.setSonosVolume).toHaveBeenCalledWith('Bath', 25);
+    expect(pi.setSonosVolume).toHaveBeenCalledWith('Bath', 10);
     expect(pi.streamToSonos).toHaveBeenCalledWith('Bath');
     expect(pi.joinSonosGroup).toHaveBeenCalledWith('Kitchen', 'Bath');
     expect(setTabletVolume).toHaveBeenCalledWith(1);
+    // The slider moves the rooms from here on, not the tablet's own volume, which is now full.
+    expect(result.current.alongRoom).toBe('Bath');
     expect(given.playOnSonos).not.toHaveBeenCalled();
     expect(given.transfer).not.toHaveBeenCalled();
     expect(getKioskSonosLeader()).toBeNull();
@@ -156,6 +158,77 @@ describe('useSpeakerSelection with Sonos', () => {
     expect(result.current.confirmed).toEqual({ family: 'tablet', outputs: [], rooms: ['Bath', 'Kitchen'] });
     expect(result.current.alongRoom).toBe('Bath');
     expect(result.current.playingOn).toEqual({ speakers: 2 });
+  });
+
+  it('turns a room down before it plays even when its volume cannot be read', async () => {
+    pi.getSonosNow.mockRejectedValue(new Error('no answer'));
+    const { result } = renderHook(() => useSpeakerSelection(options()));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    act(() => result.current.toggle('sonos:Kitchen'));
+    act(() => {
+      void result.current.save();
+    });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(pi.setSonosVolume).toHaveBeenCalledWith('Kitchen', 10);
+    expect(pi.setSonosVolume.mock.invocationCallOrder[0]).toBeLessThan(
+      pi.streamToSonos.mock.invocationCallOrder[0] ?? 0
+    );
+  });
+
+  it('turns this tablet down again before its sound goes from the rooms to a speaker', async () => {
+    airplay.listAudioOutputs.mockResolvedValue({
+      outputs: [{ id: 'airplay.Mac', name: 'Mac', kind: 'airplay', volume: null, linked: false }],
+      legacy: false
+    });
+    groups = [group('Kitchen')];
+    streaming = ['Kitchen'];
+    const setTabletVolume = vi.fn().mockResolvedValue(undefined);
+    const given = options({ setTabletVolume });
+    const { result } = renderHook(() => useSpeakerSelection(given));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    act(() => result.current.toggle('output:airplay.Mac'));
+    act(() => {
+      void result.current.save();
+    });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(setTabletVolume.mock.calls).toEqual([[0.1]]);
+    expect(airplay.routeAudio).toHaveBeenCalledWith(['airplay.Mac'], false);
+    expect(setTabletVolume.mock.invocationCallOrder[0]).toBeLessThan(
+      airplay.routeAudio.mock.invocationCallOrder[0] ?? 0
+    );
+  });
+
+  it('turns this tablet down before a speaker joins after the rooms were stopped in the Sonos app', async () => {
+    airplay.listAudioOutputs.mockResolvedValue({
+      outputs: [{ id: 'airplay.Mac', name: 'Mac', kind: 'airplay', volume: 5, linked: false }],
+      legacy: false
+    });
+    groups = [group('Kitchen')];
+    streaming = ['Kitchen'];
+    const setTabletVolume = vi.fn().mockResolvedValue(undefined);
+    const given = options({ setTabletVolume });
+    const { result } = renderHook(() => useSpeakerSelection(given));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(result.current.alongRoom).toBe('Kitchen');
+    streaming = [];
+    await act(() => result.current.refresh());
+    expect(result.current.alongRoom).toBeNull();
+    act(() => result.current.toggle('output:airplay.Mac'));
+    act(() => {
+      void result.current.save();
+    });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(setTabletVolume.mock.calls).toEqual([[0.1]]);
+  });
+
+  it('keeps the rooms playing along when the Pi cannot say for a moment', async () => {
+    groups = [group('Kitchen')];
+    streaming = ['Kitchen'];
+    const { result } = renderHook(() => useSpeakerSelection(options()));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    pi.getStreamingRooms.mockRejectedValueOnce(new Error('no answer'));
+    await act(() => result.current.refresh());
+    expect(result.current.alongRoom).toBe('Kitchen');
   });
 
   it('hands the music over to the rooms when this tablet is unticked', async () => {

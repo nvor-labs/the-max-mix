@@ -216,6 +216,9 @@ while it is connected or was heard in the last two minutes; for the first 8 s of
    service runs `wpctl set-volume <sink> 0.40`. The AirPlay sink passes the volume on to the speaker itself, so it is the
    same volume the speaker's own app shows. Both use wpctl's cubic scale (the cube root of PipeWire's channel volumes),
    like any volume slider.
+   A speaker louder than 10% is turned down to that as the music starts going to it (`speakers.ts`), never up. An
+   AirPlay sink that was never linked says no volume and ignores one set on it, then starts at 100%, so the service looks
+   again right after linking it and turns it down as soon as it says one.
 
 The app still remembers its own choice (`maxmix.airplaySpeakers` in its storage); `linked` in `GET /speakers` is what
 the Pi confirms.

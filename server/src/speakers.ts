@@ -1,6 +1,7 @@
 // The chosen speakers: checked, saved to a file, and turned into PipeWire links.
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { writeAtomic } from './atomic-file.ts';
 import { parseAddress } from './bluetooth.ts';
 import { isEmptyPlan, linkedSinks, planRoutes } from './pipewire.ts';
@@ -24,7 +25,17 @@ export interface AudioGraph {
  * PipeWire forgets AirPlay speakers' volumes when it restarts and makes them again at 100%, and the watcher links the
  * saved choice again by itself, with no app to turn them down first.
  */
-const SAFE_START_VOLUME = 0.25;
+const SAFE_START_VOLUME = 0.1;
+
+/**
+ * An AirPlay sink says no volume until it is first linked, and drops one set before that (wpctl still answers 0), then
+ * starts at 100%. So its volume is looked for this often once it is linked, this many times; after that on each round of
+ * the watcher.
+ */
+const UNHEARD_MS = 100;
+const UNHEARD_READS = 20;
+/** The sinks that joined without saying a volume, and have not said one since, for each PipeWire. */
+const unheardSinks = new WeakMap<AudioGraph, Set<number>>();
 
 /**
  * The sinks PipeWire made for speakers: an AirPlay (RAOP) sink for each speaker it found on the network, and a Bluetooth
@@ -130,24 +141,48 @@ export async function saveSpeakers(file: string, choices: Choice[]): Promise<voi
 export async function route(pipewire: AudioGraph, choices: Choice[]): Promise<Plan> {
   const graph = await pipewire.graph();
   const plan = planRoutes(graph, choices);
-  if (!isEmptyPlan(plan)) {
-    await turnDownJoining(pipewire, graph, plan);
-    console.info(`Routing: link ${JSON.stringify(plan.connect)}, unlink ${JSON.stringify(plan.disconnect)}`);
-    await pipewire.apply(plan);
+  const unheard = unheardSinks.get(pipewire) ?? new Set<number>();
+  unheardSinks.set(pipewire, unheard);
+  if (isEmptyPlan(plan)) {
+    await turnDownHeard(pipewire, graph, unheard);
+    return plan;
+  }
+  const joining = joiningSinks(graph, plan);
+  await turnDown(pipewire, joining);
+  for (const sink of joining) if (sink.volume === null) unheard.add(sink.id);
+  console.info(`Routing: link ${JSON.stringify(plan.connect)}, unlink ${JSON.stringify(plan.disconnect)}`);
+  await pipewire.apply(plan);
+  for (let read = 0; read < UNHEARD_READS && unheard.size > 0; read += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    await turnDownHeard(pipewire, await pipewire.graph(), unheard);
+    // eslint-disable-next-line no-await-in-loop
+    if (unheard.size > 0) await sleep(UNHEARD_MS);
   }
   return plan;
 }
 
-/** Turns each speaker the plan starts sending sound to down to SAFE_START_VOLUME when it is louder; never up. */
-async function turnDownJoining(pipewire: AudioGraph, graph: Graph, plan: Plan): Promise<void> {
+/** The speakers the plan starts sending sound to. */
+function joiningSinks(graph: Graph, plan: Plan): Node[] {
   const portNode = new Map(graph.ports.map(port => [port.id, port.node]));
   const playing = new Set(graph.links.map(link => portNode.get(link.inputPort)));
   const joining = new Set(plan.connect.map(([, input]) => portNode.get(input)).filter(node => !playing.has(node)));
-  const loud = speakerSinks(graph).filter(
-    sink => joining.has(sink.id) && sink.volume !== null && sink.volume > SAFE_START_VOLUME
-  );
-  for (const sink of loud) {
-    console.info(`Routing: turning ${sink.description} down to ${SAFE_START_VOLUME * 100}% before it plays`);
+  return speakerSinks(graph).filter(sink => joining.has(sink.id));
+}
+
+/** Turns down the `unheard` sinks that say their volume now, and forgets them and the ones that are gone. */
+async function turnDownHeard(pipewire: AudioGraph, graph: Graph, unheard: Set<number>): Promise<void> {
+  if (unheard.size === 0) return;
+  const sinks = speakerSinks(graph).filter(sink => unheard.has(sink.id));
+  await turnDown(pipewire, sinks);
+  const waiting = new Set(sinks.filter(sink => sink.volume === null).map(sink => sink.id));
+  for (const id of unheard) if (!waiting.has(id)) unheard.delete(id);
+}
+
+/** Turns each of these speakers down to SAFE_START_VOLUME when it is louder; never up. */
+async function turnDown(pipewire: AudioGraph, sinks: readonly Node[]): Promise<void> {
+  for (const sink of sinks) {
+    if (sink.volume === null || sink.volume <= SAFE_START_VOLUME) continue;
+    console.info(`Routing: turning ${sink.description} down to ${SAFE_START_VOLUME * 100}% as it joins`);
     // eslint-disable-next-line no-await-in-loop
     await pipewire.setVolume(sink.id, SAFE_START_VOLUME);
   }
