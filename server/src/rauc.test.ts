@@ -149,9 +149,10 @@ describe('raucOverDbus', () => {
     const rauc = await raucOverDbus(bus);
     let isSettled = false;
     const installing = rauc.install('https://example.test/b.raucb', vi.fn());
-    void installing.finally(() => {
+    const settle = () => {
       isSettled = true;
-    });
+    };
+    void installing.catch(vi.fn()).finally(settle);
     await new Promise(resolve => setImmediate(resolve));
     handlers['NameOwnerChanged']?.('de.pengutronix.rauc', '', ':1.7');
     handlers['NameOwnerChanged']?.('org.bluez', ':1.3', '');
