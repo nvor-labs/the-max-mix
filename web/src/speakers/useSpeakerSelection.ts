@@ -9,6 +9,9 @@ import {
 } from '../audio/airplay';
 import type { AudioOutput } from '../audio/airplay';
 import { SAFE_START_VOLUME } from '../audio/safeVolume';
+import { DEFAULT_LANGUAGE } from '../i18n/language';
+import type { Language } from '../i18n/language';
+import { translate } from '../i18n/translate';
 import {
   controlSonos,
   findSonosOnPi,
@@ -37,7 +40,6 @@ import type { SpeakerChoice, SpeakerKey } from './selection';
 /** After Save, where the music plays is read again this often, at most CONFIRM_READS times, until it shows the change. */
 const CONFIRM_MS = 1000;
 const CONFIRM_READS = 8;
-const NOT_CONFIRMED = 'The speakers did not take the change.';
 /**
  * While the view shows, Spotify's device list is read again this often: Spotify drops a phone whose Spotify app sleeps
  * and lists it again once it wakes, and nothing else says so.
@@ -149,7 +151,8 @@ export interface SpeakerSelectionOptions {
   open: boolean;
   /**
    * Someone can see the open view (the screen is awake and shows it). It stays open through screen sleep and on the
-   * Dashboard, and Spotify's devices are read again only while it is seen. True when left out.
+   * Dashboard, and Spotify's devices are read again, and the Pi's word of Sonos changes heard, only while it is seen.
+   * True when left out.
    */
   visible?: boolean;
   browserDeviceId: string | null;
@@ -168,6 +171,11 @@ export interface SpeakerSelectionOptions {
    * to full when they start; their own volume, turned down first, is what the slider then moves.
    */
   setTabletVolume?: (volume: number) => Promise<unknown>;
+  /**
+   * The tablet's language, for the errors it says. The page passes it, as it is called above the page's own
+   * LanguageContext; English when left out.
+   */
+  language?: Language;
 }
 
 /**
@@ -184,7 +192,8 @@ export function useSpeakerSelection({
   transfer,
   playOnSonos,
   leaveSonos,
-  setTabletVolume
+  setTabletVolume,
+  language = DEFAULT_LANGUAGE
 }: SpeakerSelectionOptions) {
   const [devices, setDevices] = useState<SpotifyDevice[] | null>(null);
   const [groups, setGroups] = useState<PiSonosGroup[] | null>(null);
@@ -274,12 +283,22 @@ export function useSpeakerSelection({
     if (onKiosk && !openAtStart) void readGroups();
   }, [onKiosk, openAtStart, readGroups]);
   // While the view shows, or rooms play along with this tablet (its slider moves them), rooms joining or leaving and the
-  // stream starting or stopping (here or in the Sonos app) are read again as the Pi reports them.
+  // stream starting or stopping (here or in the Sonos app) are read again as the Pi reports them: only while someone can
+  // see it, and read again at once when they can again.
   const isAlong = streaming.length > 0;
+  const missedRef = useRef(false);
   useEffect(() => {
     if (!onKiosk || (!open && !isAlong)) return;
+    if (!visible) {
+      missedRef.current = true;
+      return;
+    }
+    if (missedRef.current) {
+      missedRef.current = false;
+      void readGroups();
+    }
     return watchSonosOnPi(() => void readGroups());
-  }, [onKiosk, open, isAlong, readGroups]);
+  }, [onKiosk, open, isAlong, visible, readGroups]);
 
   // Where the music plays now: a Sonos group the kiosk started, else this tablet with the outputs the Pi says it sends
   // the sound to (or, from an older Pi, the ones this page last chose), else the Connect device Spotify names.
@@ -379,7 +398,7 @@ export function useSpeakerSelection({
       await carryOut(confirmedRef.current, target);
       // Taking every Sonos room out stops the music there; nothing else is left to show it.
       const stopped = target.family === 'sonos' && target.rooms.length === 0;
-      if (!stopped && !(await confirm(target))) throw new Error(NOT_CONFIRMED);
+      if (!stopped && !(await confirm(target))) throw new Error(translate('speakers.not_confirmed', language));
       setDraft(null);
       return true;
     } catch (caught) {

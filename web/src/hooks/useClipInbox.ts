@@ -42,9 +42,10 @@ export interface ClipInboxState {
 
 /**
  * The kiosk's clip inbox, read from countdown-server every CLIP_INBOX_POLL_MS while `enabled`, and again each time
- * `open` (the Messages tab) turns true. A missed answer keeps the last one.
+ * `open` (the Messages tab) turns true. While `paused` (the screen asleep) it reads nothing and keeps what it has, and
+ * reads at once when it carries on. A missed answer keeps the last one.
  */
-export function useClipInbox(enabled: boolean, open: boolean): ClipInboxState {
+export function useClipInbox(enabled: boolean, open: boolean, paused = false): ClipInboxState {
   const [available, setAvailable] = useState(storedAvailable);
   const [clips, setClips] = useState<readonly InboxClip[] | null>(null);
   const [asked, setAsked] = useState(0);
@@ -54,7 +55,7 @@ export function useClipInbox(enabled: boolean, open: boolean): ClipInboxState {
   const refresh = useCallback(() => setAsked(count => count + 1), []);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || paused) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const read = async () => {
@@ -77,7 +78,7 @@ export function useClipInbox(enabled: boolean, open: boolean): ClipInboxState {
       clearTimeout(timer);
     };
     // Opening the tab reads it again at once (closing it too, which does no harm).
-  }, [enabled, open, asked]);
+  }, [enabled, open, paused, asked]);
 
   const markHeard = useCallback((id: string) => {
     setClips(current => current?.map(clip => (clip.id === id ? { ...clip, heard: true } : clip)) ?? null);

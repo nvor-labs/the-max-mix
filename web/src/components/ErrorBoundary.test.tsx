@@ -169,6 +169,30 @@ describe('ErrorBoundary', () => {
     expect(screen.getByRole('button', { name: 'Tapped 1' })).toBeInTheDocument();
   });
 
+  it('shows a sheet that fails in a dialog of its own, which closes the sheet, leaving the tab behind it as it was', () => {
+    const onDismiss = vi.fn();
+    render(
+      <>
+        <p>The queue</p>
+        <ErrorBoundary name="music" onDismiss={onDismiss}>
+          <Fragile />
+        </ErrorBoundary>
+      </>
+    );
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveClass('app-dialog');
+    expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong here.');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(document.querySelector('.tab-failed')).toBeNull();
+    expect(screen.getByText('The queue')).toBeInTheDocument();
+
+    broken = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onDismiss).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tapped 0' })).toBeInTheDocument();
+  });
+
   it('keeps the message while its resetKey stays the same', () => {
     const { rerender } = render(
       <ErrorBoundary name="spotify" resetKey="alice">

@@ -11,7 +11,8 @@ const ROLL_ACROSS_HOLD_MS = 1500;
  * Every so often rolls a line cut short across, to its end and back, so the whole of it is read in turn: only a
  * transform, which the Pi's GPU composites. The ref goes on the words; the element around them is the box that cuts
  * them off, and it carries data-rolling while they roll, for the style sheet to set their "…" aside. A line that fits
- * is left alone, as is every line when less motion is asked for.
+ * is left alone, as is every line when less motion is asked for, or while an element of the page carries data-asleep.
+ * `enabled` false stops its clock altogether.
  */
 export function useRollAcross(enabled = true) {
   const nameRef = useRef<HTMLSpanElement>(null);
@@ -21,6 +22,8 @@ export function useRollAcross(enabled = true) {
     if (!enabled || !name || !box) return;
     let rolling: Animation | undefined;
     const roll = () => {
+      // Asleep, the screen shows nothing, so the line is neither measured nor moved.
+      if (document.querySelector('[data-asleep]') !== null) return;
       const overflow = name.scrollWidth - name.clientWidth;
       if (
         overflow < 1 ||
