@@ -184,6 +184,29 @@ describe('useSonosPlayer', () => {
     expect(result.current.error).toBe('Sonos: the speaker did not answer in time.');
   });
 
+  it('moves the position on each second while the group plays, without drawing the hook again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let renders = 0;
+    const hook = renderHook(() => {
+      renders += 1;
+      return useSonosPlayer();
+    });
+    act(() => setKioskSonosLeader('Kitchen'));
+    await waitFor(() => expect(hook.result.current.playback).not.toBeNull());
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    const { position } = hook.result.current;
+    const start = position.get();
+    expect(start).toBeGreaterThanOrEqual(30_000);
+    const before = renders;
+    const moves = vi.fn();
+    const stop = position.subscribe(moves);
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    stop();
+    expect(moves).toHaveBeenCalled();
+    expect(position.get()).toBeGreaterThanOrEqual(start + 2000);
+    expect(renders).toBe(before);
+  });
+
   it('sends the volume once the slider rests', async () => {
     const { result } = await follow();
     vi.useFakeTimers();

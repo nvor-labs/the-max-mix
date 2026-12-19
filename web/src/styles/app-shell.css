@@ -35,6 +35,31 @@
   padding: 0 32px;
   font-size: 20px;
 }
+/* Asleep (TabletView.tsx), nothing is seen, so nothing animates: each animation carries on from where it held on waking. */
+[data-asleep] * {
+  /* stylelint-disable-next-line declaration-no-important -- each `animation` shorthand sets the play state running again */
+  animation-play-state: paused !important;
+}
+/* The whole page failed (App.tsx): the message and a large Reload over the full screen. */
+.app-failed {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 32px;
+  padding: 32px;
+  background: var(--page);
+  color: var(--ink);
+  font-size: 24px;
+  text-align: center;
+}
+.app-failed .button {
+  min-height: 96px;
+  padding: 0 48px;
+  font-size: 24px;
+}
 @media (height <= 640px) {
   .tablet-container {
     --float-bar: 48px;

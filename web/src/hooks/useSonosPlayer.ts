@@ -21,6 +21,8 @@ import type { PiSonosNow, SonosAction } from '../sonos/kiosk';
 import type { PlaybackState, Track } from '../types';
 import { debugLog } from '../utils/debugLog';
 import { errorMessage } from '../utils/errorMessage';
+import type { PositionStore } from './positionStore';
+import { createPositionStore, useMovingPosition } from './positionStore';
 
 /** How often the group is read while it plays and someone may be watching. */
 const PLAYING_POLL_MS = 5000;
@@ -43,8 +45,10 @@ export interface SonosPlayer {
   active: boolean;
   /** The group's name, e.g. "Kitchen + 1", once read. */
   name: string | null;
-  /** The group's playback in the shape the player shows; null until read. */
+  /** The group's playback in the shape the player shows, its progress as last read; null until read. */
   playback: PlaybackState | null;
+  /** Where the group's song is now, in ms, moving on each second while it plays without drawing the hook again. */
+  position: PositionStore;
   /** The songs the group plays next, from its Sonos queue. */
   next: Track[];
   error: string | null;
@@ -76,21 +80,26 @@ interface Reading {
 
 const NO_TRACKS: Track[] = [];
 
+/** Where `reading`'s song is at `now`, moved on from the read while it plays. */
+function positionOf({ now: status, at }: Reading, now: number): number {
+  const duration = status.track?.durationMs;
+  const progress = status.positionMs + (status.playing ? Math.max(0, now - at) : 0);
+  return duration ? Math.min(duration, progress) : progress;
+}
+
 function toPlaybackState(
   room: string,
   name: string,
   reading: Reading,
   art: string | null,
-  volume: number | null,
-  now: number
+  volume: number | null
 ): PlaybackState {
   const { now: status } = reading;
   const track = status.track;
   const duration = track?.durationMs;
-  const progress = status.positionMs + (status.playing ? Math.max(0, now - reading.at) : 0);
   return {
     is_playing: status.playing,
-    progress_ms: duration ? Math.min(duration, progress) : progress,
+    progress_ms: positionOf(reading, reading.at),
     device: {
       id: `sonos:${room}`,
       name,
@@ -141,7 +150,6 @@ export function useSonosPlayer(): SonosPlayer {
   // The artwork read for a song (by artKey), as an object URL.
   const [artwork, setArtwork] = useState<{ key: string; url: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [now, setNow] = useState(0);
   const [readVersion, setReadVersion] = useState(0);
   const volumeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -194,7 +202,6 @@ export function useSonosPlayer(): SonosPlayer {
         const at = Date.now();
         setReading({ now: status, at });
         setVolume(status.volume);
-        setNow(at);
         setError(null);
         reads++;
         failures = 0;
@@ -252,12 +259,10 @@ export function useSonosPlayer(): SonosPlayer {
   }, [artKey, leader]);
   const art = artKey && artwork?.key === artKey ? artwork.url : null;
 
-  // The position moves on each second between reads while the group plays.
-  useEffect(() => {
-    if (!playing || slowPolling) return;
-    const tick = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(tick);
-  }, [playing, slowPolling]);
+  // The position moves on each second between reads while the group plays, and someone may be watching.
+  const [position] = useState(createPositionStore);
+  const positionAt = useCallback((now: number) => (reading ? positionOf(reading, now) : 0), [reading]);
+  useMovingPosition(position, positionAt, playing && !slowPolling);
 
   // The read again after a control, which must not land once the player is gone.
   const rereadTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -360,7 +365,8 @@ export function useSonosPlayer(): SonosPlayer {
   return {
     active: leader !== null,
     name,
-    playback: leader && reading ? toPlaybackState(leader, name ?? leader, reading, art, volume, now) : null,
+    playback: leader && reading ? toPlaybackState(leader, name ?? leader, reading, art, volume) : null,
+    position,
     next,
     error,
     togglePlay,

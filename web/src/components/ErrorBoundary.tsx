@@ -85,6 +85,8 @@ interface Props {
    * the page, where it would take room from the tab behind.
    */
   onDismiss?: () => void;
+  /** Shows in place of what it holds when that fails, instead of the message and its button. */
+  fallback?: ReactNode;
   children?: ReactNode;
 }
 
@@ -129,11 +131,12 @@ export default class ErrorBoundary extends Component<Props, State> {
   override render(): ReactNode {
     // What it holds was unmounted when it failed, so drawing it again mounts it afresh.
     const { failed, notLoaded } = this.state;
-    const fallback = this.props.onDismiss ? (
-      <FailedSheet notLoaded={notLoaded} onRetry={this.retry} onDismiss={this.dismiss} />
-    ) : (
-      <Failed notLoaded={notLoaded} onRetry={this.retry} />
-    );
+    let fallback: ReactNode = this.props.fallback;
+    if (fallback === undefined && this.props.onDismiss) {
+      fallback = <FailedSheet notLoaded={notLoaded} onRetry={this.retry} onDismiss={this.dismiss} />;
+    } else if (fallback === undefined) {
+      fallback = <Failed notLoaded={notLoaded} onRetry={this.retry} />;
+    }
     return failed ? fallback : this.props.children;
   }
 }

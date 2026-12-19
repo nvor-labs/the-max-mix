@@ -15,6 +15,7 @@ import * as kioskLights from '../lights/kiosk';
 import { QUIET_DIM_MS } from '../hooks/useScreenSleep';
 import { DEFAULT_LYRICS_STYLE, getLyricsStyle, setLyricsStyle } from '../utils/lyricsStyle';
 import { renderOnSpotifyTab } from '../test/onSpotifyTab';
+import { createPositionStore } from '../hooks/positionStore';
 import TabletView from './TabletView';
 
 const player = vi.hoisted(() => {
@@ -61,9 +62,12 @@ const sonos = vi.hoisted(() => {
 const nearbyBikes = vi.hoisted(() => ({ current: null as StoredBikes | null }));
 vi.mock('../bikes/useBikes', () => ({ useBikes: () => nearbyBikes.current }));
 
-const clipInbox = vi.hoisted(() => ({ available: false, unread: 0 }));
+const clipInbox = vi.hoisted(() => ({ available: false, unread: 0, paused: false }));
 vi.mock('../hooks/useClipInbox', () => ({
-  useClipInbox: () => ({ ...clipInbox, clips: [], refresh: vi.fn(), markHeard: vi.fn(), remove: vi.fn() })
+  useClipInbox: (_enabled: boolean, _open: boolean, paused = false) => {
+    clipInbox.paused = paused;
+    return { ...clipInbox, clips: [], refresh: vi.fn(), markHeard: vi.fn(), remove: vi.fn() };
+  }
 }));
 vi.mock('../utils/kioskCamera', async importOriginal => ({
   ...(await importOriginal<typeof import('../utils/kioskCamera')>()),
@@ -95,7 +99,8 @@ vi.mock('./MessagesView', () => ({
     );
   }
 }));
-// The wizard has its own tests; here it says what it was opened for.
+// The wizard has its own tests; here it says what it was opened for, or fails to draw.
+const personWizard = vi.hoisted(() => ({ fails: false }));
 vi.mock('./setup/PersonWizard', () => ({
   default: ({
     task,
@@ -105,18 +110,33 @@ vi.mock('./setup/PersonWizard', () => ({
     task: { kind: string; person?: { spotifyId: string } };
     onDone: () => void;
     onClose: () => void;
-  }) => (
-    <div role="dialog" aria-label="Wizard" data-kind={task.kind} data-person={task.person?.spotifyId}>
-      <button type="button" onClick={onDone}>
-        Fake done
-      </button>
-      <button type="button" onClick={onClose}>
-        Fake cancel
-      </button>
-    </div>
-  )
+  }) => {
+    if (personWizard.fails) throw new Error('The wizard broke');
+    return (
+      <div role="dialog" aria-label="Wizard" data-kind={task.kind} data-person={task.person?.spotifyId}>
+        <button type="button" onClick={onDone}>
+          Fake done
+        </button>
+        <button type="button" onClick={onClose}>
+          Fake cancel
+        </button>
+      </div>
+    );
+  }
 }));
 vi.mock('../hooks/useSpotifyPlayer', () => ({ useSpotifyPlayer: () => player.current }));
+// Counts the times the whole page draws: it asks once each time.
+const pageDraws = vi.hoisted(() => ({ count: 0 }));
+vi.mock('../hooks/useOnlineStatus', async importOriginal => {
+  const online = await importOriginal<typeof import('../hooks/useOnlineStatus')>();
+  return {
+    ...online,
+    useIsOffline: (error: string | null | undefined) => {
+      pageDraws.count += 1;
+      return online.useIsOffline(error);
+    }
+  };
+});
 vi.mock('../spotify/api', () => api);
 const people = vi.hoisted(() => ({
   peopleOnKiosk: vi.fn((): unknown[] => []),
@@ -174,6 +194,7 @@ function setSonos(overrides: Record<string, unknown> = {}) {
     active: false,
     name: null,
     playback: null,
+    position: createPositionStore(),
     next: [],
     error: null,
     togglePlay: vi.fn().mockResolvedValue(true),
@@ -193,6 +214,7 @@ function setSonos(overrides: Record<string, unknown> = {}) {
 function setPlayer(overrides: Record<string, unknown> = {}) {
   player.current = {
     playbackState: { is_playing: false, item: track, device: { name: 'Kitchen' } },
+    position: createPositionStore(),
     isAuthenticated: true,
     isConnecting: false,
     // The kiosk's player is ready, and another device (Kitchen) plays.
@@ -533,15 +555,15 @@ describe('TabletView', () => {
     expect(search('Settings')).toBeNull();
   });
 
-  it('draws the tab bar of the tab that shows, and the Dashboard’s own, but none on the other hidden tabs', async () => {
+  it('draws only the tab bar of the tab that shows, the hidden Dashboard’s too', async () => {
     render(<TabletView />);
     await flush();
     const bars = () => document.querySelectorAll('.dashboard-bar').length;
     expect(bars()).toBe(1);
     fireEvent.click(screen.getByRole('tab', { name: 'Spotify' }));
-    expect(bars()).toBe(2);
+    expect(bars()).toBe(1);
     fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
-    expect(bars()).toBe(2);
+    expect(bars()).toBe(1);
     expect(within(screen.getByRole('tabpanel', { name: 'Settings' })).getByRole('banner')).toBeInTheDocument();
   });
 
@@ -551,6 +573,21 @@ describe('TabletView', () => {
     render(<TabletView />);
     expect(document.querySelector('.dashboard-clock')).toHaveTextContent(/^\s*16:46\s*$/);
     expect(document.querySelector('.dashboard-clock')).not.toHaveTextContent(/AM|PM/i);
+  });
+
+  it('moves the song along as its position moves, without drawing the whole page again', async () => {
+    const position = createPositionStore();
+    const song = { ...track, duration_ms: 200_000 };
+    setPlayer({ playbackState: { ...playing, item: song, progress_ms: 5000 }, position });
+    act(() => position.set(5000));
+    renderOnSpotifyTab(<TabletView />);
+    await flush();
+    const nowPlaying = screen.getByRole('region', { name: 'Now playing' });
+    expect(within(nowPlaying).getByText('0:05')).toBeInTheDocument();
+    const draws = pageDraws.count;
+    act(() => position.set(65_000));
+    expect(within(nowPlaying).getByText('1:05')).toBeInTheDocument();
+    expect(pageDraws.count).toBe(draws);
   });
 
   it('shows the playing device and loads the queue', async () => {
@@ -627,6 +664,21 @@ describe('TabletView', () => {
     expect(screen.getByRole('button', { name: 'Navy' })).toHaveAttribute('aria-pressed', 'true');
     expect(localStorage.getItem('maxmix.themeColour')).toBe('navy');
     localStorage.removeItem('maxmix.themeColour');
+  });
+
+  it("reads the cover's colours only while Dynamic is on", async () => {
+    localStorage.setItem('maxmix.dynamicColour', 'off');
+    setPlayer({ playbackState: playing });
+    renderOnSpotifyTab(<TabletView />);
+    await flush();
+    expect(palette.extractArtColours).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    fireEvent.click(
+      within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('button', { name: 'Appearance' })
+    );
+    fireEvent.click(screen.getByRole('switch', { name: 'Dynamic' }));
+    await flush();
+    expect(palette.extractArtColours).toHaveBeenCalledExactlyOnceWith('http://art/a.jpg');
   });
 
   it('has Dynamic on over the picked colour, and turns it off and on again', async () => {
@@ -919,6 +971,27 @@ describe('TabletView', () => {
     });
   });
 
+  it('closes a sheet that failed to draw with its error, so it does not come back by itself', async () => {
+    personWizard.fails = true;
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      setPlayer({ problem: { message: 'No Soloist key', recovery: 'soloist-key' } });
+      renderOnSpotifyTab(<TabletView />);
+      await flush();
+      fireEvent.click(screen.getByRole('button', { name: 'Add key' }));
+      const failed = screen.getByRole('dialog', { name: 'Something went wrong here.' });
+      personWizard.fails = false;
+      fireEvent.click(within(failed).getByRole('button', { name: 'Close' }));
+      expect(screen.queryByRole('dialog', { name: 'Something went wrong here.' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('dialog', { name: 'Wizard' })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Add key' }));
+      expect(screen.getByRole('dialog', { name: 'Wizard' })).toBeInTheDocument();
+    } finally {
+      consoleError.mockRestore();
+      personWizard.fails = false;
+    }
+  });
+
   it('keeps refresh busy and prevents duplicate requests', async () => {
     let finish = () => {};
     setPlayer({ error: 'Playback failed' });
@@ -1071,7 +1144,7 @@ describe('TabletView', () => {
     expect(screen.getByRole('tab', { name: 'Dashboard' })).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('keeps the Dashboard, The Max Mix on a kiosk without a name of its own, mounted while another tab shows', async () => {
+  it('keeps the Dashboard mounted while another tab shows', async () => {
     renderOnSpotifyTab(<TabletView />);
     await flush();
     expect(screen.getByRole('tabpanel', { name: 'Spotify' })).toBeVisible();
@@ -1079,7 +1152,6 @@ describe('TabletView', () => {
     const dashboardId = screen.getByRole('tab', { name: 'Dashboard' }).getAttribute('aria-controls') ?? '';
     const dashboard = defined(document.querySelector<HTMLElement>(`#${dashboardId}`));
     expect(dashboard).not.toBeVisible();
-    expect(within(dashboard).getByText('The Max Mix.')).toBeInTheDocument();
     expect(within(dashboard).getByText('Notice board')).toBeInTheDocument();
   });
 
@@ -1648,6 +1720,86 @@ describe('TabletView', () => {
         expect(screen.getByRole('dialog', { name: 'Problems' })).toBeInTheDocument();
         await minutes(1);
         expect(screen.getByRole('dialog', { name: 'Sleep screen' })).toBeInTheDocument();
+      });
+
+      it('marks the page asleep, which holds its animations, and stops reading the messages until it wakes', async () => {
+        vi.useFakeTimers({ now: new Date('2026-01-01T23:00:00') });
+        localStorage.setItem('maxmix.quietHours', JSON.stringify({ on: true, start: 22 * 60, end: 7 * 60 }));
+        const { container } = render(<TabletView />);
+        const page = defined(container.querySelector('.tablet-container'));
+        expect(page).not.toHaveAttribute('data-asleep');
+        await minutes(1);
+        expect(page).toHaveAttribute('data-asleep');
+        expect(clipInbox.paused).toBe(true);
+        fireEvent.click(screen.getByRole('button', { name: 'Wake the screen' }));
+        expect(page).not.toHaveAttribute('data-asleep');
+        expect(clipInbox.paused).toBe(false);
+      });
+
+      it('stays asleep when quiet hours end with a sheet left open, and when music starts on a phone', async () => {
+        vi.useFakeTimers({ now: new Date('2026-01-01T06:58:00') });
+        localStorage.setItem('maxmix.quietHours', JSON.stringify({ on: true, start: 22 * 60, end: 7 * 60 }));
+        setPlayer({ browserDeviceId: 'web-1', playbackState: null, error: 'Device offline' });
+        const { rerender } = renderOnSpotifyTab(<TabletView />);
+        await flush();
+        fireEvent.click(screen.getByRole('button', { name: 'Problems' }));
+        await minutes(1);
+        expect(screen.getByRole('dialog', { name: 'Sleep screen' })).toBeInTheDocument();
+        await minutes(3);
+        expect(screen.getByRole('dialog', { name: 'Sleep screen' })).toBeInTheDocument();
+        setPlayer({
+          browserDeviceId: 'web-1',
+          isPlayerActive: false,
+          playbackState: { is_playing: true, item: track, device: { id: 'phone', name: 'Phone' } }
+        });
+        rerender(<TabletView />);
+        await flush();
+        expect(screen.getByRole('dialog', { name: 'Sleep screen' })).toBeInTheDocument();
+        // The kiosk's own player taking the music over wakes it.
+        setPlayer({
+          browserDeviceId: 'web-1',
+          isPlayerActive: true,
+          playbackState: { is_playing: true, item: track, device: { id: 'web-1', name: 'Kiosk' } }
+        });
+        rerender(<TabletView />);
+        await flush();
+        expect(screen.queryByRole('dialog', { name: 'Sleep screen' })).not.toBeInTheDocument();
+      });
+
+      it('does not switch person while asleep with the sign-in wizard left open', async () => {
+        vi.useFakeTimers({ now: new Date('2026-01-01T23:00:00') });
+        localStorage.setItem('maxmix.quietHours', JSON.stringify({ on: true, start: 22 * 60, end: 7 * 60 }));
+        const person = (spotifyId: string, active: boolean) => ({
+          spotifyId,
+          name: spotifyId,
+          imageUrl: '',
+          phoneAddress: `phone-${spotifyId}`,
+          signedIn: true,
+          active
+        });
+        people.peopleOnKiosk.mockReturnValue([person('max', true), person('anna', false)]);
+        people.readBluetoothReport.mockResolvedValue({
+          phones: [{ address: 'phone-anna', name: '', isHere: true }],
+          presenceChecking: false
+        });
+        try {
+          setPlayer({
+            browserDeviceId: 'web-1',
+            playbackState: null,
+            problem: { message: 'No key', recovery: 'soloist-key' }
+          });
+          renderOnSpotifyTab(<TabletView />);
+          await flush();
+          fireEvent.click(screen.getByRole('button', { name: 'Add key' }));
+          await minutes(1);
+          expect(screen.getByRole('dialog', { name: 'Sleep screen' })).toBeInTheDocument();
+          await minutes(6);
+          expect(people.readBluetoothReport).toHaveBeenCalled();
+          expect(people.switchPerson).not.toHaveBeenCalled();
+        } finally {
+          people.peopleOnKiosk.mockReturnValue([]);
+          people.readBluetoothReport.mockReset();
+        }
       });
 
       it('keeps the screen on and bright while music plays', async () => {

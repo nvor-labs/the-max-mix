@@ -50,6 +50,7 @@ function advanceToSleep() {
 interface Props {
   enabled: boolean;
   keepAwake: boolean;
+  wakeFromSleep: boolean;
   onDashboard: boolean;
   sleepMs: number | null;
   quiet: boolean;
@@ -57,7 +58,14 @@ interface Props {
   dimTapThrough?: boolean;
 }
 
-const DEFAULTS: Props = { enabled: true, keepAwake: false, onDashboard: true, sleepMs: SLEEP_MS, quiet: false };
+const DEFAULTS: Props = {
+  enabled: true,
+  keepAwake: false,
+  wakeFromSleep: false,
+  onDashboard: true,
+  sleepMs: SLEEP_MS,
+  quiet: false
+};
 
 function renderSleep(props: Partial<Props> = {}) {
   const hook = renderHook((p: Props) => useScreenSleep(p), { initialProps: { ...DEFAULTS, ...props } });
@@ -270,9 +278,19 @@ describe('useScreenSleep', () => {
     const { result, rerender } = renderSleep();
     advanceToSleep();
     expect(result.current.asleep).toBe(true);
-    rerender({ keepAwake: true });
+    rerender({ keepAwake: true, wakeFromSleep: true });
     expect(result.current.asleep).toBe(false);
     expect(screenSleep.wakeDisplay).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays asleep for what only keeps an awake screen on, as a sheet left open when quiet hours end', () => {
+    const { result, rerender } = renderSleep({ quiet: true });
+    advance(QUIET_SLEEP_MS);
+    expect(result.current.asleep).toBe(true);
+    rerender({ quiet: false, keepAwake: true });
+    advance(IDLE_MS * 3);
+    expect(result.current.asleep).toBe(true);
+    expect(screenSleep.wakeDisplay).not.toHaveBeenCalled();
   });
 
   it('dims when the delay is off, and never sleeps', () => {

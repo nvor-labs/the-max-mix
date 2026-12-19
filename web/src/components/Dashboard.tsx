@@ -13,6 +13,7 @@ import type {
 import { useArrivalsTransition } from '../utils/arrivalsTransition';
 import Backdrop from './dashboard/Backdrop';
 import BoardSlot from './dashboard/BoardSlot';
+import ErrorBoundary from './ErrorBoundary';
 import { TURN_MS } from './dashboard/carousel';
 import TabBar from './dashboard/TabBar';
 import RailPages from './dashboard/RailPages';
@@ -116,29 +117,32 @@ export default function Dashboard({
       >
         <div className="dashboard-panel">
           <Backdrop url={backdrop ?? fallbackBackdrop} />
-          <TabBar {...tabBar} />
-          <main className="dashboard-main">
-            <div className="dashboard-rail">
-              <WeatherBlock {...weather} time={time} trend={hourly} />
-              <RailPages
-                notices={notices.notices}
-                lineStatus={lineStatus}
-                subwayStatus={subwayStatus}
-                incidents={incidents}
-                days={outlook?.days}
-                time={time}
-              />
-            </div>
-            <div className="dashboard-stage">
-              <div className="dashboard-sky" />
-              <div className="dashboard-departures">
-                <div className="dashboard-departures-track">
-                  {left && <BoardSlot slot={0} board={left} transition={transition} />}
-                  {right && <BoardSlot slot={1} board={right} transition={transition} />}
+          {/* Only the shown Dashboard draws its bar; what is under it fails on its own, leaving the bar to leave by. */}
+          {tabBar.active === 'dashboard' && <TabBar {...tabBar} />}
+          <ErrorBoundary name="dashboard" resetKey={tabBar.active}>
+            <main className="dashboard-main">
+              <div className="dashboard-rail">
+                <WeatherBlock {...weather} time={time} trend={hourly} />
+                <RailPages
+                  notices={notices.notices}
+                  lineStatus={lineStatus}
+                  subwayStatus={subwayStatus}
+                  incidents={incidents}
+                  days={outlook?.days}
+                  time={time}
+                />
+              </div>
+              <div className="dashboard-stage">
+                <div className="dashboard-sky" />
+                <div className="dashboard-departures">
+                  <div className="dashboard-departures-track">
+                    {left && <BoardSlot slot={0} board={left} transition={transition} />}
+                    {right && <BoardSlot slot={1} board={right} transition={transition} />}
+                  </div>
                 </div>
               </div>
-            </div>
-          </main>
+            </main>
+          </ErrorBoundary>
         </div>
       </div>
     </div>

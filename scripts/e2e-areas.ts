@@ -22,7 +22,7 @@ export const AREAS: Area[] = [
       /^web\/src\/components\/AlbumArtPlayer/,
       /^web\/src\/components\/(Person(Face|Switcher)|SongProof|QrCode)/,
       /^web\/src\/spotify\/songProof/,
-      /^web\/src\/hooks\/use(Spotify|Sonos)Player/,
+      /^web\/src\/hooks\/(use(Spotify|Sonos)Player|positionStore)/,
       /^web\/src\/spotify\/api\.ts$/,
       /^web\/src\/utils\/colorExtractor\.ts$/,
       /^web\/src\/hooks\/useLingers/
@@ -137,7 +137,7 @@ export const AREAS: Area[] = [
     title: 'Playback status and recovery',
     sources: [
       /^web\/src\/components\/(PlaybackNotice|OfflineBanner)/,
-      /^web\/src\/hooks\/(useOnlineStatus|useSpotifyCooldown|useSpotifyPolling)/,
+      /^web\/src\/hooks\/(useOnlineStatus|useSpotifyCooldown|useSpotifyPolling|useWifiAtStart)/,
       /^web\/src\/spotify\/(http|polling)\.ts$/
     ]
   },

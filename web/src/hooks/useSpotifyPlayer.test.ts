@@ -63,6 +63,27 @@ describe('useSpotifyPlayer', () => {
     expect(result.current.playbackState).toBeNull();
   });
 
+  it('moves the position on each second while playing, without drawing the hook again', async () => {
+    vi.useFakeTimers();
+    mocks.api.getPlaybackState.mockResolvedValue({ ...playing, progress_ms: 10_000, item: { duration_ms: 200_000 } });
+    let renders = 0;
+    const { result } = renderHook(() => {
+      renders += 1;
+      return useSpotifyPlayer();
+    });
+    await load(result);
+    expect(result.current.position.get()).toBe(10_000);
+    const before = renders;
+    const moves = vi.fn();
+    const stop = result.current.position.subscribe(moves);
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    stop();
+    expect(result.current.position.get()).toBe(13_000);
+    expect(moves).toHaveBeenCalledTimes(3);
+    expect(renders).toBe(before);
+    expect(result.current.playbackState?.progress_ms).toBe(10_000);
+  });
+
   it('starts a chosen playlist on the device that is playing when this page has no player', async () => {
     mocks.api.getPlaybackState.mockResolvedValue(playing);
     const { result } = renderHook(() => useSpotifyPlayer());

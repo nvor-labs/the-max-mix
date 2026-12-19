@@ -42,12 +42,14 @@ function takeStartAsleep(): boolean {
  * playing keeps the screen on and bright.
  * Asleep lasts until `wake` is called, so the tap that wakes the screen never reaches the page behind the overlay; so
  * does dimmed, unless `dimTapThrough` (the dimmed screen is bright enough to see what a tap presses): then any input
- * brightens it, and the tap goes on to the page as on an awake screen. Music starting brings the screen back by itself. While not asleep the page holds a screen wake lock. Does
- * nothing when not `enabled` (not on the kiosk).
+ * brightens it, and the tap goes on to the page as on an awake screen. `keepAwake` keeps an awake screen from dimming
+ * or sleeping and brightens a dimmed one; only `wakeFromSleep` (music the kiosk itself plays) brings a sleeping screen
+ * back by itself. While not asleep the page holds a screen wake lock. Does nothing when not `enabled` (not on the kiosk).
  */
 export function useScreenSleep({
   enabled,
   keepAwake,
+  wakeFromSleep,
   onDashboard,
   sleepMs,
   quiet,
@@ -56,6 +58,7 @@ export function useScreenSleep({
 }: Readonly<{
   enabled: boolean;
   keepAwake: boolean;
+  wakeFromSleep: boolean;
   onDashboard: boolean;
   sleepMs: number | null;
   quiet: boolean;
@@ -138,10 +141,10 @@ export function useScreenSleep({
   const [wokenForMusic, setWokenForMusic] = useState(false);
   if (enabled && phase === 'dimmed' && keepAwake) {
     setPhase('awake');
-  } else if (enabled && asleep && keepAwake && !wokenForMusic) {
+  } else if (enabled && asleep && wakeFromSleep && !wokenForMusic) {
     setWokenForMusic(true);
     setPhase('awake');
-  } else if (wokenForMusic && !keepAwake) {
+  } else if (wokenForMusic && !wakeFromSleep) {
     setWokenForMusic(false);
   }
   useEffect(() => {

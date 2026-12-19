@@ -257,7 +257,14 @@ function WifiByCamera({
 export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFinished?: () => void }>) {
   const t = useT();
   // The screen stays on throughout: the Pi turns it off seconds after the last touch otherwise, mid-scan.
-  useScreenSleep({ enabled: isKiosk(), keepAwake: true, onDashboard: false, sleepMs: null, quiet: false });
+  useScreenSleep({
+    enabled: isKiosk(),
+    keepAwake: true,
+    wakeFromSleep: true,
+    onDashboard: false,
+    sleepMs: null,
+    quiet: false
+  });
   const [registered] = useState(() => deviceCredentials() !== null);
   // A kiosk nobody owns yet opens on the welcome, which says what is coming; once owned (the page reloads on the way),
   // it goes straight to the chapter it is on.

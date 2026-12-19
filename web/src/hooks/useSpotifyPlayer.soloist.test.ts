@@ -476,6 +476,23 @@ describe('useSpotifyPlayer drives the kiosk player', () => {
     expect(mocks.api.setVolume).not.toHaveBeenCalled();
   });
 
+  it('sends a dragged seek or volume to Soloist at most every 300 ms, always the last', async () => {
+    const { result, socket } = await ready(true);
+    await act(async () => {
+      await Promise.all([1, 2, 3, 4, 5].map(step => result.current.setVolume(step / 10)));
+      await Promise.all([1, 2, 3].map(step => result.current.seek(step * 1000)));
+    });
+    const sent = socket.sent.filter(frame =>
+      ['set_volume', 'seek'].includes(String((frame as { command?: unknown }).command))
+    );
+    expect(sent).toEqual([
+      { type: 'command', command: 'set_volume', volume: 10 },
+      { type: 'command', command: 'set_volume', volume: 50 },
+      { type: 'command', command: 'seek', position_ms: 1000 },
+      { type: 'command', command: 'seek', position_ms: 3000 }
+    ]);
+  });
+
   it('keeps the kiosk player usable while Web API transfers are waiting', async () => {
     const { result, socket } = await ready(true);
     act(() => recordSpotifyRetryAfter(new SpotifyApiError('Rate limited', 429, 30)));

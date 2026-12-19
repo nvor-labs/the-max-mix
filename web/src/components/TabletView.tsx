@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef } from 'react';
-import type { CSSProperties } from 'react';
+import { useState, useEffect, useRef, useSyncExternalStore } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import type { StoredBikes } from 'countdown-api';
 import { crossfade } from '../utils/crossfade';
 import { useSpotifyPlayer } from '../hooks/useSpotifyPlayer';
@@ -15,6 +15,8 @@ import { startNextAsleep, useScreenSleep } from '../hooks/useScreenSleep';
 import { useAutoSwitch } from '../hooks/useAutoSwitch';
 import { IDLE_DASHBOARD_MS, useIdle } from '../hooks/useIdle';
 import { useWifiAtStart } from '../hooks/useWifiAtStart';
+import { usePosition } from '../hooks/positionStore';
+import type { PositionStore } from '../hooks/positionStore';
 import { reloadApp } from '../utils/reloadApp';
 import { usePanelView } from '../hooks/usePanelView';
 import type { LyricsAvailability, PanelView } from '../hooks/usePanelView';
@@ -71,10 +73,11 @@ import type { Language } from '../i18n/language';
 import { translate } from '../i18n/translate';
 import type { PlayingOn } from '../speakers/useSpeakerSelection';
 import type { ThemeColour } from '../utils/themeColour';
-import type { MusicChoice, Track } from '../types';
+import type { MusicChoice, PlaybackState, Track } from '../types';
 import type { TabBarProps, TabId } from '../dashboard/props';
 import { nowPlayingCard, PAUSED_SHOWN_MS } from '../dashboard/nowPlaying';
 import { useReportProblem } from '../problems/problems';
+import { liveDashboard } from '../dashboard/live';
 import AlbumArtPlayer from './AlbumArtPlayer';
 import { TabShownContext, useIsAnySheetOpen } from './Modal';
 import SpotifySetup from './SpotifySetup';
@@ -139,6 +142,25 @@ function playingOnLabel(playing: PlayingOn | undefined, language: Language): str
   return translate('speakers.count', language, { count: playing.speakers });
 }
 
+/**
+ * `playback` moved on to where `position` is, for what shows the song's progress: only this part draws again as the song
+ * moves, each second while `live` (in sight), not the whole page.
+ */
+function AtPosition({
+  position,
+  live,
+  playback,
+  children
+}: Readonly<{
+  position: PositionStore;
+  live: boolean;
+  playback: PlaybackState | null;
+  children: (playback: PlaybackState | null, positionMs: number) => ReactNode;
+}>) {
+  const positionMs = usePosition(position, live);
+  return children(playback && { ...playback, progress_ms: positionMs }, positionMs);
+}
+
 /** Whether the song has lyrics to open the panel on; an instrumental, a failed lookup or no song counts as none. */
 function lyricsAvailability({ status, lyrics }: LyricsLookup): LyricsAvailability {
   if (status === 'loading') return 'unknown';
@@ -148,6 +170,7 @@ function lyricsAvailability({ status, lyrics }: LyricsLookup): LyricsAvailabilit
 export default function TabletView() {
   const {
     playbackState,
+    position: spotifyPosition,
     isAuthenticated,
     isConnecting,
     browserDeviceId,
@@ -175,8 +198,9 @@ export default function TabletView() {
   const followingSonos = sonos.active;
   // What the tablet shows: the Sonos group the kiosk plays on, or else Spotify's playback.
   const shownPlayback = followingSonos ? sonos.playback : playbackState;
+  const shownPosition = followingSonos ? sonos.position : spotifyPosition;
   const error = playerError;
-  const isOffline = useIsOffline(playerError);
+  const browserOffline = useIsOffline(playerError);
   // While a Sonos plays, Spotify's queue is not what plays next; the Sonos says its next song itself. Without the kiosk's
   // player nothing plays here, and nothing is read.
   const soloistReady = browserDeviceId !== null;
@@ -228,7 +252,7 @@ export default function TabletView() {
     const shown = sonos.active ? sonos.playback : playbackState;
     const uri = shown?.item?.uri;
     if (!uri) throw new Error(translate('spotify_tab.sonos_first', language));
-    const positionMs = shown.progress_ms ?? 0;
+    const positionMs = (sonos.active ? sonos.position : spotifyPosition).get();
     if (sonos.active) {
       // The Pi carries over the queue of the Sonos group the music moves from.
       await playOnSonosRoom(room, uri, { positionMs, queueFrom: getKioskSonosLeader() });
@@ -278,6 +302,8 @@ export default function TabletView() {
   // A message being recorded or played (the Messages tab) keeps the kiosk on its tab and awake, as music does.
   const [isClipBusy, setIsClipBusy] = useState(false);
   const listening = isPlaying || podcastPlayer.isPlaying || isClipBusy;
+  // What the kiosk plays itself, or follows on its Sonos: only that wakes a sleeping screen, not a phone playing.
+  const kioskPlaying = (isPlaying && (isPlayerActive || followingSonos)) || podcastPlayer.isPlaying || isClipBusy;
 
   // Left alone with nothing playing, the kiosk shows the Dashboard, which dims after a while and then sleeps the chosen
   // minutes later (see useScreenSleep). The screen stays on and bright while music plays. In quiet hours it sleeps a
@@ -285,15 +311,24 @@ export default function TabletView() {
   // the touch.
   // A kiosk that starts with no network opens on Settings › Wi-Fi, and stays there (rather than going idle to the
   // Dashboard) until it is on one, joined there or back by itself; then it goes to the Dashboard.
-  const needsWifi = useWifiAtStart(onKiosk, {
-    onNeeded: () =>
-      crossfade(() => {
-        setSettingsSection('wifi');
-        setScreen('settings');
-      }),
-    // Started without a network, so the Spotify player and the Dashboard's data failed to load: start again.
-    onConnected: reloadApp
-  });
+  // Later on, the Dashboard's feed dropping has the Pi asked whether its Wi-Fi went with it (a router off in the day),
+  // which Chromium, online through Tailscale, would not say.
+  const feed = liveDashboard();
+  const feedDown = useSyncExternalStore(feed.subscribe, () => feed.getSnapshot().downSince !== null);
+  const { needsWifi, wifiLost } = useWifiAtStart(
+    onKiosk,
+    {
+      onNeeded: () =>
+        crossfade(() => {
+          setSettingsSection('wifi');
+          setScreen('settings');
+        }),
+      // Started without a network, so the Spotify player and the Dashboard's data failed to load: start again.
+      onConnected: reloadApp
+    },
+    feedDown
+  );
+  const isOffline = browserOffline || wifiLost;
   // A phone giving the kiosk its Wi-Fi (Settings › Wi-Fi › Hotspot) takes minutes with nobody touching the
   // screen, so the kiosk stays on Settings, awake, until it is done.
   const [isPhoneSetup, setIsPhoneSetup] = useState(false);
@@ -400,12 +435,6 @@ export default function TabletView() {
   const hasLights = lights.status !== null && lights.status.state !== 'off';
   // A kiosk whose lights were taken away while their tab was open goes back to the Dashboard.
   if (screen === 'lights' && !hasLights) setScreen('dashboard');
-  // Voice and video messages between the friends' tablets: the inbox is read every half minute for the tab's badge, on
-  // the kiosk (it needs the Pi's microphone) or a build that mocks the server. The tab is there once the server has
-  // answered that it has clips for this kiosk.
-  const clips = useClipInbox(onKiosk || import.meta.env.VITE_COUNTDOWN_CONFIG === 'mock', screen === 'messages');
-  const hasMessages = clips.available;
-  if (screen === 'messages' && !hasMessages) setScreen('dashboard');
   // Video messages need the screen's camera, asked about each time the tab opens.
   const [clipCamera, setClipCamera] = useState(false);
   useEffect(() => {
@@ -447,6 +476,7 @@ export default function TabletView() {
       isPhoneSetup ||
       kioskUpdate.isUpdating ||
       (!quiet && (needsWifi || (isSheetOpen && !kioskUpdate.countdown))),
+    wakeFromSleep: kioskPlaying,
     onDashboard: screen === 'dashboard',
     sleepMs: screenSleepMinutes === 0 ? null : screenSleepMinutes * 60_000,
     quiet,
@@ -458,6 +488,16 @@ export default function TabletView() {
   useEffect(() => {
     setSonosSlowPolling(sleep.asleep);
   }, [sleep.asleep, setSonosSlowPolling]);
+  // Voice and video messages between the friends' tablets: the inbox is read every half minute for the tab's badge, on
+  // the kiosk (it needs the Pi's microphone) or a build that mocks the server. The tab is there once the server has
+  // answered that it has clips for this kiosk. A sleeping screen shows no badge, so it reads nothing meanwhile.
+  const clips = useClipInbox(
+    onKiosk || import.meta.env.VITE_COUNTDOWN_CONFIG === 'mock',
+    screen === 'messages',
+    sleep.asleep
+  );
+  const hasMessages = clips.available;
+  if (screen === 'messages' && !hasMessages) setScreen('dashboard');
   // The backlight follows the setting, faded down while the screen is dimmed (further in quiet hours). Asleep,
   // the Pi turns the output off, and waking sets the backlight again, at once.
   let backlight = brightness;
@@ -507,9 +547,20 @@ export default function TabletView() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // Wakes at each minute's turn rather than every second, so the whole view isn't drawn again in between.
   useEffect(() => {
-    const interval = setInterval(() => setMinute(currentMinute()), 1000);
-    return () => clearInterval(interval);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const waitForNextMinute = () => {
+      timer = setTimeout(
+        () => {
+          setMinute(currentMinute());
+          waitForNextMinute();
+        },
+        60_000 - (Date.now() % 60_000)
+      );
+    };
+    waitForNextMinute();
+    return () => clearTimeout(timer);
   }, []);
 
   // Drop the queue and its error as soon as polling stops (adjusted during render, not in an effect).
@@ -580,7 +631,9 @@ export default function TabletView() {
   ]);
 
   const artUrl = currentTrack?.album?.images?.[0]?.url;
+  // Only Dynamic shows the cover's colours, and reading them decodes the whole cover.
   useEffect(() => {
+    if (!dynamicColour) return;
     let current = true;
     void extractArtColours(artUrl).then(colours => {
       // A slow read for the previous song must not replace the colours of the one now playing.
@@ -589,7 +642,7 @@ export default function TabletView() {
     return () => {
       current = false;
     };
-  }, [artUrl]);
+  }, [artUrl, dynamicColour]);
 
   const showScreen = (next: TabId) => {
     crossfade(() => {
@@ -632,8 +685,8 @@ export default function TabletView() {
     enabled: onKiosk && isAuthenticated,
     asleep: sleep.asleep,
     dimmed: sleep.dimmed,
-    isPlaying,
-    isBusy: isMusicOpen,
+    isPlaying: listening,
+    isBusy: isMusicOpen || isSheetOpen || isPhoneSetup || kioskUpdate.isUpdating || Boolean(personTask),
     onSwitch: (spotifyId, asleep) => {
       if (asleep) startNextAsleep();
       void switchTo(spotifyId);
@@ -722,8 +775,9 @@ export default function TabletView() {
   const speakers = useSpeakerSelection({
     onKiosk,
     open: (speakersShown || podcastSpeakersOpen) && !needsConnection,
-    // The Speakers panel is on the Spotify tab, the podcasts' sheet on Podcasts; neither is seen on a dimmed screen.
-    visible: !sleep.asleep && !sleep.dimmed && (podcastSpeakersOpen || screen === 'spotify'),
+    // The Speakers panel is on the Spotify tab, the podcasts' sheet on Podcasts; neither is seen on a dimmed screen. While
+    // the kiosk plays, rooms may play along whichever tab shows, and the volume and label must follow them as they change.
+    visible: !sleep.asleep && (kioskPlaying || (!sleep.dimmed && (podcastSpeakersOpen || screen === 'spotify'))),
     browserDeviceId: browserDeviceId ?? null,
     playingDeviceId: playbackState?.device?.id ?? null,
     sonosName: sonos.name ?? null,
@@ -845,6 +899,8 @@ export default function TabletView() {
     <LanguageContext value={language}>
       <div
         className="tablet-container"
+        // Asleep, nothing shows: the page's animations hold still (app-shell.css) and the roll-across texts stop.
+        data-asleep={sleep.asleep ? '' : undefined}
         data-colour={themeColour}
         data-dynamic={dynamicVars ? '' : undefined}
         style={dynamicVars as CSSProperties | undefined}
@@ -876,28 +932,36 @@ export default function TabletView() {
                         onDetails={() => setIsDebugOpen(true)}
                       />
                     ) : (
-                      <AlbumArtPlayer
+                      <AtPosition
+                        position={shownPosition}
+                        live={screen === 'spotify' && !sleep.asleep}
                         playback={playerPlayback}
-                        isPlaying={isPlaying}
-                        onPlayPause={followingSonos ? sonos.togglePlay : togglePlay}
-                        onNext={followingSonos ? sonos.nextTrack : nextTrack}
-                        onPrevious={followingSonos ? sonos.previousTrack : previousTrack}
-                        onSeek={followingSonos ? sonos.seek : seek}
-                        onVolumeChange={(vol: number) => {
-                          if (followingSonos) sonos.setVolume(vol);
-                          else if (alongVolume === null) void setVolume(vol / 100);
-                          else along.setVolume(vol);
-                        }}
-                        onToggleShuffle={toggleShuffle}
-                        onCycleRepeat={cycleRepeat}
-                        controlsEnabled={controlsEnabled}
-                        speakerLabel={playingOnLabel(speakers.playingOn, language)}
-                        speakersOpen={speakersShown}
-                        onOpenSpeakers={chooseSpeaker}
-                        problem={
-                          problemInPlayer && <PlayerProblem problem={problemInPlayer} busy={isRefreshingPlayback} />
-                        }
-                      />
+                      >
+                        {playback => (
+                          <AlbumArtPlayer
+                            playback={playback}
+                            isPlaying={isPlaying}
+                            onPlayPause={followingSonos ? sonos.togglePlay : togglePlay}
+                            onNext={followingSonos ? sonos.nextTrack : nextTrack}
+                            onPrevious={followingSonos ? sonos.previousTrack : previousTrack}
+                            onSeek={followingSonos ? sonos.seek : seek}
+                            onVolumeChange={(vol: number) => {
+                              if (followingSonos) sonos.setVolume(vol);
+                              else if (alongVolume === null) void setVolume(vol / 100);
+                              else along.setVolume(vol);
+                            }}
+                            onToggleShuffle={toggleShuffle}
+                            onCycleRepeat={cycleRepeat}
+                            controlsEnabled={controlsEnabled}
+                            speakerLabel={playingOnLabel(speakers.playingOn, language)}
+                            speakersOpen={speakersShown}
+                            onOpenSpeakers={chooseSpeaker}
+                            problem={
+                              problemInPlayer && <PlayerProblem problem={problemInPlayer} busy={isRefreshingPlayback} />
+                            }
+                          />
+                        )}
+                      </AtPosition>
                     )}
                   </section>
 
@@ -925,16 +989,24 @@ export default function TabletView() {
                         />
                       </section>
                       <div className="side-panel-view" inert={!lyricsShown} data-view="lyrics">
-                        <LyricsPanel
-                          track={currentTrack}
-                          lookup={lyrics}
-                          // Out of sight (another tab, or asleep) the lyrics do not move on ten times a second.
-                          shown={lyricsShown && screen === 'spotify' && !sleep.asleep}
-                          progressMs={shownPlayback?.progress_ms ?? shownPlayback?.position ?? 0}
-                          playing={shownPlayback?.is_playing === true}
-                          syncing={lyricsSyncing}
-                          onSynced={() => setSyncingTrack(null)}
-                        />
+                        <AtPosition
+                          position={shownPosition}
+                          live={lyricsShown && screen === 'spotify' && !sleep.asleep}
+                          playback={shownPlayback}
+                        >
+                          {(_playback, positionMs) => (
+                            <LyricsPanel
+                              track={currentTrack}
+                              lookup={lyrics}
+                              // Out of sight (another tab, or asleep) the lyrics do not move on ten times a second.
+                              shown={lyricsShown && screen === 'spotify' && !sleep.asleep}
+                              progressMs={positionMs}
+                              playing={shownPlayback?.is_playing === true}
+                              syncing={lyricsSyncing}
+                              onSynced={() => setSyncingTrack(null)}
+                            />
+                          )}
+                        </AtPosition>
                       </div>
                       <section
                         className="side-panel-view"
@@ -1005,10 +1077,14 @@ export default function TabletView() {
             hidden={screen !== 'dashboard'}
           >
             {/* Mounted while hidden, so its data keeps updating and it is current when the tab comes back. Its tab bar is
-              its own, inside what may fail. */}
-            <ErrorBoundary name="dashboard" resetKey={screen}>
+              its own, outside the Dashboard's own boundary round what is under it. */}
+            <ErrorBoundary name="dashboard-screen" resetKey={screen}>
               <DashboardScreen
                 tabBar={{ ...tabBar, onSearch: null, nowPlaying: songShown ? nowPlaying : null }}
+                song={{
+                  position: shownPosition,
+                  durationMs: currentTrack?.duration_ms || shownPlayback?.duration || 0
+                }}
                 groupByRoute={ownedConfig?.arrivals.group_by_route ?? false}
                 holidayDaysAhead={ownedConfig?.holidays?.days_ahead}
                 bikes={bikes}
@@ -1134,8 +1210,8 @@ export default function TabletView() {
           </section>
         </TabShownContext>
 
-        {/* The sheets fail on their own too; another tab drawn tries them again. */}
-        <ErrorBoundary name="music" resetKey={screen}>
+        {/* The sheets fail on their own too, in a dialog whose Close puts the sheet away; another tab drawn tries them again. */}
+        <ErrorBoundary name="music" resetKey={screen} onDismiss={() => setIsMusicOpen(false)}>
           <MusicPicker
             isOpen={isMusicOpen && !needsConnection}
             onClose={() => setIsMusicOpen(false)}
@@ -1144,7 +1220,7 @@ export default function TabletView() {
           />
         </ErrorBoundary>
 
-        <ErrorBoundary name="debug" resetKey={screen}>
+        <ErrorBoundary name="debug" resetKey={screen} onDismiss={() => setIsDebugOpen(false)}>
           <DebugConsole
             isOpen={isDebugOpen}
             onClose={() => setIsDebugOpen(false)}
@@ -1168,7 +1244,7 @@ export default function TabletView() {
         </ErrorBoundary>
 
         {personTask && (
-          <ErrorBoundary name="person" resetKey={screen}>
+          <ErrorBoundary name="person" resetKey={screen} onDismiss={() => setPersonTask(null)}>
             <PersonWizard task={personTask} onClose={() => setPersonTask(null)} onDone={reloadSettings} />
           </ErrorBoundary>
         )}
@@ -1176,7 +1252,7 @@ export default function TabletView() {
         {/* The restart into an update installed in the background (the nightly one, or one started in Settings): it counts
           down over whatever shows, the sleep screen too, so the night's update starts with no one there. */}
         {kioskUpdate.countdown && (
-          <ErrorBoundary name="update" resetKey={screen}>
+          <ErrorBoundary name="update" resetKey={screen} onDismiss={kioskUpdate.notNow}>
             <RestartCountdown onRestart={kioskUpdate.restartNow} onNotNow={kioskUpdate.notNow} />
           </ErrorBoundary>
         )}
