@@ -11,6 +11,7 @@ import { Nmcli } from './nmcli.ts';
 import type { ConnectRequest } from './nmcli.ts';
 import { PipeWire } from './pipewire.ts';
 import { serveSpeakers } from './server.ts';
+import { stopThenExit } from './shutdown.ts';
 import { loadSpeakers, route, saveSpeakers, setSpeakerVolume, withNames } from './speakers.ts';
 import { stopFollowers } from './update.ts';
 
@@ -54,7 +55,19 @@ function watchSoon(): void {
 if (process.argv[2] === 'watch') {
   // An update follows the journal with journalctl processes: none may outlive this service.
   process.on('exit', stopFollowers);
-  for (const signal of ['SIGTERM', 'SIGINT'] as const) process.on(signal, () => process.exit(0));
+  const stops: (() => Promise<void>)[] = [];
+  let isEnding = false;
+  for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+    process.on(signal, () => {
+      // A second signal ends it straight away.
+      if (isEnding) process.exit(0);
+      isEnding = true;
+      void stopThenExit(
+        () => Promise.all(stops.map(stop => stop())),
+        () => process.exit(0)
+      );
+    });
+  }
   watchSoon();
   serveSpeakers(process.env['KIOSK_APP_ORIGIN'] ?? '', {
     graph: () => pipewire.graph(),
@@ -72,7 +85,10 @@ if (process.argv[2] === 'watch') {
     lightsSessionFile: path.join(stateHome, 'the-max-mix', 'home-assistant.json'),
     healthReportedFile: path.join(stateHome, 'the-max-mix', 'health-reported'),
     setupDoneFile: path.join(stateHome, 'the-max-mix', 'setup-done.json'),
-    kioskName: KIOSK_NAME
+    kioskName: KIOSK_NAME,
+    onShutdown: stop => {
+      stops.push(stop);
+    }
   });
 } else {
   console.error('Usage: kiosk-server.ts watch');

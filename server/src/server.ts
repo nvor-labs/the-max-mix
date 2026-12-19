@@ -1366,6 +1366,8 @@ export function serveSpeakers(
     healthReportedFile: string;
     /** Where the device that finished its setup is kept (setup-done.ts). */
     setupDoneFile: string;
+    /** Gets what to stop before the service ends: the setup hotspot and the tablet's stream. */
+    onShutdown?: (stop: () => Promise<void>) => void;
   },
   update?: Update
 ): Server {
@@ -1433,7 +1435,17 @@ export function serveSpeakers(
     }
   });
   const streamPort = Number(process.env['SONOS_STREAM_PORT']) || DEFAULT_STREAM_PORT;
-  serveTabletStream(streamPort);
+  const tabletStream = serveTabletStream(streamPort);
+  const hotspot = new Hotspot({
+    listen: host => listenForHotspot(server, host),
+    scan: () => deps.wifi.scan(),
+    connect: request => deps.wifi.connect(request)
+  });
+  deps.onShutdown?.(async () => {
+    tabletStream.close();
+    const { state } = hotspot.status();
+    if (state === 'running' || state === 'connected') await hotspot.stop();
+  });
   const streamUrl = () => {
     const address = deps.wifi.address();
     return address ? tabletStreamUrl(address, streamPort) : null;
@@ -1521,11 +1533,7 @@ export function serveSpeakers(
         bluetoothMonitor.note(message);
       }
     }),
-    hotspot: new Hotspot({
-      listen: host => listenForHotspot(server, host),
-      scan: () => deps.wifi.scan(),
-      connect: request => deps.wifi.connect(request)
-    })
+    hotspot
   });
   const server = createServer((request, response) => void handler(request, response));
   attachUpdateSocket(server, origin, runAnUpdate, {

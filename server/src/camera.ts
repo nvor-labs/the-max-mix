@@ -171,6 +171,7 @@ export class Camera {
     const splitter = new FrameSplitter();
     this.running = { process, mode };
     process.stdout.on('data', chunk => {
+      if (this.running?.process !== process) return;
       for (const frame of splitter.push(chunk)) for (const viewer of this.viewers) viewer.frame(frame);
     });
     const ended = () => {

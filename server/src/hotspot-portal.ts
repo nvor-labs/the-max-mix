@@ -260,6 +260,9 @@ export async function listenForHotspot(
       // The next port is only tried when this one could not be used.
       // eslint-disable-next-line no-await-in-loop
       await listen(listener, host, port);
+      listener.on('error', error => {
+        console.warn(`hotspot: the setup page's listener failed: ${error.message}`);
+      });
       const address = listener.address();
       return {
         port: typeof address === 'object' && address ? address.port : port,

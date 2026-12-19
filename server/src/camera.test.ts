@@ -216,6 +216,8 @@ describe('Camera', () => {
     camera.watch(viewer().watching, 'clip');
     expect(scan.kill).toHaveBeenCalledExactlyOnceWith();
     expect(start).toHaveBeenCalledOnce();
+    // What the old one still writes as it quits is not the new mode's picture.
+    scan.write(jpeg(9));
     scan.exit();
     expect(start.mock.calls).toEqual([[STREAM_COMMAND], [CLIP_STREAM_COMMAND]]);
     expect(first.end).not.toHaveBeenCalled();

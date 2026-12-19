@@ -156,11 +156,44 @@ describe('server/hotspot', () => {
     expect(calls.some(call => call.includes('hotspot'))).toBe(false);
   });
 
-  it('takes the hotspot down again when it could not be started', async () => {
+  it('takes the hotspot down again when it could not be started, and puts the earlier network back', async () => {
     const { hotspot, calls } = setup({ ...base, hotspot: { code: 1, stdout: '' } });
     await expect(hotspot.start()).rejects.toThrow('The hotspot could not be started.');
     expect(commands(calls)).toContain('connection delete id');
+    expect(calls.at(-1)).toEqual(['nmcli', 'connection', 'up', 'uuid', 'aaaa-1111']);
     expect(hotspot.status().state).toBe('idle');
+  });
+
+  it('makes no hotspot when it is stopped before it has scanned', async () => {
+    const scanning = Promise.withResolvers<typeof NETWORKS>();
+    const { hotspot, calls, listen } = setup(base, { scan: () => scanning.promise });
+    const starting = hotspot.start();
+    const stopping = hotspot.stop();
+    scanning.resolve(NETWORKS);
+    await expect(starting).rejects.toThrow(HotspotError);
+    await stopping;
+    expect(calls.some(call => call.includes('hotspot'))).toBe(false);
+    expect(listen).not.toHaveBeenCalled();
+    expect(hotspot.status()).toEqual({ state: 'idle' });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('takes the hotspot down and puts the earlier network back when it is stopped while it starts', async () => {
+    const closed = vi.fn().mockResolvedValue(undefined);
+    const listening = Promise.withResolvers<{ port: number; close: typeof closed }>();
+    const { hotspot, calls } = setup(base, { listen: () => listening.promise });
+    const starting = hotspot.start();
+    await vi.waitFor(() => {
+      expect(calls.some(call => call.includes('IP4.ADDRESS'))).toBe(true);
+    });
+    const stopping = hotspot.stop();
+    listening.resolve({ port: 80, close: closed });
+    await expect(starting).rejects.toThrow(HotspotError);
+    await stopping;
+    expect(closed).toHaveBeenCalled();
+    expect(calls.at(-1)).toEqual(['nmcli', 'connection', 'up', 'uuid', 'aaaa-1111']);
+    expect(hotspot.status()).toEqual({ state: 'idle' });
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('takes it down again when its page could not be served, puts the earlier network back, and can be started again', async () => {

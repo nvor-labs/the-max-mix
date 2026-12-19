@@ -26,6 +26,11 @@ const FRAME_MS = (BLOCK / RATE) * 1000;
 export const MAX_LISTENERS = 4;
 /** How long a speaker may leave the audio unread before it is dropped. */
 const SLOW_MS = 5000;
+/** How long after pw-record went away a new one starts, and the longest that wait grows to while each exits at once. */
+const RESTART_MS = FRAME_MS * 10;
+const MAX_RESTART_MS = 30_000;
+/** A pw-record that ends sooner than this without reading any sound exited at once. */
+const QUICK_EXIT_MS = 1000;
 /** How often the stream looks at the Pi's address, to listen on the new one when it changed. */
 const ADDRESS_CHECK_MS = 5000;
 
@@ -87,6 +92,8 @@ export class TabletStream {
   private heard = false;
   private timer: ReturnType<typeof setInterval> | null = null;
   private restart: ReturnType<typeof setTimeout> | null = null;
+  /** How many pw-records in a row exited at once. */
+  private quickExits = 0;
 
   constructor(start: StartRecorder = startRecorder, now: () => number = () => performance.now()) {
     this.start = start;
@@ -123,7 +130,12 @@ export class TabletStream {
     if (this.recorder || this.listeners.size === 0) return;
     const recorder = this.start();
     this.recorder = recorder;
+    const started = this.now();
+    let hasRead = false;
     recorder.stdout.on('data', chunk => {
+      if (this.recorder !== recorder) return;
+      hasRead = true;
+      this.quickExits = 0;
       this.heard = true;
       this.pending = Buffer.concat([this.pending, chunk]);
       while (this.pending.length >= FRAME_BYTES) {
@@ -136,9 +148,11 @@ export class TabletStream {
       this.recorder = null;
       // pw-record went away (PipeWire restarted): a new one, while speakers still listen.
       if (this.listeners.size === 0) return;
+      const wait = Math.min(RESTART_MS * 2 ** this.quickExits, MAX_RESTART_MS);
+      if (!hasRead && this.now() - started < QUICK_EXIT_MS) this.quickExits += 1;
       this.restart = setTimeout(() => {
         this.run();
-      }, FRAME_MS * 10);
+      }, wait);
     };
     recorder.on('close', ended);
     recorder.on('error', ended);
@@ -156,6 +170,13 @@ export class TabletStream {
     if (this.restart) clearTimeout(this.restart);
     this.restart = null;
     this.pending = Buffer.alloc(0);
+  }
+
+  /** Lets every speaker go and stops pw-record. */
+  close(): void {
+    for (const { response } of this.listeners) response.end();
+    this.listeners.clear();
+    this.stop();
   }
 
   /** How many speakers listen now. */
@@ -222,12 +243,14 @@ export class TabletStreamServer {
   private readonly port: number;
   private readonly address: () => string | null;
   private bound: string | null = null;
+  private readonly stream: TabletStream;
   private readonly timer: ReturnType<typeof setInterval>;
   readonly server: Server;
 
   constructor(port: number, stream: TabletStream, address: () => string | null) {
     this.port = port;
     this.address = address;
+    this.stream = stream;
     this.server = createServer((request, response) => {
       stream.handle(request, response);
     });
@@ -255,7 +278,9 @@ export class TabletStreamServer {
   close(): void {
     clearInterval(this.timer);
     this.bound = null;
+    this.stream.close();
     this.server.close();
+    this.server.closeAllConnections();
   }
 }
 

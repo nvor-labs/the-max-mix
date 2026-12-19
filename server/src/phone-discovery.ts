@@ -33,10 +33,16 @@ class Rejected extends Error {
   readonly dbusName = 'org.bluez.Error.Rejected';
 }
 const reject = (): never => {
-  throw new Rejected(`${KIOSK_LABEL} only pairs by confirming a code on the phone.`);
+  throw new Rejected(`${KIOSK_LABEL} only pairs by confirming a code on the phone it picked.`);
 };
 
-function agent(dbus: typeof DBus, onCode: (code: number) => void): ReturnType<typeof DBus.defineInterface> {
+/** The agent for pairing with the device at `phone`: it turns down every other device. */
+function agent(
+  dbus: typeof DBus,
+  phone: string,
+  onCode: (code: number) => void
+): ReturnType<typeof DBus.defineInterface> {
+  const onlyPhone = ({ device }: { device: string }): null => (device === phone ? null : reject());
   return dbus.defineInterface({
     name: 'org.bluez.Agent1',
     methods: {
@@ -44,13 +50,14 @@ function agent(dbus: typeof DBus, onCode: (code: number) => void): ReturnType<ty
       // The phone shows the same code and asks its person to tap Pair.
       RequestConfirmation: {
         in: { device: 'o', passkey: 'u' },
-        handler: ({ passkey }: { passkey: number }) => {
+        handler: ({ device, passkey }: { device: string; passkey: number }) => {
+          onlyPhone({ device });
           onCode(passkey);
           return null;
         }
       },
-      RequestAuthorization: { in: { device: 'o' }, handler: nothing },
-      AuthorizeService: { in: { device: 'o', uuid: 's' }, handler: nothing },
+      RequestAuthorization: { in: { device: 'o' }, handler: onlyPhone },
+      AuthorizeService: { in: { device: 'o', uuid: 's' }, handler: onlyPhone },
       // Nothing is typed on the kiosk.
       RequestPinCode: { in: { device: 'o' }, out: { pinCode: 's' }, handler: reject },
       RequestPasskey: { in: { device: 'o' }, out: { passkey: 'u' }, handler: reject },
@@ -123,8 +130,9 @@ async function watchBonded(
 }
 
 /**
- * Scans Classic and LE until `pair` or `stop`, with an agent that confirms the pairing and hands its code to `onCode`.
- * Rejects when BlueZ does not take it (no Bluetooth, or no permission). `given` is the system bus; the tests pass another.
+ * Scans Classic and LE until `pair` or `stop`; while `pair` runs, an agent confirms that pairing and hands its code to
+ * `onCode`. Rejects when BlueZ does not take it (no Bluetooth, or no permission). `given` is the system bus; the tests
+ * pass another.
  */
 export async function discoverPhones(onCode: (code: number) => void, given?: MessageBus): Promise<PhoneDiscovery> {
   const dbus = await import('dbus-native');
@@ -136,6 +144,16 @@ export async function discoverPhones(onCode: (code: number) => void, given?: Mes
   let isScanning = false;
   let isStopped = false;
 
+  const removeAgent = async (): Promise<void> => {
+    if (!registration) return;
+    const removing = registration;
+    registration = undefined;
+    await ignoreFailure(
+      call(bus, '/org/bluez', 'org.bluez.AgentManager1', 'UnregisterAgent', { signature: 'o', body: [AGENT] })
+    );
+    await ignoreFailure(removing.remove());
+  };
+
   const stopScanning = async (): Promise<void> => {
     if (!isScanning) return;
     isScanning = false;
@@ -146,22 +164,13 @@ export async function discoverPhones(onCode: (code: number) => void, given?: Mes
     if (isStopped) return;
     isStopped = true;
     await stopScanning();
-    await ignoreFailure(
-      call(bus, '/org/bluez', 'org.bluez.AgentManager1', 'UnregisterAgent', { signature: 'o', body: [AGENT] })
-    );
-    if (registration) await ignoreFailure(registration.remove());
+    await removeAgent();
     await ignoreFailure(bus.close());
   };
 
   try {
     // Named at start-up too (server.ts), but a Pi whose Bluetooth came up late may only be named now.
     await ignoreFailure(setAlias(bus, dbus));
-    registration = await bus.export(AGENT, agent(dbus, onCode));
-    await call(bus, '/org/bluez', 'org.bluez.AgentManager1', 'RegisterAgent', {
-      signature: 'os',
-      body: [AGENT, 'KeyboardDisplay']
-    });
-    await call(bus, '/org/bluez', 'org.bluez.AgentManager1', 'RequestDefaultAgent', { signature: 'o', body: [AGENT] });
     await adapter('SetDiscoveryFilter', {
       signature: 'a{sv}',
       body: [{ Transport: new dbus.Variant('s', 'auto'), DuplicateData: new dbus.Variant('b', true) }]
@@ -177,11 +186,22 @@ export async function discoverPhones(onCode: (code: number) => void, given?: Mes
     pair: async (path: string, onConfirmed: () => void) => {
       // BlueZ pairs more reliably with nothing else on the radio.
       await stopScanning();
+      // The agent is there only while this phone pairs, so nothing else pairs or connects by way of it.
+      registration = await bus.export(AGENT, agent(dbus, path, onCode));
       const watch = await watchBonded(bus, path, onConfirmed);
       try {
+        await call(bus, '/org/bluez', 'org.bluez.AgentManager1', 'RegisterAgent', {
+          signature: 'os',
+          body: [AGENT, 'KeyboardDisplay']
+        });
+        await call(bus, '/org/bluez', 'org.bluez.AgentManager1', 'RequestDefaultAgent', {
+          signature: 'o',
+          body: [AGENT]
+        });
         await call(bus, path, 'org.bluez.Device1', 'Pair', {}, PAIR_TIMEOUT_MS);
       } finally {
         if (watch) await ignoreFailure(watch.remove());
+        await removeAgent();
       }
     },
     stop

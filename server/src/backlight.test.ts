@@ -107,4 +107,11 @@ describe('setBrightness', () => {
     expect(await setBrightness(40, folder)).toBe(0);
     expect(await level()).toBe('unknown\n');
   });
+
+  it('jumps straight to the level from a brightness it cannot read', async () => {
+    const { folder, level } = await backlight('200');
+    await writeFile(path.join(folder, '11-0045', 'brightness'), 'garbled\n');
+    expect(await setBrightness(40, folder, 500)).toBe(1);
+    expect(await level()).toBe('80');
+  });
 });

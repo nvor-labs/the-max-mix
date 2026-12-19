@@ -74,7 +74,9 @@ export async function setBrightness(percent: number, folder = '/sys/class/backli
         const steps = Number.isSafeInteger(from) ? Math.max(1, Math.floor(fadeMs / FADE_STEP_MS)) : 1;
         await start(
           file,
-          Array.from({ length: steps }, (_, step) => Math.round(from + ((level - from) * (step + 1)) / steps))
+          steps === 1
+            ? [level]
+            : Array.from({ length: steps }, (_, step) => Math.round(from + ((level - from) * (step + 1)) / steps))
         );
         return true;
       } catch {
