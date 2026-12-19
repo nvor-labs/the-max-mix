@@ -1,5 +1,6 @@
 import { RotateCw } from 'lucide-react';
-import { useT } from './i18n/translate';
+import { pageLanguage } from './i18n/language';
+import { translate } from './i18n/translate';
 import { reloadApp } from './utils/reloadApp';
 import ErrorBoundary from './components/ErrorBoundary';
 import SetupWizard from './components/setup/SetupWizard';
@@ -7,13 +8,13 @@ import TabletView from './components/TabletView';
 
 /** What fills the screen when the whole page failed to draw: the tabs are gone with it, so only loading the app again helps. */
 function AppFailed() {
-  const t = useT();
+  const language = pageLanguage();
   return (
     <div className="app-failed">
-      <p role="alert">{t('boundary.failed')}</p>
+      <p role="alert">{translate('boundary.failed', language)}</p>
       <button type="button" className="button button-primary" onClick={reloadApp}>
         <RotateCw className="lucide" aria-hidden="true" />
-        {t('boundary.reload')}
+        {translate('boundary.reload', language)}
       </button>
     </div>
   );

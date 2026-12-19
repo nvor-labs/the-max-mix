@@ -175,4 +175,30 @@ describe('useLights', () => {
       colour: { hue: 120, saturation: 100 }
     });
   });
+
+  it('sends a brightness still being dragged along with a colour tapped right after it, but not with a light turned off', async () => {
+    const { result } = renderHook(() => useLights(true, {}));
+    await waitFor(() => {
+      expect(result.current.status).toEqual(READY);
+    });
+    vi.useFakeTimers();
+    act(() => {
+      result.current.change(KITCHEN, { brightness: 70 });
+      result.current.change(KITCHEN, { colour: { hue: 120, saturation: 100 } });
+      vi.advanceTimersByTime(150);
+    });
+    expect(kiosk.setLight).toHaveBeenCalledExactlyOnceWith('light.kitchen', true, {
+      brightness: 70,
+      colour: { hue: 120, saturation: 100 }
+    });
+    act(() => {
+      result.current.change(KITCHEN, { brightness: 30 });
+      result.current.change(KITCHEN, { on: false });
+      result.current.change(KITCHEN, { on: true });
+      vi.advanceTimersByTime(150);
+    });
+    expect(kiosk.setLight).toHaveBeenCalledTimes(3);
+    expect(kiosk.setLight).toHaveBeenNthCalledWith(2, 'light.kitchen', false, {});
+    expect(kiosk.setLight).toHaveBeenNthCalledWith(3, 'light.kitchen', true, {});
+  });
 });

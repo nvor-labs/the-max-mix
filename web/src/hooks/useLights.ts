@@ -52,7 +52,15 @@ export function useLights(enabled: boolean, config: unknown): Lights {
   const [status, setStatus] = useState<LightsStatus | null>(null);
   const [asked, setAsked] = useState<Record<string, Asked>>({});
   const timersRef = useRef(
-    new Map<string, { send?: ReturnType<typeof setTimeout>; show?: ReturnType<typeof setTimeout> }>()
+    new Map<
+      string,
+      {
+        send?: ReturnType<typeof setTimeout>;
+        show?: ReturnType<typeof setTimeout>;
+        /** A dragged brightness that has not been sent yet. */
+        brightness?: number | undefined;
+      }
+    >()
   );
   const lights = lightsPart(config);
 
@@ -91,9 +99,13 @@ export function useLights(enabled: boolean, config: unknown): Lights {
     timersRef.current.set(light.id, held);
     clearTimeout(held.send);
     clearTimeout(held.show);
+    if ('brightness' in wanted) held.brightness = next.brightness ?? undefined;
     const send = () => {
+      // With whatever is tapped while a drag waits to be sent goes its brightness, unless the light is turned off.
+      const { brightness } = held;
+      held.brightness = undefined;
       setLight(light.id, next.on, {
-        ...('brightness' in wanted && next.brightness !== null && { brightness: next.brightness }),
+        ...(next.on && brightness !== undefined && { brightness }),
         ...('colour' in wanted && { colour: wanted.colour })
       });
     };

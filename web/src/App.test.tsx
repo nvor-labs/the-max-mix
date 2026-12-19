@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+import { translate } from './i18n/translate';
 import { reloadApp } from './utils/reloadApp';
 import App from './App';
 
@@ -36,6 +37,17 @@ describe('App', () => {
     expect(document.querySelector('.app-failed')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
     expect(reloadApp).toHaveBeenCalledOnce();
+    tablet.fails = false;
+  });
+
+  it('says so in the language the page was in', () => {
+    tablet.fails = true;
+    document.documentElement.lang = 'nb-NO';
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(<App />);
+    expect(screen.getByRole('alert')).toHaveTextContent(translate('boundary.failed', 'nb'));
+    expect(screen.getByRole('button', { name: translate('boundary.reload', 'nb') })).toBeInTheDocument();
+    document.documentElement.lang = '';
     tablet.fails = false;
   });
 });

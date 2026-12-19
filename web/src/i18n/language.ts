@@ -35,6 +35,11 @@ export function localeOf(language: Language, code: string | null = country): str
   return language === 'en' && inUs(code) ? US_ENGLISH : LOCALES[language];
 }
 
+/** The language the page was last drawn in (its `lang`), for what shows when the shell that knows the config has failed. */
+export function pageLanguage(): Language {
+  return document.documentElement.lang.startsWith('nb') ? 'nb' : DEFAULT_LANGUAGE;
+}
+
 export const LanguageContext = createContext<Language>(DEFAULT_LANGUAGE);
 
 /** The tablet's language, from the nearest LanguageContext. */
