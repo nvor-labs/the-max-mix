@@ -1,14 +1,18 @@
+// cspell:ignore Nane
 // Sonos through the @svrooij/sonos library (https://sonos-ts.svrooij.io), the way sonos.ts talks to the speakers. It
 // finds a speaker on the home network (SSDP) once, then asks that speaker for the household's groups each time, searching
 // again only when it stops answering. Commands go to the coordinator of the group a room is in. The speakers' events
-// (sonos-events.ts) come in through the library's own listener, on SONOS_LISTENER_PORT.
-import { MetaDataHelper, ServiceEvents, SonosDevice, SonosDeviceDiscovery } from '@svrooij/sonos';
+// (sonos-events.ts) come in through sonos-listener.ts on SONOS_LISTENER_PORT, which hands them to the library.
+import { MetaDataHelper, ServiceEvents, SonosDevice, SonosDeviceDiscovery, SonosEventListener } from '@svrooij/sonos';
 import { KIOSK_NAME } from './kiosk-name.ts';
 import type { SonosEventSource, SonosService, SonosSpeaker } from './sonos-events.ts';
+import { DEFAULT_LISTENER_PORT, SonosEventServer } from './sonos-listener.ts';
 import { fetchArt, formatTime, NOW_NEXT, parseTime, SonosError, spotifyTrackUri } from './sonos-shared.ts';
 import type { SonosGroup, SonosOperations, SonosQueuedSong } from './sonos-shared.ts';
 
 const DISCOVERY_SECONDS = 5;
+/** After a search for followed speakers' new addresses, failed subscriptions start no other for this long. */
+const SEARCH_COOLDOWN_MS = 5000;
 
 type ZoneGroups = Awaited<ReturnType<SonosDevice['GetZoneGroupState']>>;
 type ZoneGroup = ZoneGroups[number];
@@ -17,9 +21,10 @@ type ZoneMember = ZoneGroup['coordinator'];
 /** The speaker last found answering, so the next call need not search the network again. */
 const known: { speaker: { host: string; port: number } | null } = { speaker: null };
 
-/** Forgets the speaker found (for tests). */
+/** Forgets the speaker found and the last search for new addresses (for tests). */
 export function forgetSpeaker(): void {
   known.speaker = null;
+  searching.until = 0;
 }
 
 /** The household's groups, read from the speaker found before or, when that one does not answer, a newly found one. */
@@ -358,6 +363,7 @@ interface Listener {
  * listener comes and ends that with its last), and the listeners on it.
  */
 interface Followed {
+  speaker: SonosSpeaker;
   device: SonosDevice;
   listeners: Set<Listener>;
 }
@@ -378,27 +384,89 @@ function detach(device: SonosDevice, { service, onEvent, onError }: Listener): v
 }
 
 /**
- * Moves a followed speaker's listeners to a device at its address now, when the router gave it another one (DHCP).
- * The old device loses its last listeners, which ends its subscriptions; the new one subscribes at the new address.
+ * Moves a followed speaker's listeners to a new device for it at `speaker`'s address. The old device loses its last
+ * listeners, which ends its subscriptions; the new one subscribes afresh, sending its events where the Pi listens now.
  */
-function followAtNewAddress(speaker: SonosSpeaker): void {
-  const entry = followed.get(speaker.uuid);
-  if (!entry || (entry.device.Host === speaker.host && entry.device.Port === speaker.port)) return;
+function moveTo(entry: Followed, speaker: SonosSpeaker): void {
   const device = deviceOf(speaker);
   for (const listener of entry.listeners) {
     detach(entry.device, listener);
     attach(device, listener);
   }
+  entry.speaker = speaker;
   entry.device = device;
 }
 
-/** Reads the groups only to move followed speakers to the addresses they have now; a failed read waits for the next. */
-async function findNewAddresses(): Promise<void> {
-  try {
-    await zoneGroups();
-  } catch {
-    // No speaker answered: the next read, or the next failed subscription, tries again.
-  }
+/** Moves a followed speaker's events to its address now, when the router gave it another one (DHCP). */
+function followAtNewAddress(speaker: SonosSpeaker): void {
+  const entry = followed.get(speaker.uuid);
+  if (entry && (entry.speaker.host !== speaker.host || entry.speaker.port !== speaker.port)) moveTo(entry, speaker);
+}
+
+/** The search for new addresses under way, and until when failed subscriptions start no other. */
+const searching: { running: Promise<void> | null; until: number } = { running: null, until: 0 };
+
+/**
+ * Reads the groups only to move followed speakers to the addresses they have now; a failed read waits for the next.
+ * One search serves every subscription that fails meanwhile or within SEARCH_COOLDOWN_MS of it.
+ */
+function findNewAddresses(): Promise<void> {
+  if (searching.running) return searching.running;
+  if (Date.now() < searching.until) return Promise.resolve();
+  searching.running = (async () => {
+    try {
+      await zoneGroups();
+    } catch {
+      // No speaker answered: the next read, or the next failed subscription, tries again.
+    } finally {
+      searching.running = null;
+      searching.until = Date.now() + SEARCH_COOLDOWN_MS;
+    }
+  })();
+  return searching.running;
+}
+
+const SERVICES: readonly SonosService[] = ['topology', 'transport', 'volume'];
+
+/** What reads the events of subscription `sid`: the service of a followed speaker, at the address followed. */
+function subscriptionFor(sid: string): ((body: string) => void) | null {
+  const held = SonosEventListener.DefaultInstance.GetSubscriptions().find(entry => entry.sid === sid);
+  if (!held) return null;
+  const entry = followed.get(held.uuid);
+  if (entry?.speaker.host !== held.host) return null;
+  const service = SERVICES.map(kind => serviceOf(entry.device, kind)).find(
+    candidate => candidate.serviceNane === held.service
+  );
+  return service
+    ? body => {
+        service.ParseEvent(body);
+      }
+    : null;
+}
+
+/** Where the speakers send their events now, as the library was last told it. */
+const callback: { host: string | null } = { host: null };
+
+/** Has the speakers send their events to `address`, where the Pi listens now: new subscriptions, and those held. */
+function subscribeAt(address: string): void {
+  if (address === callback.host) return;
+  callback.host = address;
+  SonosEventListener.DefaultInstance.UpdateSettings({ host: address });
+  for (const entry of followed.values()) moveTo(entry, entry.speaker);
+}
+
+const listener: { server: SonosEventServer | null } = { server: null };
+
+/** Starts the Pi's own events listener, the first time a speaker is followed. */
+function listenForEvents(): void {
+  if (listener.server) return;
+  // The library's own listener would listen on every address the Pi has.
+  process.env['SONOS_DISABLE_LISTENER'] = '1';
+  listener.server = new SonosEventServer(
+    Number(process.env['SONOS_LISTENER_PORT']) || DEFAULT_LISTENER_PORT,
+    subscriptionFor,
+    subscribeAt
+  );
 }
 
 /** The speakers' events through the library: it subscribes on the first listener and ends that with the last. */
@@ -411,10 +479,11 @@ export const libraryEvents: SonosEventSource = {
       port
     })),
   listen: (speaker, service, onEvent) => {
+    listenForEvents();
     followAtNewAddress(speaker);
-    const entry = followed.get(speaker.uuid) ?? { device: deviceOf(speaker), listeners: new Set<Listener>() };
+    const entry = followed.get(speaker.uuid) ?? { speaker, device: deviceOf(speaker), listeners: new Set<Listener>() };
     followed.set(speaker.uuid, entry);
-    const listener: Listener = {
+    const added: Listener = {
       service,
       onEvent: () => {
         onEvent();
@@ -427,11 +496,12 @@ export const libraryEvents: SonosEventSource = {
         void findNewAddresses();
       }
     };
-    entry.listeners.add(listener);
-    attach(entry.device, listener);
+    entry.listeners.add(added);
+    attach(entry.device, added);
     return () => {
-      detach(entry.device, listener);
-      entry.listeners.delete(listener);
+      detach(entry.device, added);
+      entry.listeners.delete(added);
+      if (entry.listeners.size === 0 && followed.get(speaker.uuid) === entry) followed.delete(speaker.uuid);
     };
   }
 };

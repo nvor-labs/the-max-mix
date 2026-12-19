@@ -56,6 +56,12 @@ describe('fetchArt', () => {
     await expect(fetchArt('/webp', origin)).resolves.toEqual({ type: 'image/webp', body: WEBP });
   });
 
+  it('fetches nothing for artwork that is not a URL', async () => {
+    const { origin, seen } = await speaker((_, response) => response.end(PNG));
+    await expect(fetchArt('http://[::1', origin)).resolves.toBeNull();
+    expect(seen.paths).toEqual([]);
+  });
+
   it('fetches nothing from anywhere but the speaker', async () => {
     const { origin, seen } = await speaker((_, response) => {
       response.writeHead(200, { 'Content-Type': 'image/png' }).end(PNG);
