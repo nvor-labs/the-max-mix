@@ -51,3 +51,9 @@ enable kiosk-soloist-update.timer
 mask apt-daily.timer
 mask apt-daily-upgrade.timer
 mask dpkg-db-backup.timer
+
+# Pi OS's own setup, which has nothing to do here and fails on the read-only root. userconfig asks for a first user name
+# on tty8: it switches the display there each time it starts, which can keep Cage from getting tty7.
+mask userconfig.service
+mask console-setup.service
+mask systemd-growfs-root.service
