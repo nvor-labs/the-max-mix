@@ -107,8 +107,13 @@ async function cappedText(response: Response, host: string): Promise<string> {
 
 export const getJson: GetJson = async (url, headers = {}, signal) => {
   const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-  const response = await fetch(url, { headers, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
-  const host = new URL(url).hostname;
+  const { hostname: host, protocol } = new URL(url);
+  const response = await fetch(url, {
+    headers,
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    // Nothing on the way vouches for where a plain-http answer sends us.
+    redirect: protocol === 'http:' ? 'error' : 'follow'
+  });
   if (!response.ok) {
     const wait = parseRetryAfter(response.headers.get('Retry-After'));
     await response.body?.cancel();

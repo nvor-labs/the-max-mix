@@ -204,4 +204,32 @@ describe('server/lyrics-lrclib', () => {
     await expect(source.search(query, busy.get)).rejects.toBeInstanceOf(SourceResting);
     expect(busy.urls).toHaveLength(2);
   });
+
+  it('keeps resting when the wall clock jumps', async () => {
+    vi.spyOn(console, 'warn').mockReturnValue();
+    const source = lrclibSource();
+    const limited = answering({ 'v2/search?': new HttpError('lrclib.net', 429, 30_000) });
+    await expect(source.search(query, limited.get)).rejects.toBeInstanceOf(SourceResting);
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60 * 60_000);
+    const { get, urls } = answering({ 'v2/search?': [song] });
+    await expect(source.search(query, get)).rejects.toBeInstanceOf(SourceResting);
+    expect(urls).toEqual([]);
+    vi.restoreAllMocks();
+  });
+
+  it('asks for a record again for a lookup still waiting on one another lookup gave up on', async () => {
+    const { promise: unanswered, reject: giveUp } = Promise.withResolvers<unknown>();
+    const abandoned = vi.fn<GetJson>(() => unanswered);
+    const { get, urls } = answering({ 'get/7': record });
+    const source = lrclibSource();
+    const first = source.lines(candidate, abandoned);
+    const second = source.lines(candidate, get);
+    await vi.waitFor(() => {
+      expect(abandoned).toHaveBeenCalled();
+    });
+    giveUp(new DOMException('moved on', 'AbortError'));
+    await expect(first).rejects.toThrow('moved on');
+    await expect(second).resolves.toBe('[00:01.00]Words');
+    expect(urls).toEqual(['get/7']);
+  });
 });

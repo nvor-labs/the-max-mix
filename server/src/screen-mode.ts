@@ -13,10 +13,11 @@
 // update writes it into the new slot's boot partition before booting it. --mode (KIOSK_VIDEO_MODE in kiosk.env) wins
 // over the screen's own mode.
 //   node screen-mode.ts --cmdline <cmdline.txt> [--mode <mode>] [drm folder]
-import { readdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { writeAtomic } from './atomic-file.ts';
 
 const HEADER = [0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00];
 // The first detailed timing descriptor, which EDID 1.3 and later make the preferred (native) mode.
@@ -192,9 +193,7 @@ export async function writeCmdlineMode(
   if (!mode && (await hasPanel(drm))) return undefined;
   const next = cmdlineWithMode(line, mode);
   if (next === line) return undefined;
-  // Written beside it and moved over it, so a power cut never leaves the Pi a half-written command line.
-  await writeFile(`${file}.tmp`, `${next}\n`);
-  await rename(`${file}.tmp`, file);
+  await writeAtomic(file, `${next}\n`, { mode: 0o644 });
   return next;
 }
 

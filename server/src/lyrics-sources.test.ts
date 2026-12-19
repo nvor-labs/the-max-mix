@@ -267,6 +267,19 @@ describe('server/lyrics-sources', () => {
     vi.unstubAllGlobals();
   });
 
+  it('getJson follows no redirect of a plain-http request', async () => {
+    const fetchMock = vi.fn(() => Promise.resolve(Response.json({})));
+    vi.stubGlobal('fetch', fetchMock);
+    // eslint-disable-next-line unicorn/prefer-https -- KuGou's search is plain http
+    await getJson('http://example.com/x');
+    await getJson('https://example.com/x');
+    expect(fetchMock.mock.calls.map(call => (call as unknown as [string, RequestInit])[1].redirect)).toEqual([
+      'error',
+      'follow'
+    ]);
+    vi.unstubAllGlobals();
+  });
+
   it('reads Retry-After as seconds or as a date', () => {
     const now = Date.parse('2026-01-01T00:00:00Z');
     expect(parseRetryAfter('120', now)).toBe(120_000);

@@ -4,8 +4,9 @@
 // here (POST /handover); the local app takes them once on its first start (GET /handover) and then has them deleted
 // (POST /handover/done). The file is in the kiosk user's own state folder, readable by that user only, like the
 // browser profile that held the same items.
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
+import { writeAtomic } from './atomic-file.ts';
 
 /** The most a handover may hold: the people list with its pictures' addresses is a few KB, the config a few more. */
 export const MAX_HANDOVER = 256 * 1024;
@@ -42,9 +43,7 @@ export function handoverFile(file: string): HandoverStore {
   return {
     save: async (handover: Handover): Promise<void> => {
       await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-      // Written beside it and moved over it, so a reader never finds half a file.
-      await writeFile(`${file}.tmp`, JSON.stringify(handover), { mode: 0o600 });
-      await rename(`${file}.tmp`, file);
+      await writeAtomic(file, JSON.stringify(handover), { mode: 0o600 });
     },
     read: async (): Promise<Handover | null> => {
       try {

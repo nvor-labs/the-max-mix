@@ -8,6 +8,7 @@ import { lrclib } from './lyrics-lrclib.ts';
 import { musixmatch } from './lyrics-musixmatch.ts';
 import { getJson, kugou, netease, qqMusic, SourceResting } from './lyrics-sources.ts';
 import type { Candidate, GetJson, LyricsQuery, LyricsSource } from './lyrics-sources.ts';
+import { monotonicNow } from './watchdog.ts';
 
 /**
  * The sources, in the order they are asked. LRCLIB is first: its lyrics are without the credit lines the others put
@@ -183,7 +184,8 @@ async function ask(kind: Kind, { source, found }: Searched, get: GetJson): Promi
  * A source that knows the song as instrumental and has no synced lyrics for it settles it, unless an earlier source has
  * line-timed ones. A source that fails is skipped; when none has the song and one failed, that failure is thrown so
  * the app can tell "no lyrics" from "could not look". Once `signal` aborts no source is sent another request, and the
- * lookup rejects with the abort's reason. A source that is resting (SourceResting) has logged that itself already.
+ * lookup rejects with the abort's reason. Requests still in flight once the lookup has its answer are aborted. A source
+ * that is resting (SourceResting) has logged that itself already.
  */
 export async function findLyrics(
   query: LyricsQuery,
@@ -191,12 +193,27 @@ export async function findLyrics(
   get: GetJson = getJson,
   signal?: AbortSignal
 ): Promise<LyricsHit | null> {
+  const answered = new AbortController();
+  const wanted = signal ? AbortSignal.any([signal, answered.signal]) : answered.signal;
+  try {
+    return await findWith(query, sources, until(wanted, get), signal, wanted);
+  } finally {
+    answered.abort();
+  }
+}
+
+async function findWith(
+  query: LyricsQuery,
+  sources: readonly LyricsSource[],
+  reach: GetJson,
+  signal: AbortSignal | undefined,
+  wanted: AbortSignal
+): Promise<LyricsHit | null> {
   let failure: Error | undefined;
   const failed = (source: LyricsSource, error: unknown) => {
     failure ??= error instanceof Error ? error : new Error(String(error));
-    if (!isQuiet(error, signal)) console.warn(`lyrics: ${source.name} failed: ${String(error)}`);
+    if (!isQuiet(error, wanted)) console.warn(`lyrics: ${source.name} failed: ${String(error)}`);
   };
-  const reach = until(signal, get);
   const attempt = async (kind: Kind, searched: Searched): Promise<string | null> => {
     try {
       return await ask(kind, searched, reach);
@@ -243,7 +260,7 @@ export async function findLyrics(
  * `find`, remembering the synced lyrics it found (for good) and, for an hour, anything less: a song without lyrics or
  * with only plain ones may have synced ones later. Failures are not remembered.
  */
-export function cached(find: FindLyrics, now: () => number = () => Date.now()): FindLyrics {
+export function cached(find: FindLyrics, now: () => number = monotonicNow): FindLyrics {
   const memory = new Map<string, { hit: LyricsHit | null; at: number }>();
   return async (query, signal) => {
     const key = `${normalize(query.title)}\n${normalize(query.artist)}\n${Math.round((query.durationMs ?? 0) / 5000)}`;

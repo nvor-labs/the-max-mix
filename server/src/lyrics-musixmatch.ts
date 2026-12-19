@@ -4,6 +4,7 @@
 // search says which a song has and whether it is instrumental.
 import { count, HttpError, list, lrcTime, record, text } from './lyrics-sources.ts';
 import type { Candidate, GetJson, LyricsSource } from './lyrics-sources.ts';
+import { monotonicNow } from './watchdog.ts';
 
 const API = 'https://apic-desktop.musixmatch.com/ws/1.1';
 const APP_ID = 'web-desktop-app-v1.0';
@@ -68,24 +69,25 @@ function candidateOf(value: unknown): Candidate {
 /** A token that is only zeros is what Musixmatch hands out when it will not give a real one. */
 const isRealToken = (token: string): boolean => /[^0]/.test(token);
 
+/** One API call: its status and body. */
+async function call(method: string, params: Record<string, string>, get: GetJson, usertoken = '') {
+  const query = new URLSearchParams({ ...params, app_id: APP_ID, t: String(Date.now()) });
+  if (usertoken) query.set('usertoken', usertoken);
+  // Musixmatch answers most failures with HTTP 200 and the real status in the message's header.
+  const message = record(record(await get(`${API}/${method}?${query}`))['message']);
+  const status = record(message['header'])['status_code'];
+  return { status: typeof status === 'number' ? status : 0, body: message['body'] };
+}
+
 /**
  * Musixmatch as a source. The token is asked for once and kept until Musixmatch stops taking it (a 401); when it
- * refuses to hand one out, the source fails at once for a while instead of asking again on every song. `now` is the
- * clock, for tests.
+ * refuses to hand one out, the source fails at once for a while instead of asking again on every song. `now` is a
+ * monotonic clock, for tests.
  */
-export function musixmatchSource(now: () => number = () => Date.now()): LyricsSource {
+export function musixmatchSource(now: () => number = monotonicNow): LyricsSource {
   /** The token asked for, while it is being asked for and then for as long as it is taken. */
   let issued: Promise<string> | undefined;
   let refusedUntil = 0;
-
-  const call = async (method: string, params: Record<string, string>, get: GetJson, usertoken = '') => {
-    const query = new URLSearchParams({ ...params, app_id: APP_ID, t: String(now()) });
-    if (usertoken) query.set('usertoken', usertoken);
-    // Musixmatch answers most failures with HTTP 200 and the real status in the message's header.
-    const message = record(record(await get(`${API}/${method}?${query}`))['message']);
-    const status = record(message['header'])['status_code'];
-    return { status: typeof status === 'number' ? status : 0, body: message['body'] };
-  };
 
   const fetchToken = async (get: GetJson): Promise<string> => {
     const { status, body } = await call('token.get', { user_language: 'en' }, get);
@@ -97,9 +99,18 @@ export function musixmatchSource(now: () => number = () => Date.now()): LyricsSo
     return handedOut;
   };
 
-  const tokenFor = (get: GetJson): Promise<string> => {
-    if (now() < refusedUntil) return Promise.reject(new Error('Musixmatch refused a token a short while ago'));
-    if (issued) return issued;
+  /** The token, asked for again when the request for it that another lookup made failed (that lookup gave up). */
+  const tokenFor = async (get: GetJson): Promise<string> => {
+    const known = issued;
+    if (known) {
+      try {
+        return await known;
+      } catch {
+        // Asked again below, with this lookup's own requests, unless Musixmatch refused it.
+      }
+    }
+    if (now() < refusedUntil) throw new Error('Musixmatch refused a token a short while ago');
+    if (issued && issued !== known) return issued;
     const fetching = fetchToken(get);
     issued = fetching;
     // A failed request for a token is not kept: the next song asks again (after the back-off, if it was refused).

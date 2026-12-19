@@ -210,7 +210,15 @@ export class SoloistPlayer {
       return this.#state;
     }
     const dataDir = path.join(this.#stateDir, 'people', request.person);
-    await mkdir(dataDir, { recursive: true, mode: 0o700 });
+    try {
+      await mkdir(dataDir, { recursive: true, mode: 0o700 });
+    } catch (error) {
+      if (generation !== this.#generation) return this.#state;
+      this.#state = 'failed';
+      this.#log(`Soloist: no data folder for ${request.person} (${(error as Error).message})`);
+      this.#later(this.#restartMs);
+      return this.#state;
+    }
     if (generation !== this.#generation) return this.#state;
     const child = this.#spawn([
       '--device-name',

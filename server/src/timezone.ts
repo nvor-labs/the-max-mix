@@ -5,8 +5,9 @@
 // image links /etc/localtime and /etc/timezone into a folder of their own on /data (image/persist.list), which starts
 // as the image's (Europe/London), and this replaces the link and the name in it. The kiosk user owns the folder
 // (tmpfiles.d/kiosk.conf). Chromium reads the zone when it starts, so a change restarts the session (kiosk.service).
-import { readlink, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { readlink, rename, rm, stat, symlink } from 'node:fs/promises';
 import path from 'node:path';
+import { writeAtomic } from './atomic-file.ts';
 
 /** tzdata's zones. */
 const ZONEINFO = '/usr/share/zoneinfo';
@@ -52,15 +53,6 @@ async function replaceLink(file: string, target: string): Promise<void> {
   await rename(next, file);
 }
 
-/** Replaces `file`'s text, never leaving it half written. */
-async function replaceText(file: string, text: string): Promise<void> {
-  const next = `${file}.new`;
-  // Anything left there by a change cut short, a link above all, would be written through.
-  await rm(next, { force: true });
-  await writeFile(next, text);
-  await rename(next, file);
-}
-
 export type TimezoneResult = 'unknown' | 'same' | 'changed';
 
 /**
@@ -71,6 +63,6 @@ export async function setTimezone(zone: string, folder = ZONE_FOLDER, zoneinfo =
   if (!(await isKnownZone(zone, zoneinfo))) return 'unknown';
   if ((await currentZone(folder, zoneinfo)) === zone) return 'same';
   await replaceLink(path.join(folder, 'localtime'), path.join(zoneinfo, zone));
-  await replaceText(path.join(folder, 'timezone'), `${zone}\n`);
+  await writeAtomic(path.join(folder, 'timezone'), `${zone}\n`, { mode: 0o644 });
   return 'changed';
 }

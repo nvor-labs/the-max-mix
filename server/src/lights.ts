@@ -225,7 +225,7 @@ export class Lights {
   #retry: ReturnType<typeof setTimeout> | undefined;
   #retryMs: number;
   /** The sign-in that was started and has not come back yet. */
-  #signIn: { state: string; clientId: string; expiresAt: number } | null = null;
+  #signIn: { state: string; url: string; clientId: string; expiresAt: number } | null = null;
   /** Counts the starts, so what an earlier one was waiting for is dropped when it arrives. */
   #run = 0;
 
@@ -414,7 +414,7 @@ export class Lights {
     const config = this.#config;
     if (!config) return null;
     const state = randomBytes(24).toString('base64url');
-    this.#signIn = { state, clientId, expiresAt: this.#options.now() + SIGN_IN_MS };
+    this.#signIn = { state, url: config.url, clientId, expiresAt: this.#options.now() + SIGN_IN_MS };
     const login = new URL('/auth/authorize', config.url);
     login.search = new URLSearchParams({
       response_type: 'code',
@@ -436,7 +436,8 @@ export class Lights {
     if (started === null || !isSameSecret(started.state, state)) return false;
     this.#signIn = null;
     const config = this.#config;
-    if (!config || this.#options.now() > started.expiresAt) return false;
+    // The code is only good at the Home Assistant whose login made it.
+    if (config?.url !== started.url || this.#options.now() > started.expiresAt) return false;
     const { clientId } = started;
     const result = await this.#options.exchange(config.url, clientId, code);
     if ('error' in result || result.refreshToken === null) return false;

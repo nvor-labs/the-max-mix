@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { WebSocket } from 'ws';
+import { WebSocket, WebSocketServer } from 'ws';
 import {
   AccessTokens,
   applyEntityEvent,
@@ -397,6 +397,37 @@ describe('followEntities', () => {
     expect(socket.isClosed).toBe(true);
     expect(events).toEqual([]);
     expect(ends).toEqual([]);
+  });
+});
+
+describe('followEntities over a real connection', () => {
+  it('drops a message too big for any home, without handing it on', async () => {
+    const server = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+    await new Promise(resolve => server.once('listening', resolve));
+    const { port } = server.address() as { port: number };
+    server.on('connection', client => {
+      client.send(JSON.stringify({ type: 'auth_required' }));
+      client.on('message', () => {
+        client.send(JSON.stringify({ id: 1, type: 'event', event: { a: {}, padding: 'x'.repeat(2 * 1024 * 1024) } }));
+      });
+    });
+    const events: unknown[] = [];
+    const ended = new Promise<FollowEnd>(resolve => {
+      followEntities()(`http://127.0.0.1:${port}`, 'access-1', ['light.kitchen'], {
+        onOpen: vi.fn(),
+        onEvent: event => {
+          events.push(event);
+        },
+        onEnd: resolve
+      });
+    });
+    try {
+      expect(await ended).toBe('closed');
+      expect(events).toEqual([]);
+    } finally {
+      for (const client of server.clients) client.terminate();
+      server.close();
+    }
   });
 });
 
