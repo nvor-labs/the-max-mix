@@ -113,6 +113,9 @@ export class Hotspot {
   private previous: string | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private starting: Promise<HotspotInfo> | undefined;
+  private stopping: Promise<void> | undefined;
+  /** Counts the stops, so a start that one overtook gives up instead of leaving a hotspot up. */
+  private stops = 0;
   private current: HotspotStatus = { state: 'idle' };
 
   constructor(options: HotspotOptions) {
@@ -143,11 +146,15 @@ export class Hotspot {
   }
 
   private async begin(): Promise<HotspotInfo> {
+    const stops = this.stops;
+    const stopped = () => new HotspotError('The hotspot was stopped.');
+    if (this.stopping) await this.stopping;
     this.networks = await this.scanQuietly();
     const devices = await this.nmcli(['-t', '-f', 'DEVICE,TYPE', 'device']);
     const device = wifiDevice(devices.stdout);
     if (!device) throw new HotspotError('There is no Wi-Fi adapter to make a hotspot with.');
     const active = await this.nmcli(['-t', '-f', 'UUID,TYPE,NAME', 'connection', 'show', '--active']);
+    if (this.stops !== stops) throw stopped();
     this.previous = activeWifiUuid(active.stdout);
 
     const password = makePassword(this.options.random);
@@ -169,7 +176,7 @@ export class Hotspot {
       password
     ]);
     if (made.code !== 0) {
-      await this.takeDown();
+      await this.giveUp();
       throw new HotspotError('The hotspot could not be started.');
     }
     const shown = await this.nmcli(['-g', 'IP4.ADDRESS', 'device', 'show', device]);
@@ -190,6 +197,10 @@ export class Hotspot {
       // Without its codes the tablet cannot show how to join, and nothing would end the hotspot or close its page.
       await this.giveUp();
       throw new HotspotError('The setup page could not be started.', { cause: error });
+    }
+    if (this.stops !== stops) {
+      await this.giveUp();
+      throw stopped();
     }
     this.info = { ssid: HOTSPOT_SSID, password, url, wifiQr, urlQr };
     this.current = { state: 'running' };
@@ -246,6 +257,14 @@ export class Hotspot {
     }, this.options.joinDelayMs ?? JOIN_DELAY_MS);
   }
 
+  /** Takes the hotspot down, and puts back the network the kiosk was on if one was up. */
+  private async end(): Promise<void> {
+    const wasRunning = this.info !== undefined || this.portal !== undefined;
+    await this.takeDown();
+    if (wasRunning) await this.restorePrevious();
+    this.current = { state: 'idle' };
+  }
+
   /** Starts the hotspot and its page, or returns how to join the one that is up. Rejects with a HotspotError. */
   async start(): Promise<HotspotInfo> {
     if (this.current.state === 'joining') throw new HotspotError('The kiosk is joining a network. Wait a moment.');
@@ -261,10 +280,25 @@ export class Hotspot {
   /** Ends the hotspot, and puts back the network the kiosk was on. */
   async stop(): Promise<void> {
     if (this.current.state === 'joining') return;
-    const wasRunning = this.info !== undefined || this.portal !== undefined;
-    await this.takeDown();
-    if (wasRunning) await this.restorePrevious();
-    this.current = { state: 'idle' };
+    this.stops += 1;
+    if (this.starting) {
+      try {
+        await this.starting;
+      } catch {
+        // Its caller hears why.
+      }
+      // The start gave up and put the earlier network back itself.
+      if (!this.info) {
+        this.current = { state: 'idle' };
+        return;
+      }
+    }
+    const pending = (this.stopping ??= this.end());
+    try {
+      await pending;
+    } finally {
+      if (this.stopping === pending) this.stopping = undefined;
+    }
   }
 
   /** Answers a request that came in over the hotspot (the service hands those here, and nothing else reaches the phone). */

@@ -224,6 +224,53 @@ describe('the tablet stream', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('passes on nothing from a pw-record it already stopped', () => {
+    vi.spyOn(console, 'info').mockReturnValue();
+    vi.useFakeTimers();
+    const old = new FakeRecorder();
+    const stream = new TabletStream(vi.fn().mockReturnValueOnce(old).mockReturnValueOnce(new FakeRecorder()));
+    const first = new FakeSpeaker();
+    stream.handle(first.request, first.response);
+    first.leave();
+    const speaker = new FakeSpeaker();
+    stream.handle(speaker.request, speaker.response);
+
+    old.stdout.emit('data', Buffer.alloc(FRAME_BYTES, 1));
+
+    expect(old.killed).toBe(true);
+    expect(speaker.frames).toEqual([]);
+  });
+
+  it('waits longer each time pw-record exits at once, and no longer once one has read sound', () => {
+    vi.spyOn(console, 'info').mockReturnValue();
+    vi.useFakeTimers();
+    const recorders: FakeRecorder[] = [];
+    const stream = new TabletStream(
+      () => {
+        const recorder = new FakeRecorder();
+        recorders.push(recorder);
+        return recorder;
+      },
+      () => Date.now()
+    );
+    const speaker = new FakeSpeaker();
+    stream.handle(speaker.request, speaker.response);
+    /** Ends the newest pw-record and says how long until the next one starts. */
+    const gap = (): number => {
+      const started = recorders.length;
+      const from = Date.now();
+      recorders.at(-1)?.emit('close');
+      while (recorders.length === started) vi.advanceTimersByTime(10);
+      return Date.now() - from;
+    };
+
+    const gaps = [gap(), gap(), gap()];
+    expect(gaps[1]).toBeGreaterThan(gaps[0] ?? 0);
+    expect(gaps[2]).toBeGreaterThan(gaps[1] ?? 0);
+    recorders.at(-1)?.stdout.emit('data', Buffer.alloc(FRAME_BYTES, 1));
+    expect(gap()).toBe(gaps[0]);
+  });
+
   it('pads what is left of the sound with silence when pw-record goes quiet, and starts the next sound on a frame', () => {
     vi.spyOn(console, 'info').mockReturnValue();
     vi.useFakeTimers();
@@ -272,5 +319,25 @@ describe('where the tablet stream listens', () => {
     address = null;
     server.check();
     expect(server.server.listening).toBe(false);
+  });
+
+  it('stops pw-record and lets every speaker go when it closes', async () => {
+    vi.spyOn(console, 'info').mockReturnValue();
+    const recorder = new FakeRecorder();
+    const stream = new TabletStream(() => recorder);
+    const server = serveTabletStream(0, stream, () => '127.0.0.1');
+    await new Promise(resolve => server.server.once('listening', resolve));
+    const response = await fetch(`http://127.0.0.1:${(server.server.address() as AddressInfo).port}${STREAM_PATH}`);
+    if (!response.body) throw new Error('no body');
+    const reader = response.body.getReader();
+    await readAtLeast(reader, flacHeader().length);
+
+    const closed = new Promise(resolve => server.server.once('close', resolve));
+    server.close();
+
+    await closed;
+    expect(recorder.killed).toBe(true);
+    expect(stream.count).toBe(0);
+    expect(await readAtLeast(reader, 1)).toHaveLength(0);
   });
 });

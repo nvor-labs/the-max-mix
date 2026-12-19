@@ -6,8 +6,11 @@ import { discoverPhones, nameKiosk } from './phone-discovery.ts';
 
 const AGENT = '/org/themaxmix/pairing_agent';
 const PHONE = '/org/bluez/hci0/dev_1C_3C_78_F2_61_1D';
+const OTHER = '/org/bluez/hci0/dev_AA_BB_CC_DD_EE_02';
 interface Agent {
   RequestConfirmation: (device: string, passkey: number) => Promise<void>;
+  RequestAuthorization: (device: string) => Promise<void>;
+  AuthorizeService: (device: string, uuid: string) => Promise<void>;
   RequestPinCode: (device: string) => Promise<string>;
 }
 
@@ -29,7 +32,9 @@ const note = (call: string) => () => {
 };
 
 /** A stand-in for BlueZ: it owns org.bluez and notes what it is asked. */
-async function fakeBluez(options: { refusesPair?: boolean; bondsOnPair?: boolean } = {}): Promise<MessageBus> {
+async function fakeBluez(
+  options: { refusesPair?: boolean; bondsOnPair?: boolean; whilePairing?: () => Promise<void> } = {}
+): Promise<MessageBus> {
   const bluez = await client();
   await bluez.ownName('org.bluez');
   await bluez.export(
@@ -82,6 +87,7 @@ async function fakeBluez(options: { refusesPair?: boolean; bondsOnPair?: boolean
         Pair: {
           handler: async () => {
             bus.calls.push('pair');
+            await options.whilePairing?.();
             if (options.refusesPair) throw new Error('Authentication Failed');
             if (!options.bondsOnPair) return;
             // As on the Pi: Bonded once the code is confirmed on the phone, Paired a few seconds later on its own.
@@ -116,21 +122,21 @@ afterEach(async () => {
 });
 
 describe('server/phone-discovery', () => {
-  it('names the kiosk, registers its agent, scans Classic and LE, and stops scanning before it pairs', async () => {
+  it('names the kiosk, scans Classic and LE, stops scanning before it pairs, and has an agent only while it pairs', async () => {
     await fakeBluez();
     const discovery = await discoverPhones(() => null, await client());
-    expect(bus.calls).toEqual([
-      'alias THE MAX MIX 4',
+    expect(bus.calls).toEqual(['alias THE MAX MIX 4', 'filter auto', 'scan']);
+    await discovery.pair(PHONE, () => null);
+    expect(bus.calls.slice(3)).toEqual([
+      'stop scan',
       `agent ${AGENT} KeyboardDisplay`,
       'default agent',
-      'filter auto',
-      'scan'
+      'pair',
+      'agent gone'
     ]);
-    await discovery.pair(PHONE, () => null);
-    expect(bus.calls.slice(5)).toEqual(['stop scan', 'pair']);
     await discovery.stop();
     await discovery.stop();
-    expect(bus.calls.slice(7)).toEqual(['agent gone']);
+    expect(bus.calls).toHaveLength(8);
   });
 
   it('rejects when the phone does not pair', async () => {
@@ -154,17 +160,52 @@ describe('server/phone-discovery', () => {
     await discovery.stop();
   });
 
-  it('confirms the code the phone shows, passes it on, and turns down being asked to type one', async () => {
-    const bluez = await fakeBluez();
+  it('confirms the code the phone shows, passes it on, turns down being asked to type one, and answers only that phone', async () => {
     const owner = await client();
     const codes: number[] = [];
+    const answers: Promise<unknown>[] = [];
+    const bluez = await fakeBluez({
+      whilePairing: async () => {
+        const agent = (await bluez.proxy(owner.name ?? '', AGENT, {
+          interface: 'org.bluez.Agent1'
+        })) as unknown as Agent;
+        answers.push(
+          agent.RequestConfirmation(PHONE, 287_389),
+          agent.RequestPinCode(PHONE),
+          agent.RequestConfirmation(OTHER, 111_111),
+          agent.RequestAuthorization(OTHER),
+          agent.AuthorizeService(OTHER, '0000110b-0000-1000-8000-00805f9b34fb')
+        );
+        await Promise.allSettled(answers);
+      }
+    });
     const discovery = await discoverPhones(code => {
       codes.push(code);
     }, owner);
-    const agent = (await bluez.proxy(owner.name ?? '', AGENT, { interface: 'org.bluez.Agent1' })) as unknown as Agent;
-    await expect(agent.RequestConfirmation(PHONE, 287_389)).resolves.toBeUndefined();
+    await discovery.pair(PHONE, () => null);
+    const [confirmed, typed, ...others] = answers;
+    await expect(confirmed).resolves.toBeUndefined();
     expect(codes).toEqual([287_389]);
-    await expect(agent.RequestPinCode(PHONE)).rejects.toMatchObject({ dbusName: 'org.bluez.Error.Rejected' });
+    const rejected = { dbusName: 'org.bluez.Error.Rejected' };
+    await expect(typed).rejects.toMatchObject(rejected);
+    await Promise.all(others.map(other => expect(other).rejects.toMatchObject(rejected)));
+    await discovery.stop();
+  });
+
+  it('has no agent while it only scans', async () => {
+    const bluez = await fakeBluez();
+    const owner = await client();
+    const discovery = await discoverPhones(() => null, owner);
+    await expect(
+      bluez.invoke({
+        destination: owner.name ?? '',
+        path: AGENT,
+        interface: 'org.bluez.Agent1',
+        member: 'RequestAuthorization',
+        signature: 'o',
+        body: [OTHER]
+      })
+    ).rejects.toBeDefined();
     await discovery.stop();
   });
 

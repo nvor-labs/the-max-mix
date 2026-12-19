@@ -2,8 +2,8 @@
 /* eslint-disable sonarjs/no-hardcoded-ip -- the hotspot's address and page are plain http on a private address, by design */
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { Socket } from 'node:net';
+import { createServer as createListener, Socket } from 'node:net';
+import type { AddressInfo, Server as Listener } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { say } from '../../shared/src/words.ts';
 import { exchange } from './fixtures.ts';
@@ -17,6 +17,11 @@ import {
 } from './hotspot-portal.ts';
 import type { Portal } from './hotspot-portal.ts';
 import type { ConnectRequest } from './nmcli.ts';
+
+vi.mock(import('node:net'), async importOriginal => {
+  const real = await importOriginal();
+  return { ...real, createServer: vi.fn(real.createServer) as typeof real.createServer };
+});
 
 const NETWORKS = [
   { ssid: 'Home', signal: 80, bars: 4, security: 'psk' as const },
@@ -157,6 +162,16 @@ describe('server/hotspot-portal', () => {
       await expect(listenForHotspot(service(), '127.0.0.1', [taken])).rejects.toThrow(
         'The setup page could not be served.'
       );
+    });
+
+    it('keeps running when its listener fails after it started', async () => {
+      const warn = vi.spyOn(console, 'warn').mockReturnValue();
+      const listener = await listenForHotspot(service(), '127.0.0.1', [0]);
+      listeners.push(listener);
+      const created = vi.mocked(createListener).mock.results.at(-1)?.value as Listener;
+      expect(() => created.emit('error', new Error('EMFILE'))).not.toThrow();
+      expect(warn).toHaveBeenCalledOnce();
+      warn.mockRestore();
     });
 
     it('stops answering, and drops open connections, when it is closed', async () => {

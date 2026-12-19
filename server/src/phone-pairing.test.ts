@@ -6,11 +6,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forgetPhone, PAIRING_ERRORS, PhonePairing, savePhone } from './phone-pairing.ts';
 import type { NearbyDevice } from './phone-pairing.ts';
 
+vi.mock(import('node:fs/promises'), async importOriginal => {
+  const real = await importOriginal();
+  return { ...real, writeFile: vi.fn(real.writeFile) };
+});
+
 // As the Pi heard it: an iPhone with Settings > Bluetooth open, under its fixed public address and its own name.
 const PHONE = { address: '1C:3C:78:F2:61:1D', name: 'Nikolai’s iPhone', path: '/org/bluez/hci0/dev_1C_3C_78_F2_61_1D' };
 const TV = { address: 'AA:BB:CC:DD:EE:02', name: 'Living room TV', path: '/org/bluez/hci0/dev_AA_BB_CC_DD_EE_02' };
 
-function setUp(options: { failing?: boolean; refusing?: boolean; nearby?: () => Promise<NearbyDevice[]> } = {}) {
+function setUp(
+  options: {
+    failing?: boolean;
+    refusing?: boolean;
+    nearby?: () => Promise<NearbyDevice[]>;
+    /** Bluetooth starts looking once this settles. */
+    ready?: Promise<void>;
+    /** Leaves the pairing its own clock. */
+    hasOwnClock?: boolean;
+  } = {}
+) {
   /** What the Pi hears, the code callback the pairing gave, and how to end the pairing the phone is asked for. */
   const radio = {
     nearby: [TV],
@@ -32,9 +47,11 @@ function setUp(options: { failing?: boolean; refusing?: boolean; nearby?: () => 
           : resolve;
       })
   );
-  const discover = vi.fn((onCode: (code: number) => void) => {
+  const discover = vi.fn(async (onCode: (code: number) => void) => {
     radio.showCode = onCode;
-    return options.failing ? Promise.reject(new Error('No adapter')) : Promise.resolve({ pair, stop });
+    await options.ready;
+    if (options.failing) throw new Error('No adapter');
+    return { pair, stop };
   });
   const disconnect = vi.fn(() => Promise.resolve());
   const save = vi.fn(() => Promise.resolve());
@@ -47,7 +64,7 @@ function setUp(options: { failing?: boolean; refusing?: boolean; nearby?: () => 
     save,
     forget,
     log,
-    now: () => Date.now(),
+    ...(!options.hasOwnClock && { now: () => Date.now() }),
     windowMs: 10_000,
     checkMs: 1000
   });
@@ -174,6 +191,27 @@ describe('PhonePairing', () => {
     expect(stop).toHaveBeenCalledTimes(1);
   });
 
+  it('stops looking when stopped while Bluetooth was still starting', async () => {
+    const ready = Promise.withResolvers<undefined>();
+    const { pairing, stop } = setUp({ ready: ready.promise });
+    const starting = pairing.start();
+    await pairing.stop();
+    ready.resolve(undefined);
+    await starting;
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(pairing.status()).toEqual({ state: 'idle' });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('counts the two minutes on a clock that a change of the time of day does not move', async () => {
+    const { pairing } = setUp({ hasOwnClock: true });
+    await pairing.start();
+    vi.setSystemTime(Date.now() + 60 * 60 * 1000);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(pairing.status()).toMatchObject({ state: 'scanning' });
+    await pairing.stop();
+  });
+
   it('asks what is nearby again only once the last answer came, however slow BlueZ is', async () => {
     let inFlight = 0;
     let most = 0;
@@ -219,6 +257,7 @@ describe('savePhone and forgetPhone', () => {
     await writeFile(file, 'not json');
     await savePhone(file, { address: 'C', name: 'Three', pairedAt: 4 });
     expect(JSON.parse(await readFile(file, 'utf8'))).toEqual([{ address: 'C', name: 'Three', pairedAt: 4 }]);
+    expect(vi.mocked(writeFile)).toHaveBeenLastCalledWith(`${file}.tmp`, expect.any(String), { flush: true });
     await rm(directory, { recursive: true });
   });
 });

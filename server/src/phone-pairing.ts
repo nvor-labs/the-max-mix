@@ -9,6 +9,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { PhoneDiscovery } from './phone-discovery.ts';
+import { monotonicNow } from './watchdog.ts';
 
 const WINDOW_MS = 2 * 60 * 1000;
 const CHECK_MS = 1000;
@@ -54,6 +55,7 @@ export interface PhonePairingOptions {
   forget: (address: string) => Promise<void>;
   /** A line for the Bluetooth log in the debug console. */
   log: (message: string) => void;
+  /** A monotonic clock, for the time left to pick a phone. */
   now?: () => number;
   windowMs?: number;
   checkMs?: number;
@@ -74,10 +76,12 @@ export class PhonePairing {
   private current: PairingStatus = { state: 'idle' };
   private running: Running | undefined;
   private starting: Promise<void> | undefined;
+  /** Counts the stops, so a start that one overtook stops looking again. */
+  private stops = 0;
 
   constructor(options: PhonePairingOptions) {
     this.options = options;
-    this.now = options.now ?? (() => Date.now());
+    this.now = options.now ?? monotonicNow;
   }
 
   private isScanning(): boolean {
@@ -103,6 +107,7 @@ export class PhonePairing {
       }
       return;
     }
+    const stops = this.stops;
     let discovery: PhoneDiscovery;
     try {
       discovery = await this.options.discover(code => {
@@ -113,6 +118,10 @@ export class PhonePairing {
       this.current = { state: 'failed', error: PAIRING_ERRORS.unavailable };
       this.options.log('Pairing could not start');
       throw new Error(PAIRING_ERRORS.unavailable, { cause: error });
+    }
+    if (this.stops !== stops) {
+      await discovery.stop();
+      return;
     }
     this.running = { discovery, deadline: this.now() + windowMs, timer: undefined, nearby: [] };
     this.current = this.scanning([]);
@@ -191,7 +200,7 @@ export class PhonePairing {
       this.options.log(`Pairing: ${device.name} did not pair`);
       return;
     }
-    const phone = { address: device.address, name: device.name, pairedAt: this.now() };
+    const phone = { address: device.address, name: device.name, pairedAt: Date.now() };
     try {
       await this.options.save(phone);
     } catch (error) {
@@ -209,6 +218,7 @@ export class PhonePairing {
 
   /** Stops looking for phones. */
   async stop(): Promise<void> {
+    this.stops += 1;
     if (!this.running) return;
     await this.end({ state: 'idle' });
     this.options.log('Pairing stopped');
@@ -239,7 +249,7 @@ export async function readPhones(file: string): Promise<PairedPhone[]> {
 async function writePhones(file: string, phones: PairedPhone[]): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true });
   const temporary = `${file}.tmp`;
-  await writeFile(temporary, `${JSON.stringify(phones, null, 2)}\n`);
+  await writeFile(temporary, `${JSON.stringify(phones, null, 2)}\n`, { flush: true });
   await rename(temporary, file);
 }
 

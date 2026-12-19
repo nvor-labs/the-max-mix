@@ -171,11 +171,11 @@ with `{"verbose": true}`. It is the first step towards recognising people's phon
 (`phone-discovery.ts`). With Settings > Bluetooth open, an iPhone is discoverable over Classic under its fixed public
 address and its own name, so the kiosk lists the named devices it hears (`bluetooth-monitor.ts`, phones first). Tapping
 one (`POST /bluetooth/pair-phone/pick`) stops the scan and asks BlueZ to pair; the phone shows a code to confirm, the
-kiosk shows the same code, and an agent says yes on the kiosk's side. The kiosk then notes the phone in
-`~/.local/state/the-max-mix/phones.json` under that address and the name it was picked by, and disconnects it. The name
-is never updated from BlueZ afterwards: BlueZ renames a device from any advert carrying a name, and an app on a phone can
-advertise as anything. The Classic pairing also gives BlueZ the phone's LE identity key, which lets it recognise the
-phone's changing LE addresses later. **Forget** on a device row (`POST /bluetooth/remove`) unpairs it and drops it from
+kiosk shows the same code, and an agent, there only while that phone pairs and for no other device, says yes on the
+kiosk's side. The kiosk then notes the phone in `~/.local/state/the-max-mix/phones.json` under that address and the name
+it was picked by, and disconnects it. The name is never updated from BlueZ afterwards: BlueZ renames a device from any
+advert carrying a name, and an app on a phone can advertise as anything. The Classic pairing also gives BlueZ the
+phone's LE identity key, which lets it recognise the phone's changing LE addresses later. **Forget** on a device row (`POST /bluetooth/remove`) unpairs it and drops it from
 `phones.json`, so a phone can pair again. The adapter's Alias is THE MAX MIX (set at start-up), which is what the phone's
 pairing prompt shows. This was checked on the-max-mix-2 with `scripts/pi/bt-probe.mts` before it was built.
 
@@ -380,6 +380,7 @@ file too. `shared/` holds what the server and the app both import; it is packed 
 | File               | What it is                                                              |
 | ------------------ | ----------------------------------------------------------------------- |
 | `kiosk-server.ts`  | The program: `watch`, the background unit that also starts the service. |
+| `shutdown.ts`      | Ending on SIGTERM: the hotspot and the tablet's stream first, in time.  |
 | `server.ts`        | The HTTP service: the requests above, and the origin checks.            |
 | `update-socket.ts` | The WebSocket at `/power/update`: origin check, one update at a time.   |
 | `update.ts`        | The update: follows the journal, runs the pull and the restart.         |

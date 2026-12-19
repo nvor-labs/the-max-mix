@@ -248,9 +248,9 @@ describe('connect', () => {
     expect(calls).toEqual([]);
   });
 
-  it('refuses a network name nmcli would take for one of its options, and joins any other that starts with -', async () => {
+  it('refuses a network name nmcli would take for an option or a request for help, and joins any other', async () => {
     const { nmcli, calls, called } = client(ok());
-    for (const ssid of ['-a', '--ask', '-s', '--show', '--show-secrets']) {
+    for (const ssid of ['-a', '--ask', '--show-secrets', '-h', '--help', '-=PARTY=-', '--', 'h', 'help']) {
       // eslint-disable-next-line no-await-in-loop -- one at a time, as the app asks
       await expect(nmcli.connect({ ssid, password: 'longenough', hidden: true, security: 'psk' })).resolves.toEqual({
         ok: false,
@@ -258,11 +258,11 @@ describe('connect', () => {
       });
     }
     expect(calls).toEqual([]);
-    for (const ssid of ['-=PARTY=-', '--', '-asking', '--shows']) {
+    for (const ssid of ['Help', 'helper', 'home-', 'a-b']) {
       // eslint-disable-next-line no-await-in-loop -- one at a time, as the app asks
       await nmcli.connect({ ssid, password: '', hidden: false, security: 'open' });
     }
-    expect(called('nmcli', '--wait').map(argv => argv.at(-1))).toEqual(['-=PARTY=-', '--', '-asking', '--shows']);
+    expect(called('nmcli', '--wait').map(argv => argv.at(-1))).toEqual(['Help', 'helper', 'home-', 'a-b']);
   });
 
   it('refuses a password with a line break or other control character, and a name nmcli cannot be given', async () => {

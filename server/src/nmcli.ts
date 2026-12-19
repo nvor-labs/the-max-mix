@@ -104,13 +104,13 @@ export const isValidPsk = (password: string): boolean =>
   password.length === 64 ? /^[\da-f]{64}$/i.test(password) : password.length >= 8 && password.length <= 63;
 
 /**
- * Whether nmcli would take `value` for its --ask or --show-secrets option: it reads those wherever they stand, even in
- * the place of a network's name, as - or -- and any start of the option's name (-a, --show). Nothing marks an
- * argument as not an option, so a network named so cannot be joined with nmcli; any other name that starts with - can.
+ * Whether nmcli could take `value`, in the place of a network's name, for one of its options or a request for help:
+ * it reads --ask and --show-secrets wherever they stand, and help (or any start of it) as asking for help, which prints
+ * the usage and exits 0 as if it had joined. Nothing marks an argument as not an option, so a network named so cannot be
+ * joined with nmcli.
  */
 function isNmcliOption(value: string): boolean {
-  const name = value.replace(/^--?/, '');
-  return name !== value && name !== '' && ['ask', 'show-secrets'].some(option => option.startsWith(name));
+  return value.startsWith('-') || 'help'.startsWith(value);
 }
 
 /**
@@ -334,11 +334,11 @@ export class Nmcli {
 
   /** Turns the radio on, then lists the networks in range. Rejects with a ScanError whose message is safe to show. */
   async scan(): Promise<Network[]> {
-    this.scanning ??= this.rescan();
+    const pending = (this.scanning ??= this.rescan());
     try {
-      return await this.scanning;
+      return await pending;
     } finally {
-      this.scanning = undefined;
+      if (this.scanning === pending) this.scanning = undefined;
     }
   }
 
