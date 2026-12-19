@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { bikesZoom, FIT_MIN_ZOOM, fitCamera, MAX_ZOOM, MIN_ZOOM, projector, SHOWN_METRES } from './camera';
+import {
+  bikesZoom,
+  docksZoom,
+  FIT_MIN_ZOOM,
+  fitCamera,
+  MAX_SHOWN_METRES,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  projector,
+  SHOWN_METRES
+} from './camera';
 import { metresFrom } from './nearby';
 
 const OSLO = { latitude: 59.9227, longitude: 10.7586 };
@@ -31,6 +41,50 @@ describe("the Bikes tab's camera", () => {
   it('keeps the zoom within what the map extract has', () => {
     expect(bikesZoom(0, 10)).toBe(MIN_ZOOM);
     expect(bikesZoom(70, 100_000)).toBe(MAX_ZOOM);
+  });
+});
+
+describe("the Bikes tab's zoom for its docks", () => {
+  /** The Bikes tab's own view: the whole screen, below the tab bar and its margin. */
+  const TAB = { width: 1280, height: 800, left: 0, top: 88 };
+  const HALF = (TAB.height - TAB.top) / 2;
+  const ROOM = { top: 80, right: 54, bottom: 8, left: 38 };
+  const at = (home: typeof OSLO, metresEast: number, metresNorth: number) => ({
+    latitude: home.latitude + metresNorth / 110_574,
+    longitude: home.longitude + metresEast / (111_320 * Math.cos((home.latitude * Math.PI) / 180))
+  });
+  /** How far above and below `home` the map shows at `zoom`, in metres. */
+  const shown = (home: typeof OSLO, zoom: number) => SHOWN_METRES * 2 ** (bikesZoom(home.latitude, HALF) - zoom);
+
+  it('stays as close as it was with two docks or more in view, or none near', () => {
+    for (const home of [OSLO, MIDTOWN]) {
+      const close = bikesZoom(home.latitude, HALF);
+      expect(docksZoom(home, [at(home, 100, 0), at(home, -200, -100), at(home, 0, 350)], TAB, ROOM)).toBe(close);
+      expect(docksZoom(home, [], TAB, ROOM)).toBe(close);
+    }
+  });
+
+  it('zooms out just far enough to show the second dock, its whole pin clear of the edges', () => {
+    for (const home of [OSLO, MIDTOWN]) {
+      // Each past one edge: south, west, east, and north, where a pin needs the most room.
+      for (const second of [at(home, 0, -340), at(home, -620, 0), at(home, 620, 0), at(home, 0, 290)]) {
+        const zoom = docksZoom(home, [at(home, 50, 50), second, at(home, 0, 900)], TAB, ROOM);
+        expect(shown(home, zoom)).toBeGreaterThan(SHOWN_METRES);
+        expect(shown(home, zoom)).toBeLessThanOrEqual(MAX_SHOWN_METRES);
+        const { x, y } = projector(home, zoom, TAB)(second);
+        const spare = [x - ROOM.left, TAB.width - ROOM.right - x, y - TAB.top - ROOM.top, TAB.height - ROOM.bottom - y];
+        expect(Math.min(...spare)).toBeCloseTo(0, 5);
+      }
+    }
+  });
+
+  it('stays close when the second dock is past the farthest it zooms out, rather than zoom out for nothing', () => {
+    expect(docksZoom(OSLO, [at(OSLO, 50, 50), at(OSLO, 0, -450)], TAB, ROOM)).toBe(bikesZoom(OSLO.latitude, HALF));
+  });
+
+  it('zooms out for the nearest dock alone when none is in view and only that one is near enough', () => {
+    const zoom = docksZoom(OSLO, [at(OSLO, 0, -900), at(OSLO, 0, -340)], TAB, ROOM);
+    expect(projector(OSLO, zoom, TAB)(at(OSLO, 0, -340)).y).toBeCloseTo(TAB.height - ROOM.bottom, 5);
   });
 });
 
