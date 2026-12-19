@@ -1,6 +1,7 @@
 // The chosen speakers: checked, saved to a file, and turned into PipeWire links.
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { writeAtomic } from './atomic-file.ts';
 import { parseAddress } from './bluetooth.ts';
 import { isEmptyPlan, linkedSinks, planRoutes } from './pipewire.ts';
 import type { Choice, Graph, Node, Plan } from './pipewire.ts';
@@ -119,12 +120,10 @@ export async function loadSpeakers(file: string): Promise<Choice[]> {
   }
 }
 
-/** Written to a temporary file first, so the watcher never reads half a file. */
+/** Written atomically, so the watcher never reads half a file. */
 export async function saveSpeakers(file: string, choices: Choice[]): Promise<void> {
   await mkdir(path.dirname(file), { recursive: true });
-  const temporary = `${file}.tmp`;
-  await writeFile(temporary, JSON.stringify({ choices }));
-  await rename(temporary, file);
+  await writeAtomic(file, JSON.stringify({ choices }), { mode: 0o644 });
 }
 
 /** Brings the links in line with the choice. Returns the plan it applied (empty when nothing needed to change). */

@@ -2,7 +2,7 @@
 /* eslint-disable unicorn/prefer-event-target -- A child process is an EventEmitter, so the stand-in is one. */
 import type { ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -173,6 +173,19 @@ describe('SoloistPlayer', () => {
     await Promise.all([ola, stopped]);
     expect(children.filter(child => child.exitCode === null && child.signalCode === null)).toEqual([]);
     expect(soloist.state).toBe('stopped');
+  });
+
+  it('fails, and tries again later, when the data folder cannot be made', async () => {
+    const { soloist, runs, stateDir } = await player();
+    await writeFile(path.join(stateDir, 'people'), 'in the way');
+    expect(await soloist.play(REQUEST)).toBe('failed');
+    expect(soloist.state).toBe('failed');
+    await rm(path.join(stateDir, 'people'));
+    await vi.waitFor(() => {
+      expect(runs).toHaveLength(1);
+    });
+    expect(soloist.state).toBe('playing');
+    await soloist.stop();
   });
 
   it('starts nothing for someone with no key', async () => {

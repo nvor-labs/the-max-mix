@@ -4,6 +4,13 @@ import { spawn } from 'node:child_process';
 
 const COMMAND_ENV = { LC_ALL: 'C', PATH: '/usr/sbin:/usr/bin:/sbin:/bin' };
 const COMMAND_TIMEOUT_MS = 20_000;
+/** How long a command that timed out has to stop before it is killed. */
+const KILL_AFTER_MS = 2000;
+/**
+ * The most a command may print on stdout, and on stderr. The largest answer is `tailscale status --json`, a few kilobytes
+ * per device in the tailnet.
+ */
+export const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 
 /** How a command ended: 124 means it timed out, 127 that it could not start. */
 export interface Result {
@@ -19,24 +26,42 @@ export const runCommand: Run = ([file = '', ...args], stdin = '', timeoutMs = CO
   new Promise(resolve => {
     // The commands are fixed calls (nmcli, bluetoothctl and the like), found on COMMAND_ENV's PATH.
     // eslint-disable-next-line sonarjs/no-os-command-from-path -- see above
-    const child = spawn(file, args, { env: COMMAND_ENV, timeout: timeoutMs, stdio: ['pipe', 'pipe', 'pipe'] });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
-      stdout += chunk;
-    });
-    child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
-      stderr += chunk;
-    });
+    const child = spawn(file, args, { env: COMMAND_ENV, stdio: ['pipe', 'pipe', 'pipe'] });
+    const stdout: Buffer[] = [];
+    const stderr: Buffer[] = [];
+    let size = { stdout: 0, stderr: 0 };
+    let ended: 'timed out' | 'printed too much' | null = null;
+    let killer: ReturnType<typeof setTimeout> | undefined;
+    const stop = (why: NonNullable<typeof ended>) => {
+      if (ended) return;
+      ended = why;
+      child.kill('SIGTERM');
+      killer = setTimeout(() => child.kill('SIGKILL'), KILL_AFTER_MS);
+    };
+    const timer = setTimeout(() => {
+      stop('timed out');
+    }, timeoutMs);
+    const collect = (stream: 'stdout' | 'stderr', into: Buffer[]) => (chunk: Buffer) => {
+      if (ended) return;
+      size = { ...size, [stream]: size[stream] + chunk.byteLength };
+      if (size[stream] > MAX_OUTPUT_BYTES) stop('printed too much');
+      else into.push(chunk);
+    };
+    child.stdout.on('data', collect('stdout', stdout));
+    child.stderr.on('data', collect('stderr', stderr));
+    const text = (chunks: Buffer[]) => Buffer.concat(chunks).toString('utf8');
+    const finish = (result: Result) => {
+      clearTimeout(timer);
+      clearTimeout(killer);
+      resolve(result);
+    };
     child.on('error', error => {
-      resolve({ code: 127, stdout, stderr: error.message });
+      finish({ code: 127, stdout: text(stdout), stderr: error.message });
     });
-    child.on('close', (code, signal) => {
-      resolve(
-        signal === 'SIGTERM' && code === null
-          ? { code: 124, stdout, stderr: 'timed out' }
-          : { code: code ?? 1, stdout, stderr }
-      );
+    child.on('close', code => {
+      if (ended === 'timed out') finish({ code: 124, stdout: text(stdout), stderr: ended });
+      else if (ended) finish({ code: 1, stdout: text(stdout), stderr: ended });
+      else finish({ code: code ?? 1, stdout: text(stdout), stderr: text(stderr) });
     });
     child.stdin.on('error', () => {
       // nmcli did not read its input (it failed first); the exit code says why.

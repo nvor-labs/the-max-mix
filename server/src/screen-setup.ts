@@ -15,10 +15,11 @@
 // mode there, for the console and the next boot: --video-mode (KIOSK_VIDEO_MODE in kiosk.env) if set, else the screen's
 // own (screen-mode.ts). Without --cmdline it leaves the command line as it is.
 import { execFile } from 'node:child_process';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
+import { writeAtomic } from './atomic-file.ts';
 import { writeCmdlineMode } from './screen-mode.ts';
 import { connectedScreen } from './screen.ts';
 
@@ -128,9 +129,8 @@ export function touchRule(setup: ScreenSetup): string {
 }
 
 /**
- * Writes `content` to `file` unless it holds that already; says whether it wrote. It runs as root, so it never writes
- * through a link: the content goes to a new file beside `file`, which then takes its place, so a reader also never sees
- * half of it.
+ * Writes `content` to `file` unless it holds that already; says whether it wrote. It runs as root, and writeAtomic never
+ * writes through a link.
  */
 export async function didUpdate(file: string, content: string): Promise<boolean> {
   try {
@@ -139,11 +139,22 @@ export async function didUpdate(file: string, content: string): Promise<boolean>
     // Not written yet.
   }
   await mkdir(path.dirname(file), { recursive: true, mode: 0o755 });
-  const temporary = `${file}.new`;
-  await rm(temporary, { force: true });
-  await writeFile(temporary, content, { mode: 0o644, flag: 'wx' });
-  await rename(temporary, file);
+  await writeAtomic(file, content, { mode: 0o644 });
   return true;
+}
+
+const UDEVADM = '/usr/bin/udevadm';
+/** Longer than `settle` waits, so a udevadm that hangs is all that is stopped. */
+const UDEVADM_TIMEOUT_MS = 15_000;
+
+type RunFile = (file: string, args: string[], options: { timeout: number }) => Promise<unknown>;
+
+/** Has udev load the rules again and apply them to the input devices now, waiting until it has. */
+export async function applyTouchRule(run: RunFile = promisify(execFile)): Promise<void> {
+  const udevadm = (...args: string[]) => run(UDEVADM, args, { timeout: UDEVADM_TIMEOUT_MS });
+  await udevadm('control', '--reload');
+  await udevadm('trigger', '--subsystem-match=input', '--action=change');
+  await udevadm('settle', '--timeout=10');
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -177,9 +188,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   await didUpdate(values.env, environmentFile(setup));
   if (await didUpdate(values.rule, touchRule(setup))) {
     // The touch screen gets the new matrix now, before Cage opens it.
-    const run = promisify(execFile);
-    await run('udevadm', ['control', '--reload']);
-    await run('udevadm', ['trigger', '--subsystem-match=input', '--action=change']);
-    await run('udevadm', ['settle', '--timeout=10']);
+    await applyTouchRule();
   }
 }

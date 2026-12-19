@@ -5,8 +5,9 @@
 // kiosk-server (POST /registry), which keeps them here. The updater (image-update.ts, as root) reads them and asks the
 // production API for the touchscreen's config with that secret, whose update_channel is the channel. A beta app talks to
 // countdown.build, so it hands nothing over, and the identity the stable app left goes on serving the updater.
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { writeAtomic } from './atomic-file.ts';
 
 /** The production countdown-server's screens' API: the registry, whatever server the app itself uses. */
 export const REGISTRY_API = 'https://api.countdown.run';
@@ -63,9 +64,7 @@ export function registryFile(file: string): {
     },
     write: async identity => {
       await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-      // Written beside it and moved over it, so a reader never finds half a file.
-      await writeFile(`${file}.tmp`, `${JSON.stringify(identity)}\n`, { mode: 0o600 });
-      await rename(`${file}.tmp`, file);
+      await writeAtomic(file, `${JSON.stringify(identity)}\n`, { mode: 0o600 });
     }
   };
 }

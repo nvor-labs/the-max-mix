@@ -124,4 +124,31 @@ describe('server/lyrics-musixmatch', () => {
     await expect(source.search(query, get)).rejects.toThrow('no token');
     expect(urls).toHaveLength(2);
   });
+
+  it('keeps its back-off when the wall clock jumps, and still sends the time of day', async () => {
+    const { get, urls } = musixmatch({ 'token.get': () => tokenAnswer(ZERO_TOKEN) });
+    const source = musixmatchSource();
+    await expect(source.search(query, get)).rejects.toThrow('no token');
+    expect(Number(urls[0]?.searchParams.get('t'))).toBeGreaterThan(1_700_000_000_000);
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60 * 60_000);
+    await expect(source.search(query, get)).rejects.toThrow('a short while ago');
+    expect(urls).toHaveLength(1);
+    vi.restoreAllMocks();
+  });
+
+  it('asks for the token again for a lookup still waiting on one another lookup gave up on', async () => {
+    const { promise: unanswered, reject: giveUp } = Promise.withResolvers<unknown>();
+    const abandoned = vi.fn<GetJson>(() => unanswered);
+    const { get, urls } = musixmatch({
+      'token.get': () => tokenAnswer(TOKEN),
+      'track.search': () => message({ track_list: [] })
+    });
+    const source = musixmatchSource();
+    const first = source.search(query, abandoned);
+    const second = source.search(query, get);
+    giveUp(new DOMException('moved on', 'AbortError'));
+    await expect(first).rejects.toThrow('moved on');
+    await expect(second).resolves.toEqual([]);
+    expect(urls.map(url => url.pathname.split('/').at(-1))).toEqual(['token.get', 'track.search']);
+  });
 });

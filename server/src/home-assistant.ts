@@ -3,11 +3,12 @@
 // token, which is kept in a file only the kiosk user can read and never reaches the app, and each 30-minute access token
 // is made from it when needed. Lights are switched over the REST API and followed over the WebSocket API
 // (subscribe_entities, which takes the entities to follow; state_changed cannot be filtered by entity).
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import path from 'node:path';
 import { WebSocket } from 'ws';
 import type { RawData } from 'ws';
+import { writeAtomic } from './atomic-file.ts';
 import { monotonicNow } from './watchdog.ts';
 
 const FETCH_TIMEOUT_MS = 15_000;
@@ -102,9 +103,7 @@ export function sessionFile(file: string): SessionStore {
   return {
     save: async session => {
       await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-      // Written beside it and moved over it, so a reader never finds half a file.
-      await writeFile(`${file}.tmp`, JSON.stringify(session), { mode: 0o600 });
-      await rename(`${file}.tmp`, file);
+      await writeAtomic(file, JSON.stringify(session), { mode: 0o600 });
     },
     read: async () => {
       try {
@@ -293,8 +292,16 @@ const SUBSCRIPTION_ID = 1;
  */
 export const PING_MS = 30_000;
 
+/**
+ * The most one message may hold. Only the lights asked for are followed, so even the first message, with all their
+ * states, takes a few kilobytes.
+ */
+const MAX_MESSAGE_BYTES = 1024 * 1024;
+
 /** Follows the entities' states until stopped or the connection ends. */
-export function followEntities(connect: Connect = url => new WebSocket(url)): Follow {
+export function followEntities(
+  connect: Connect = url => new WebSocket(url, { maxPayload: MAX_MESSAGE_BYTES })
+): Follow {
   return (url, accessToken, entityIds, handlers) => {
     const address = new URL('/api/websocket', url);
     // An http origin becomes ws, an https one wss.

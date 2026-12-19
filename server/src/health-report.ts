@@ -7,8 +7,9 @@
 // failure, the app says so (POST /health/report/ack) and the failure's time is kept (reportedFile), so the next reports,
 // and the ones after the nightly restart, are just pings.
 import { execFile } from 'node:child_process';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { writeAtomic } from './atomic-file.ts';
 import type { UpdateHistory } from './image-update.ts';
 
 /** How many journal lines a failure carries at most: the contract's maxItems. */
@@ -119,9 +120,7 @@ export function reportedFile(file: string): {
     },
     write: async at => {
       await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-      // Written beside it and moved over it, so a reader never finds half a file.
-      await writeFile(`${file}.tmp`, `${at}\n`, { mode: 0o600 });
-      await rename(`${file}.tmp`, file);
+      await writeAtomic(file, `${at}\n`, { mode: 0o600 });
     }
   };
 }

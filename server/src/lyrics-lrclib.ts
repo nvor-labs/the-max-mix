@@ -4,6 +4,7 @@
 import { parse } from 'yaml';
 import { count, HttpError, list, lrcTime, record, SourceResting, text } from './lyrics-sources.ts';
 import type { Candidate, GetJson, LyricsSource } from './lyrics-sources.ts';
+import { monotonicNow } from './watchdog.ts';
 
 const API = 'https://lrclib.net/api';
 // LRCLIB asks clients to name themselves, and allows a named one more requests.
@@ -89,9 +90,9 @@ async function answered(request: Promise<unknown>): Promise<void> {
  * all at once. When LRCLIB answers 429, or asks to be left alone for a while (a Retry-After on an error), it is not
  * called until then, as its terms require: that is logged once, and each request until then fails at once, with a
  * SourceResting that findLyrics does not log again. A request that was waiting its turn when the 429 came is not sent
- * either. `now` is the clock, for tests.
+ * either. `now` is a monotonic clock, for tests.
  */
-export function lrclibSource(now: () => number = () => Date.now()): LyricsSource {
+export function lrclibSource(now: () => number = monotonicNow): LyricsSource {
   let waitUntil = 0;
   let queue: Promise<void> = Promise.resolve();
   const records = new Map<string, Promise<Record<string, unknown>>>();
@@ -121,11 +122,11 @@ export function lrclibSource(now: () => number = () => Date.now()): LyricsSource
   };
 
   /** A failure is not kept: the next kind of lyrics asked for tries again. */
-  const forgetIfFailed = async (id: string, found: Promise<unknown>): Promise<void> => {
+  const forgetIfFailed = async (id: string, found: Promise<Record<string, unknown>>): Promise<void> => {
     try {
       await found;
     } catch {
-      records.delete(id);
+      if (records.get(id) === found) records.delete(id);
     }
   };
 
@@ -138,10 +139,19 @@ export function lrclibSource(now: () => number = () => Date.now()): LyricsSource
   const fetchRecord = async (id: string, get: GetJson): Promise<Record<string, unknown>> =>
     record(await ask(`get/${encodeURIComponent(id)}`, get));
 
-  /** The song's full record: every kind of lyrics LRCLIB has for it. */
-  const recordOf = (candidate: Candidate, get: GetJson): Promise<Record<string, unknown>> => {
+  /**
+   * The song's full record: every kind of lyrics LRCLIB has for it. One another lookup asked for, and then gave up on,
+   * is asked for again.
+   */
+  const recordOf = async (candidate: Candidate, get: GetJson): Promise<Record<string, unknown>> => {
     const known = records.get(candidate.id);
-    if (known) return known;
+    if (known) {
+      try {
+        return await known;
+      } catch {
+        // Asked again below, with this lookup's own requests.
+      }
+    }
     const found = fetchRecord(candidate.id, get);
     remember(candidate.id, found);
     return found;

@@ -414,6 +414,16 @@ describe('Lights', () => {
     expect(exchange).toHaveBeenCalledTimes(2);
   });
 
+  it('takes no code for a sign-in started with another Home Assistant', async () => {
+    const { subject, exchange, setConfig } = lights({ session: null });
+    await subject.configure(REQUEST);
+    const state = new URL(subject.startSignIn(CLIENT) ?? '').searchParams.get('state') ?? '';
+    setConfig({ ...CONFIG, url: 'https://elsewhere.example' });
+    await subject.configure(REQUEST);
+    expect(await subject.finishSignIn(state, 'code-1')).toBe(false);
+    expect(exchange).not.toHaveBeenCalled();
+  });
+
   it('keeps the sign-in that was started when a callback comes with another state', async () => {
     // The callback comes from Home Assistant's page and so from no origin, so anyone can send one: a wrong state must
     // not throw away the sign-in the owner is in the middle of.

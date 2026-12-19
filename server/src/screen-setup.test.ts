@@ -1,8 +1,9 @@
 import { lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
+  applyTouchRule,
   didUpdate,
   environmentFile,
   knownScreen,
@@ -105,6 +106,18 @@ describe('files', () => {
   });
 });
 
+describe('applyTouchRule', () => {
+  it('has udev apply the rule now, each step in a limited time', async () => {
+    const run = vi.fn(() => Promise.resolve());
+    await applyTouchRule(run);
+    expect(run.mock.calls).toEqual([
+      ['/usr/bin/udevadm', ['control', '--reload'], { timeout: 15_000 }],
+      ['/usr/bin/udevadm', ['trigger', '--subsystem-match=input', '--action=change'], { timeout: 15_000 }],
+      ['/usr/bin/udevadm', ['settle', '--timeout=10'], { timeout: 15_000 }]
+    ]);
+  });
+});
+
 describe('didUpdate', () => {
   it('writes the file, readable by everyone, in a folder it makes, and leaves nothing else there', async () => {
     const folder = path.join(await drmFolder(), 'the-max-mix');
@@ -141,7 +154,7 @@ describe('didUpdate', () => {
   it('writes over a temporary file a crash left behind', async () => {
     const root = await drmFolder();
     const file = path.join(root, 'screen.env');
-    await writeFile(`${file}.new`, 'half');
+    await writeFile(`${file}.tmp`, 'half');
 
     expect(await didUpdate(file, 'whole\n')).toBe(true);
 

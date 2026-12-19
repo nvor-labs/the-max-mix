@@ -169,7 +169,7 @@ describe('server/lyrics', () => {
     const songs = [song({ id: 'no-words', has }), song({ id: 'words', has: { ...has, words: true } })];
     const known = withPlain(songs, 'x');
     await findLyrics(query, [known], get);
-    expect(known.words).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'words' }), get);
+    expect(known.words).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'words' }), expect.any(Function));
     expect(known.lines).toHaveBeenCalledTimes(2);
     expect(known.plain).not.toHaveBeenCalled();
     const four = ['1', '2', '3', '4'].map(id => song({ id }));
@@ -261,22 +261,60 @@ describe('server/lyrics', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it('hands the lookup’s signal to every request, so one in flight stops when the song is skipped', async () => {
+  it('hands every request a signal that aborts with the lookup’s, so one in flight stops when the song is skipped', async () => {
     const gone = new AbortController();
     const signals: (AbortSignal | undefined)[] = [];
-    const reach = vi.fn<GetJson>((url, _headers, signal) => {
+    const reach = vi.fn<GetJson>((_url, _headers, signal) => {
       signals.push(signal);
-      return Promise.resolve(url === 'search' ? [song()] : WORDS);
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => {
+          reject(signal.reason as Error);
+        });
+      });
     });
     const asking: LyricsSource = {
       name: 'A',
-      search: async (_query, getJson) => (await getJson('search')) as Candidate[],
-      words: async (_candidate, getJson) => (await getJson('words', { Referer: 'r' })) as string,
-      lines: async (_candidate, getJson) => (await getJson('lines')) as string
+      search: async (_query, getJson) => (await getJson('search', { Referer: 'r' })) as Candidate[],
+      words: vi.fn(),
+      lines: vi.fn()
     };
-    await expect(findLyrics(query, [asking], reach, gone.signal)).resolves.toEqual({ source: 'A', lrc: WORDS });
-    expect(signals).toEqual([gone.signal, gone.signal]);
-    expect(reach).toHaveBeenLastCalledWith('words', { Referer: 'r' }, gone.signal);
+    const lookup = findLyrics(query, [asking, { ...asking, name: 'B' }], reach, gone.signal);
+    await vi.waitFor(() => {
+      expect(signals).toHaveLength(2);
+    });
+    expect(signals.map(signal => signal?.aborted)).toEqual([false, false]);
+    gone.abort(new Error('skipped'));
+    await expect(lookup).rejects.toThrow('skipped');
+    expect(signals.map(signal => signal?.aborted)).toEqual([true, true]);
+    expect(reach).toHaveBeenCalledWith('search', { Referer: 'r' }, signals[0]);
+  });
+
+  it('stops asking the other sources once one has word-timed lyrics', async () => {
+    const signals: (AbortSignal | undefined)[] = [];
+    const hanging = vi.fn<GetJson>((_url, _headers, signal) => {
+      signals.push(signal);
+      return new Promise(() => undefined);
+    });
+    const slow: LyricsSource = {
+      name: 'B',
+      search: async (_query, getJson) => (await getJson('search')) as Candidate[],
+      words: vi.fn(),
+      lines: vi.fn()
+    };
+    const fast = source('A', [song()], LRC, WORDS);
+    await expect(findLyrics(query, [fast, slow], hanging)).resolves.toEqual({ source: 'A', lrc: WORDS });
+    expect(signals).toHaveLength(1);
+    expect(signals[0]?.aborted).toBe(true);
+  });
+
+  it('keeps what it remembers for its time when the wall clock jumps', async () => {
+    const find = vi.fn<(q: LyricsQuery) => Promise<LyricsHit | null>>().mockResolvedValue(null);
+    const lookup = cached(find);
+    await lookup(query);
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 2 * 60 * 60_000);
+    await lookup(query);
+    expect(find).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
   });
 
   it('waits a moment before looking, and does not look for a song given up on meanwhile', async () => {
