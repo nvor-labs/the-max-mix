@@ -11,5 +11,17 @@
   "DefaultBrowserSettingEnabled": false,
   "PromotionalTabsEnabled": false,
   "BrowserAddPersonEnabled": false,
-  "BackgroundModeEnabled": false
+  "BackgroundModeEnabled": false,
+  "DefaultNotificationsSetting": 2,
+  "DefaultPopupsSetting": 2,
+  "DownloadRestrictions": 3,
+  "ExtensionInstallBlocklist": ["*"],
+  "PrintingEnabled": false,
+  "IncognitoModeAvailability": 1,
+  "DefaultFileSystemReadGuardSetting": 2,
+  "DefaultFileSystemWriteGuardSetting": 2,
+  "DefaultWebUsbGuardSetting": 2,
+  "DefaultWebBluetoothGuardSetting": 2,
+  "DefaultSerialGuardSetting": 2,
+  "DefaultHidGuardSetting": 2
 }

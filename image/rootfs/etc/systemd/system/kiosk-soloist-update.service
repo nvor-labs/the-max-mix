@@ -10,11 +10,21 @@ Type=oneshot
 # On the Pi's own setup hotspot there is no internet (NetworkManager still counts it as up), so the job is skipped
 # cleanly rather than failing; joining a real network starts it again (50-kiosk-online).
 ExecCondition=/bin/sh -c 'ip route show default | grep -q .'
+# The folder it writes is made here, outside the sandbox below (the +): a reset of /data removes it. The - on
+# ReadWritePaths lets ExecCondition run before it is there.
+ExecStartPre=+/usr/bin/install -d -m 0755 -o root -g root /data/soloist
 ExecStart=/usr/local/sbin/kiosk-soloist-update
 TimeoutStartSec=10min
-# It needs the network, /data and the kiosk user (to try the build), and nothing in anyone's home.
+# It needs the network, /data/soloist and the kiosk user (to try the build), and nothing in anyone's home. Its devices
+# stay: the build it tries is Spotify's, and may look for sound devices as it starts.
 # cspell:ignore Tunables
+ProtectSystem=strict
+ReadWritePaths=-/data/soloist
 PrivateTmp=yes
 ProtectHome=yes
+NoNewPrivileges=yes
 ProtectKernelTunables=yes
+ProtectKernelModules=yes
 ProtectControlGroups=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK

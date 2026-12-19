@@ -12,3 +12,17 @@ Type=oneshot
 ExecCondition=/bin/sh -c 'ip route show default | grep -q .'
 ExecStart=/usr/local/sbin/kiosk-ssh-keys nvorkinn admin
 TimeoutStartSec=2min
+# As the admin user, whose keys they are: it writes only in that user's ~/.ssh (tmpfiles.d/kiosk.conf makes it). ip
+# above needs AF_NETLINK.
+# cspell:ignore Tunables
+User=admin
+ProtectSystem=strict
+ReadWritePaths=-/home/admin/.ssh
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK

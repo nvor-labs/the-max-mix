@@ -29,14 +29,19 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 # cspell:ignore redir
 # HTTPS only, redirects included: the build is run (and then installed for the kiosk user to run), so it must come
-# from Spotify.
+# from Spotify. A build is tens of megabytes; the limit keeps a wrong answer from filling /tmp.
 curl --fail --silent --show-error --location --proto =https --proto-redir =https --max-time 300 --retry 2 \
-  --output "$work/soloist.tar.gz" "https://soloist-builds.spotifycdn.com/soloist_release_$arch.tar.gz"
-# Root would otherwise give the file the owner the archive names.
-tar -xzf "$work/soloist.tar.gz" -C "$work" --no-same-owner soloist
+  --max-filesize 200M --output "$work/soloist.tar.gz" \
+  "https://soloist-builds.spotifycdn.com/soloist_release_$arch.tar.gz"
+# Root would otherwise give the file the owner and mode the archive names.
+tar -xzf "$work/soloist.tar.gz" -C "$work" --no-same-owner --no-same-permissions soloist
+if [[ ! -f $work/soloist || -L $work/soloist ]]; then
+  echo "kiosk-soloist-update: the download holds no soloist program" >&2
+  exit 1
+fi
 # Tried as the kiosk user, who runs it, never as root. mktemp made the folder for root alone.
 chmod 0755 "$work" "$work/soloist"
-if ! version=$(runuser -u kiosk -- "$work/soloist" --version 2>&1); then
+if ! version=$(timeout 15 runuser -u kiosk -- "$work/soloist" --version 2>&1); then
   echo "kiosk-soloist-update: the downloaded build does not run: $version" >&2
   exit 1
 fi

@@ -1,13 +1,24 @@
 // Checks the lists the image build reads (image/packages.txt, image/persist.list, image/units.txt, image/screens.json)
 // before a build finds the problem on a Pi: each line's format, no duplicates, no overlapping bind mounts, that every
-// unit in image/rootfs that can be enabled is, and that each screen has what the card build needs (which only a release's
-// card build would otherwise find). Prints each problem and exits 1 if there are any.
+// unit in image/rootfs that can be enabled is, that each screen has what the card build needs (which only a release's
+// card build would otherwise find), and that the programs and units image/rootfs's files name are there. Prints each
+// problem and exits 1 if there are any.
 // Usage: node scripts/check-image.ts
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { checkPackages, checkPersistList, checkScreens, checkUnits, type RootfsUnit } from './image-lists.ts';
+import {
+  checkPackages,
+  checkPersistList,
+  checkReferences,
+  checkScreens,
+  checkUnits,
+  type RootfsFile,
+  type RootfsUnit
+} from './image-lists.ts';
 
-const IMAGE = path.join(import.meta.dirname, '..', 'image');
+const ROOT = path.join(import.meta.dirname, '..');
+const IMAGE = path.join(ROOT, 'image');
+const ROOTFS = path.join(IMAGE, 'rootfs');
 
 function rootfsUnits(): RootfsUnit[] {
   const units: RootfsUnit[] = [];
@@ -31,12 +42,36 @@ function rootfsUnits(): RootfsUnit[] {
   return units;
 }
 
+/** Every file in image/rootfs, by its path on the Pi; links are left out. */
+function rootfsFiles(): RootfsFile[] {
+  return readdirSync(ROOTFS, { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile())
+    .map(entry => {
+      const file = path.join(entry.parentPath, entry.name);
+      return {
+        path: `/${path.relative(ROOTFS, file).split(path.sep).join('/')}`,
+        isExecutable: (statSync(file).mode & 0o111) !== 0,
+        text: readFileSync(file, 'utf8')
+      };
+    });
+}
+
+const SERVER = path.join(ROOT, 'server', 'src');
+const server = {
+  programs: readdirSync(SERVER).filter(name => name.endsWith('.ts')),
+  entries: Array.from(
+    readFileSync(path.join(ROOT, 'knip.jsonc'), 'utf8').matchAll(/"(server\/src\/[^"]+)"/g),
+    ([, entry = '']) => entry
+  )
+};
+
 const read = (name: string) => readFileSync(path.join(IMAGE, name), 'utf8');
 const problems = [
   ...checkPackages(read('packages.txt')).map(problem => `image/packages.txt: ${problem}`),
   ...checkPersistList(read('persist.list')).map(problem => `image/persist.list: ${problem}`),
   ...checkUnits(read('units.txt'), rootfsUnits()).map(problem => `image/units.txt: ${problem}`),
-  ...checkScreens(read('screens.json')).map(problem => `image/screens.json: ${problem}`)
+  ...checkScreens(read('screens.json')).map(problem => `image/screens.json: ${problem}`),
+  ...checkReferences(rootfsFiles(), server).map(problem => `image/rootfs${problem}`)
 ];
 for (const problem of problems) {
   console.error(problem);
@@ -44,5 +79,5 @@ for (const problem of problems) {
 if (problems.length > 0) {
   process.exitCode = 1;
 } else {
-  console.log('image/packages.txt, image/persist.list, image/units.txt and image/screens.json are fine.');
+  console.log('image/packages.txt, image/persist.list, image/units.txt, image/screens.json and image/rootfs are fine.');
 }

@@ -1,6 +1,14 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { checkPackages, checkPersistList, checkScreens, checkUnits, type RootfsUnit } from './image-lists.ts';
+import {
+  checkPackages,
+  checkPersistList,
+  checkReferences,
+  checkScreens,
+  checkUnits,
+  type RootfsFile,
+  type RootfsUnit
+} from './image-lists.ts';
 
 describe('checkPackages', () => {
   it('accepts packages, purges and comments', () => {
@@ -133,6 +141,51 @@ describe('checkScreens', () => {
       'screen 2: an image of its own but no config lines for it',
       'screen 3: config is not a list of config.txt lines',
       'screen 4: the image "b" is already screen 2\'s'
+    ]);
+  });
+});
+
+describe('checkReferences', () => {
+  const files: RootfsFile[] = [
+    { path: '/usr/local/sbin/kiosk-update', isExecutable: true, text: '#!/bin/sh\napp-node kiosk-update.ts "$@"\n' },
+    { path: '/usr/local/lib/the-max-mix/notes', isExecutable: false, text: '' },
+    {
+      path: '/etc/systemd/system/kiosk-health.service',
+      isExecutable: false,
+      text: '# app-node old.ts, /usr/local/sbin/gone\n[Unit]\nOnFailure=kiosk-health-fallback.service\n'
+    },
+    { path: '/etc/systemd/system/kiosk-health-fallback.service', isExecutable: false, text: '[Service]\n' },
+    { path: '/etc/systemd/system/kiosk-bt-ping@.service', isExecutable: false, text: '' }
+  ];
+  const server = { programs: ['kiosk-update.ts', 'screen-mode.ts'], entries: ['server/src/kiosk-update.ts'] };
+
+  it('accepts what is there, and reads no comments', () => {
+    expect(checkReferences(files, server)).toEqual([]);
+  });
+
+  it('flags a missing or plain script, an unknown OnFailure= unit and an app-node program that is gone or unused', () => {
+    const unit = {
+      path: '/etc/systemd/system.conf.d/x.conf',
+      isExecutable: false,
+      text: [
+        '[Unit]',
+        'OnFailure=kiosk-bt-ping@%i.service missing.service',
+        '[Service]',
+        'ExecStart=-+/usr/local/sbin/gone --yes',
+        'ExecStartPre=/usr/local/lib/the-max-mix/notes',
+        'ExecStart=/usr/local/lib/the-max-mix/app-node screen-mode.ts',
+        'ExecStop=/usr/local/lib/the-max-mix/app-node old.ts',
+        ''
+      ].join('\n')
+    };
+    expect(checkReferences([...files, unit], server)).toEqual([
+      '/etc/systemd/system.conf.d/x.conf: OnFailure= names missing.service, which image/rootfs does not have',
+      '/etc/systemd/system.conf.d/x.conf: /usr/local/sbin/gone is not in image/rootfs',
+      '/etc/systemd/system.conf.d/x.conf: /usr/local/lib/the-max-mix/notes is not executable',
+      '/etc/systemd/system.conf.d/x.conf: /usr/local/lib/the-max-mix/app-node is not in image/rootfs',
+      '/etc/systemd/system.conf.d/x.conf: /usr/local/lib/the-max-mix/app-node is not in image/rootfs',
+      '/etc/systemd/system.conf.d/x.conf: app-node runs screen-mode.ts, which is not an entry in knip.jsonc',
+      '/etc/systemd/system.conf.d/x.conf: app-node runs old.ts, which is not in server/src'
     ]);
   });
 });

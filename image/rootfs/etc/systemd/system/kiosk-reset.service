@@ -6,3 +6,4 @@ Description=THE MAX MIX factory reset
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/kiosk-reset --yes
+TimeoutStartSec=2min

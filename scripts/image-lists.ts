@@ -1,5 +1,6 @@
 // The checks for the image's lists (image/packages.txt, image/persist.list, image/units.txt, image/screens.json), which
-// the image build reads. Each check takes the file's text and returns its problems, one message each, or none.
+// the image build reads, and for what image/rootfs's own files name. Each check takes the files' text and returns its
+// problems, one message each, or none.
 // check-image.ts runs them in CI; this file only parses.
 import path from 'node:path';
 
@@ -258,4 +259,79 @@ export function checkScreens(text: string): string[] {
     }
   }
   return problems;
+}
+
+/** A file in image/rootfs, by its path on the Pi (/usr/local/sbin/kiosk-update). */
+export interface RootfsFile {
+  path: string;
+  isExecutable: boolean;
+  text: string;
+}
+
+/** The lines that are not comments, as systemd and sh read them. */
+const codeLines = (text: string) => text.split('\n').filter(line => !/^\s*[#;]/.test(line));
+
+/** A unit's file name: a template's instance (kiosk-bt-ping@%i.service) is the template's (kiosk-bt-ping@.service). */
+function unitFile(unit: string): string {
+  const at = unit.indexOf('@');
+  return at === -1 ? unit : `${unit.slice(0, at + 1)}${unit.slice(unit.indexOf('.', at))}`;
+}
+
+function unitFileProblems(file: RootfsFile, rootfs: Map<string, RootfsFile>, units: Set<string>): string[] {
+  const problems: string[] = [];
+  for (const line of codeLines(file.text)) {
+    const setting = line.trim();
+    const onFailure = setting.startsWith('OnFailure=') ? setting.slice('OnFailure='.length) : '';
+    const failureUnits = onFailure.split(/\s+/).filter(Boolean);
+    for (const unit of failureUnits) {
+      if (!units.has(unitFile(unit))) problems.push(`OnFailure= names ${unit}, which image/rootfs does not have`);
+    }
+    const scripts = line.matchAll(/\/usr\/local\/[\w.@/-]+/g);
+    for (const [script] of scripts) {
+      const found = rootfs.get(script);
+      if (!found) problems.push(`${script} is not in image/rootfs`);
+      else if (!found.isExecutable) problems.push(`${script} is not executable`);
+    }
+  }
+  return problems;
+}
+
+/** server/src's programs (kiosk-update.ts) and knip.jsonc's entries (server/src/kiosk-update.ts). */
+export interface ServerPrograms {
+  programs: string[];
+  entries: string[];
+}
+
+function appNodeProblems(file: RootfsFile, server: ServerPrograms): string[] {
+  const problems: string[] = [];
+  for (const line of codeLines(file.text)) {
+    const programs = line.matchAll(/\bapp-node\s+([\w.-]+\.ts)\b/g);
+    for (const [, program = ''] of programs) {
+      if (!server.programs.includes(program)) problems.push(`app-node runs ${program}, which is not in server/src`);
+      else if (!server.entries.includes(`server/src/${program}`)) {
+        problems.push(`app-node runs ${program}, which is not an entry in knip.jsonc`);
+      }
+    }
+  }
+  return problems;
+}
+
+/**
+ * What image/rootfs's own files name: in systemd's files, each /usr/local program, which must be there and executable,
+ * and each OnFailure= unit, which must be one of its own; anywhere, each server program `app-node` runs, which must be
+ * in server/src and an entry in knip.jsonc (or knip would call it unused).
+ */
+export function checkReferences(files: RootfsFile[], server: ServerPrograms): string[] {
+  const rootfs = new Map(files.map(file => [file.path, file]));
+  const units = new Set(
+    files
+      .filter(file => /^\/etc\/systemd\/(system|user)\/[^/]+$/.test(file.path))
+      .map(file => path.posix.basename(file.path))
+  );
+  return files.flatMap(file =>
+    [
+      ...(file.path.startsWith('/etc/systemd/') ? unitFileProblems(file, rootfs, units) : []),
+      ...appNodeProblems(file, server)
+    ].map(problem => `${file.path}: ${problem}`)
+  );
 }

@@ -1,6 +1,7 @@
 #!/bin/sh
 # Run by kiosk-health-fallback.service when kiosk-health.service failed or hung (OnFailure=): RAUC, D-Bus or the app
-# that runs kiosk-health is broken. On a new slot's first boot (a tryboot) that slot has not proved itself, so the Pi
+# that runs kiosk-health is broken. Also run before the emergency shell starts (emergency.service.d), when the boot
+# never got as far as kiosk-health. On a new slot's first boot (a tryboot) that slot has not proved itself, so the Pi
 # reboots, and the firmware starts the [all] slot, the old one; kiosk-health there finds the tried version did not come
 # up and does not install it again. On any other boot there is nothing to go back to, and the Pi carries on. Plain sh,
 # without Node or D-Bus, so it works when they don't.
@@ -13,8 +14,10 @@ is_trial_boot() {
 }
 
 if ! is_trial_boot /proc/device-tree/chosen/bootloader/tryboot; then
-  echo "<4>kiosk-health did not finish, on an ordinary boot: the Pi stays on this slot."
+  echo "<4>This boot did not come up healthy, but it is an ordinary boot: the Pi stays on this slot."
   exit 0
 fi
-echo "<3>kiosk-health did not finish on a trial boot, so the new slot is not kept: rebooting into the previous one."
-exec /usr/bin/systemctl reboot --no-block
+echo "<3>This trial boot did not come up healthy, so the new slot is not kept: rebooting into the previous one."
+# Each step needs less of the system than the one before: the last one reboots at once, without stopping anything.
+/usr/bin/systemctl reboot --no-block || /usr/bin/systemctl reboot --force --no-block ||
+  /usr/bin/systemctl reboot --force --force
