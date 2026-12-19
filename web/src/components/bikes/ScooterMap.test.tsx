@@ -16,10 +16,14 @@ const maps = vi.hoisted(
   }[] => []
 );
 
+// Set while MapLibre can't draw (no WebGL context to be had), as when the GPU is still resetting.
+const webgl = vi.hoisted(() => ({ fails: false }));
+
 vi.mock('maplibre-gl', () => ({
   addProtocol: vi.fn(),
   setWorkerUrl: vi.fn(),
   Map: function MapLibreMap(options: { center: unknown }) {
+    if (webgl.fails) throw new Error('Failed to initialize WebGL');
     const handlers = new Map<string, () => void>();
     const map = {
       on: (event: string, handler: () => void) => handlers.set(event, handler),
@@ -104,6 +108,40 @@ describe("the scooters card's map", () => {
     expect(maps).toHaveLength(first + 2);
     expect(maps.at(-1)?.center).toEqual([10.759, 59.923]);
     expect(screen.container.querySelectorAll('.dashboard-bikes-map')).toHaveLength(1);
+    vi.useRealTimers();
+  });
+
+  it('is drawn again, later or when the card comes back, where it could not be drawn after its context was lost', () => {
+    vi.useFakeTimers();
+    const tiles = { ...TILES, url: 'https://fifth.example/map' };
+    const screen = render(<ScooterMap tiles={tiles} camera={CAMERA} {...SIZE} />);
+    const lost = maps.at(-1);
+
+    webgl.fails = true;
+    act(() => {
+      lost?.handlers.get('webglcontextlost')?.();
+      vi.advanceTimersByTime(RESTORE_WAIT_MS);
+    });
+    expect(screen.container.querySelector('.dashboard-bikes-map')).toBeNull();
+    screen.unmount();
+
+    const drawn = maps.length;
+    webgl.fails = false;
+    const again = render(<ScooterMap tiles={tiles} camera={CAMERA} {...SIZE} />);
+    expect(maps).toHaveLength(drawn + 1);
+    expect(again.container.querySelectorAll('.dashboard-bikes-map')).toHaveLength(1);
+
+    webgl.fails = true;
+    act(() => {
+      maps.at(-1)?.handlers.get('webglcontextlost')?.();
+      vi.advanceTimersByTime(RESTORE_WAIT_MS);
+    });
+    webgl.fails = false;
+    act(() => {
+      vi.advanceTimersByTime(RESTORE_WAIT_MS);
+    });
+    expect(maps).toHaveLength(drawn + 2);
+    expect(again.container.querySelectorAll('.dashboard-bikes-map')).toHaveLength(1);
     vi.useRealTimers();
   });
 });

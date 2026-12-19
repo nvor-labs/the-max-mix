@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Camera } from '../../bikes/camera';
 import { sameTiles } from '../../bikes/mapTiles';
 import type { MapTiles } from '../../bikes/mapTiles';
-import { drawToyMap } from './toyMap';
+import { drawToyMap, RESTORE_WAIT_MS } from './toyMap';
 
 /** The page's one card map, its box, what it reads, and the size it was last drawn at. */
 interface SharedMap {
@@ -23,6 +23,11 @@ interface SharedMap {
 let shared: SharedMap | null = null;
 /** Set once MapLibre couldn't draw (no WebGL): the card doesn't try again each time it comes back. */
 let cannotDraw = false;
+/**
+ * Set from the map's WebGL context being lost for good until a map is drawn again: MapLibre failing meanwhile is the GPU
+ * still resetting, not a kiosk without WebGL, so the card tries again.
+ */
+let contextLost = false;
 /** Draws the map afresh in the card that shows it, if one does. */
 let redrawCard: (() => void) | null = null;
 
@@ -52,6 +57,7 @@ function attachMap(
   place.append(box);
   const map = drawToyMap(box, tiles, camera.center, camera.zoom, () => {
     if (shared?.box !== box) return;
+    contextLost = true;
     shared.map.remove();
     box.remove();
     shared = null;
@@ -59,9 +65,10 @@ function attachMap(
   });
   if (!map) {
     box.remove();
-    cannotDraw = true;
+    if (!contextLost) cannotDraw = true;
     return null;
   }
+  contextLost = false;
   map.once('idle', () => {
     box.dataset['drawn'] = '';
   });
@@ -96,10 +103,14 @@ export default function ScooterMap({
     if (!place) return;
     const { camera: first, ...size } = latestRef.current;
     const attached = attachMap(place, tiles, first, size);
-    if (!attached) return;
     const redraw = () => {
       setDrawing(count => count + 1);
     };
+    if (!attached) {
+      if (cannotDraw) return;
+      const again = setTimeout(redraw, RESTORE_WAIT_MS);
+      return () => clearTimeout(again);
+    }
     redrawCard = redraw;
     return () => {
       attached.box.remove();
