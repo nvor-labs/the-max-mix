@@ -67,7 +67,7 @@ jobs:
           # What differs between channels is config.json beside index.html (web/src/config/runtimeConfig.ts): which
           # countdown-server the app uses, and the release it is. promote.yml swaps it for a stable release.
           image/build.sh app-config "$COUNTDOWN" "${VERSION:-dev}" > "$out/app/config.json"
-          git ls-files -z server/src | grep -zv -e '\.test\.ts$' -e '/imager-fixtures/' -e '/fixtures\.ts$' \
+          git ls-files -z server/src | grep -zv -e '\.test\.ts$' -e '/imager-fixtures/' -e '/test-fixtures/' -e '/fixtures\.ts$' \
             | xargs -0 cp --target-directory="$out/server/src"
           cp server/package.json server/package-lock.json "$out/server/"
           git ls-files -z shared/src | grep -zv -e '\.test\.ts$' | xargs -0 cp --target-directory="$out/shared/src"
