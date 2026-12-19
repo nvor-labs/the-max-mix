@@ -154,8 +154,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .eslintcache
-          key: eslint-${{ runner.os }}-${{ steps.node.outputs.node-version }}-${{ hashFiles('.nvmrc', 'package-lock.json', 'tsconfig*.json') }}-${{ github.run_id }}
-          restore-keys: eslint-${{ runner.os }}-${{ steps.node.outputs.node-version }}-${{ hashFiles('.nvmrc', 'package-lock.json', 'tsconfig*.json') }}-
+          key: eslint-${{ runner.os }}-${{ steps.node.outputs.node-version }}-${{ hashFiles('.nvmrc', 'package-lock.json', 'eslint.config.js', 'tsconfig*.json', 'web/tsconfig.json') }}-${{ github.run_id }}
+          restore-keys: eslint-${{ runner.os }}-${{ steps.node.outputs.node-version }}-${{ hashFiles('.nvmrc', 'package-lock.json', 'eslint.config.js', 'tsconfig*.json', 'web/tsconfig.json') }}-
       - run: npm run lint
       - run: npm run typecheck
         if: ${{ !cancelled() }}
@@ -163,4 +163,4 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .eslintcache
-          key: eslint-${{ runner.os }}-${{ steps.node.outputs.node-version }}-${{ hashFiles('.nvmrc', 'package-lock.json', 'tsconfig*.json') }}-${{ github.run_id }}
+          key: eslint-${{ runner.os }}-${{ steps.node.outputs.node-version }}-${{ hashFiles('.nvmrc', 'package-lock.json', 'eslint.config.js', 'tsconfig*.json', 'web/tsconfig.json') }}-${{ github.run_id }}

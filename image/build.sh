@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds THE MAX MIX's A/B image from image/ (see README.md). Runs as root on an arm64 Linux machine (GitHub's
-# ubuntu-24.04-arm runners), so the Pi's programs run natively in the chroot with no QEMU. Three steps, each its own
+# ubuntu-26.04-arm runners), so the Pi's programs run natively in the chroot with no QEMU. Three steps, each its own
 # command, so that CI can cache the slow one:
 #
 #   build.sh upstream                     prints Raspberry Pi OS Lite (arm64) from Imager's official list, as JSON
@@ -106,8 +106,10 @@ in_root() {
     DEBIAN_FRONTEND=noninteractive "$@"
 }
 
+# cspell:ignore redir
 upstream() {
-  curl --fail --silent --show-error --location --retry 3 https://downloads.raspberrypi.com/os_list_imagingutility_v4.json \
+  curl --proto =https --proto-redir =https --max-time 60 --fail --silent --show-error --location --retry 3 \
+    https://downloads.raspberrypi.com/os_list_imagingutility_v4.json \
     | jq -e '([.. | objects | select(.url? // "" | test("/raspios_lite_arm64/images/"))] | first) as $os
       | {os: $os, devices: [.imager.devices[] | select(.tags | any(IN($os.devices[])))]}'
 }
@@ -120,7 +122,8 @@ base() {
   url=$(jq -r .os.url "$upstream_json")
   sha=$(jq -r .os.extract_sha256 "$upstream_json")
   step "Downloading and unpacking $url"
-  curl --fail --silent --show-error --location --retry 3 "$url" | xz --decompress --stdout > "$image"
+  curl --proto =https --proto-redir =https --max-time 600 --fail --silent --show-error --location --retry 3 "$url" \
+    | xz --decompress --stdout > "$image"
   step "Unpacked $(mib "$image"); checking its sha256 against Imager's official list"
   echo "$sha  $image" | sha256sum --check --strict -
 
@@ -296,11 +299,18 @@ ext4_image() {
 }
 
 vfat_image() {
-  local dir=$1 file=$2
+  local dir=$1 file=$2 path
   truncate --size="${BOOT_MIB}M" "$file"
   mkfs.vfat -n BOOT -i "$BOOT_ID" --invariant "$file" > /dev/null
   find "$dir" -exec touch --date="@$SOURCE_DATE_EPOCH" {} +
-  MTOOLS_SKIP_CHECK=1 mcopy -s -m -i "$file" "$dir"/* ::/
+  # One at a time in a sorted order: mcopy -s copies a folder in whatever order the runner's file system lists it.
+  while IFS= read -r -d '' path; do
+    if [[ -d $dir/$path ]]; then
+      MTOOLS_SKIP_CHECK=1 mmd -i "$file" "::/$path"
+    else
+      MTOOLS_SKIP_CHECK=1 mcopy -m -i "$file" "$dir/$path" "::/$path"
+    fi
+  done < <(cd "$dir" && find . -mindepth 1 -printf '%P\0' | LC_ALL=C sort -z)
 }
 
 # Names everything in a bundle but the app (/opt/the-max-mix) and release.env: the base layer (its base.id, beside the
@@ -359,6 +369,7 @@ adaptive=block-hash-index
 
 [image.boot]
 filename=boot.vfat
+adaptive=block-hash-index
 EOF
   mkdir -p "$out"
   rm -f "$out/the-max-mix.raucb"
