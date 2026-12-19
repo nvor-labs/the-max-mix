@@ -156,4 +156,23 @@ describe('useLights', () => {
     });
     expect(result.current.status?.lights[0]).toMatchObject({ on: true, colour: { hue: 120, saturation: 100 } });
   });
+
+  it('keeps showing a colour just asked for while the brightness is dragged after it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { result } = renderHook(() => useLights(true, {}));
+    await waitFor(() => {
+      expect(result.current.status).toEqual(READY);
+    });
+    act(() => {
+      result.current.change(KITCHEN, { colour: { hue: 120, saturation: 100 } });
+    });
+    act(() => {
+      result.current.change(KITCHEN, { brightness: 70 });
+    });
+    expect(result.current.status?.lights[0]).toMatchObject({
+      on: true,
+      brightness: 70,
+      colour: { hue: 120, saturation: 100 }
+    });
+  });
 });
