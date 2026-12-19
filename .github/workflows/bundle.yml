@@ -149,7 +149,6 @@ jobs:
           # The action exported the key to the rest of the job, but the steps below have no use for it, so they do not
           # get it, even when this one fails.
           echo "RAUC_SIGNING_KEY_B64=" >> "$GITHUB_ENV"
-          rm -rf "$RUNNER_TEMP/secrets"
           mkdir "$RUNNER_TEMP/artefacts"
           tar --extract --zstd --file="$RUNNER_TEMP/artefacts.tar.zst" --directory="$RUNNER_TEMP/artefacts"
           key=$RUNNER_TEMP/signing.key.pem
