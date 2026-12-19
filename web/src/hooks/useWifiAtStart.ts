@@ -3,6 +3,8 @@ import { currentWifi } from '../utils/kiosk';
 
 /** How often the kiosk's Wi-Fi is asked about while the app waits for it, or waits on the Wi-Fi page. */
 const WIFI_POLL_MS = 3000;
+/** How often it is asked about while the Dashboard's feed is down but the Wi-Fi looks fine: it may say so a while late. */
+const FEED_DOWN_POLL_MS = 15_000;
 /** How long the Wi-Fi may take to come up after a start before the app asks for a network: NetworkManager needs a while. */
 const WIFI_GRACE_MS = 20_000;
 
@@ -15,8 +17,8 @@ const isConnected = (answer: Awaited<ReturnType<typeof currentWifi>>) =>
  * the Wi-Fi page, or back by itself, as when the router comes on), `onConnected` is called, so that what failed to load
  * at the start can load again. Asks the service itself, not the browser: Chromium counts any interface with an address
  * (Tailscale's keeps one) as online, so `navigator.onLine` stays true with the router off. Later on, when `feedDown`
- * (the Dashboard's live feed has dropped), the service is asked too: `wifiLost` while it says there is no network, asked
- * again every WIFI_POLL_MS until it is back. Off the kiosk nothing is asked.
+ * (the Dashboard's live feed has dropped), the service is asked too, until the feed is back: `wifiLost` while it says
+ * there is no network. Off the kiosk nothing is asked.
  */
 export function useWifiAtStart(
   enabled: boolean,
@@ -69,13 +71,10 @@ export function useWifiAtStart(
     const ask = async () => {
       const answer = await currentWifi(controller.signal);
       if (controller.signal.aborted) return;
-      if (isConnected(answer)) {
-        setWifiLost(false);
-        return;
-      }
+      const connected = isConnected(answer);
       // No answer from the service says nothing of the network.
-      if (answer !== undefined) setWifiLost(true);
-      timer = setTimeout(() => void ask(), WIFI_POLL_MS);
+      if (answer !== undefined) setWifiLost(!connected);
+      timer = setTimeout(() => void ask(), connected ? FEED_DOWN_POLL_MS : WIFI_POLL_MS);
     };
     void ask();
     return () => {
