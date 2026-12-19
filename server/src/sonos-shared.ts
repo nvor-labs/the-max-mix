@@ -153,11 +153,11 @@ async function readUpTo(response: Response, limit: number): Promise<Buffer | nul
  * Fetches a song's artwork from a speaker, which serves it over plain HTTP on its own address. Only a picture from that
  * speaker (`origin`, e.g. "http://192.0.2.4:1400") is fetched, and a redirect is not followed. The picture's type is
  * taken from its first bytes, since speakers do not always name it: only JPEG, PNG, GIF and WebP are served. Anything
- * else, a failed answer or one over 2 MB is null.
+ * else, a URL that does not parse, a failed answer or one over 2 MB is null.
  */
 export async function fetchArt(url: string, origin: string): Promise<SonosArt | null> {
-  const resolved = new URL(url, origin);
-  if (resolved.origin !== origin) return null;
+  const resolved = URL.parse(url, origin);
+  if (resolved?.origin !== origin) return null;
   const response = await fetch(resolved, { redirect: 'manual', signal: AbortSignal.timeout(5000) });
   if (!response.ok) {
     await response.body?.cancel();

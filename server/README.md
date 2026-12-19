@@ -118,8 +118,9 @@ The app reaches everything else about Sonos here too:
   or leave a group, `{"kind": "now"}` when what a group plays or its volume changes; the app then reads what changed
   with the GETs above. For this the Pi subscribes to the speakers' own events (UPnP): the household's grouping on one
   speaker, and play state and volume on each group's leading speaker, following new leaders as the grouping changes. The
-  speakers send those events to a listener the sonos-ts library opens on the Pi's home network address, on
-  `SONOS_LISTENER_PORT` (6329). The subscriptions end when the last app goes away.
+  speakers send those events to the Pi's own listener (`sonos-listener.ts`, in place of the sonos-ts library's) on
+  `SONOS_LISTENER_PORT` (6329) of the Pi's Wi-Fi or cable address. When that address changes, the listener moves there
+  and the Pi subscribes again, so the events follow. The subscriptions end when the last app goes away.
   The app keeps a slow read (once a minute) as a fallback, and reads as before when the stream is not there.
 
 ## Lights
@@ -460,13 +461,14 @@ State lives in `/data/the-max-mix/update/state.json`; `sudo kiosk-update check` 
 
 ## Security
 
-- It listens on 127.0.0.1 only (`server.ts` binds there), apart from the Sonos events port (6329) that the sonos-ts
-  library opens on the home network once the app follows the speakers, and the tablet's stream (6330), which answers
+- It listens on 127.0.0.1 only (`server.ts` binds there), apart from the Sonos events port (6329), open once the app
+  follows the speakers, and the tablet's stream (6330), which answers
   `GET /tablet.flac` alone (404 otherwise) and sends only what the `kiosk_sonos` sink plays. The stream listens on the
   Pi's Wi-Fi or cable address alone, never Tailscale's or another tunnel's, listens on the new one when that address
   changes, and serves at most four speakers at once (503 for a fifth). While the setup hotspot runs, ports 80 and 8080
-  on the hotspot's address answer a phone with the hotspot's page (`hotspot-portal.ts`) and nothing else. That port takes events only for the
-  subscriptions the Pi holds (anything else gets 412), and otherwise answers just the library's `/status` and `/health`. It answers the app's origin alone
+  on the hotspot's address answer a phone with the hotspot's page (`hotspot-portal.ts`) and nothing else. The Sonos
+  events port listens on the Pi's Wi-Fi or cable address alone, as the stream does, and takes only a speaker's `NOTIFY`
+  of an event, at most 64 KiB, for a subscription the Pi holds (412 for any other, 404 for anything else). It answers the app's origin alone
   (CORS), and refuses every POST and every WebSocket whose `Origin` header is not the app's (a browser does not apply CORS
   to a WebSocket), so no other web page can trigger an action.
 - A request names a fixed action; it never carries a command. Routing accepts at most 16 speaker names of up to 256
