@@ -30,6 +30,7 @@
     "scripts/pi/*.mts",
     "e2e/*.ts",
     "server/src/*.ts",
+    "server/src/routes/*.ts",
     "shared/src/*.ts",
     "lint-staged.config.ts",
     "*.config.js",

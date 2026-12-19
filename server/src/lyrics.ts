@@ -1,4 +1,4 @@
-// Finds lyrics for the app's GET /lyrics (server.ts), which is the app's only way to lyrics. Every source (LRCLIB,
+// Finds lyrics for the app's GET /lyrics (routes/system.ts), which is the app's only way to lyrics. Every source (LRCLIB,
 // Musixmatch, and the three in lyrics-sources.ts) is asked for lyrics timed word by word; only when none has them is
 // each asked in turn for line-timed ones, and after those for plain ones. It only keeps a song that matches the title,
 // artist and length asked for, and remembers the answers. A lookup waits a moment before asking any source, and stops
@@ -285,6 +285,6 @@ export function afterPause(find: FindLyrics, pauseMs: number = PAUSE_MS): FindLy
   };
 }
 
-/** What GET /lyrics answers with (server.ts): every source, remembered answers at once, the rest after a pause. */
+/** What GET /lyrics answers with (routes/system.ts): every source, remembered answers at once, the rest after a pause. */
 export const lyricsLookup = (): FindLyrics =>
   cached(afterPause((query, signal) => findLyrics(query, SOURCES, getJson, signal)));
