@@ -21,8 +21,8 @@ const SYSTEMCTL = '/usr/bin/systemctl';
 /** journald hands a unit's last lines over a moment after the unit exits, so a follower is stopped a little later. */
 const DRAIN_MS = 500;
 const KILL_GRACE_MS = 2000;
-/** Longer than a whole bundle takes to stream in on a slow connection. */
-const OVERALL_MS = 35 * 60 * 1000;
+/** kiosk-update.service's TimeoutStartSec: the whole run, an install (INSTALL_TIMEOUT_MS) and the check before it. */
+const OVERALL_MS = 45 * 60_000;
 
 /** What an update needs from the machine; tests pass fakes. */
 export interface UpdateIO {
@@ -143,7 +143,11 @@ export async function runUpdate(
   installed: () => Promise<string | null>,
   io: UpdateIO = defaultIO
 ): Promise<void> {
-  const stopped = AbortSignal.any([signal, AbortSignal.timeout(OVERALL_MS)]);
+  const limit = new AbortController();
+  const limitTimer = setTimeout(() => {
+    limit.abort();
+  }, OVERALL_MS);
+  const stopped = AbortSignal.any([signal, limit.signal]);
   const follower = follow(io, send, 'kiosk-update.service', Math.floor(io.now() / 1000));
   const onAbort = () => void follower.stop(false);
   stopped.addEventListener('abort', onAbort);
@@ -161,6 +165,7 @@ export async function runUpdate(
       version === null ? { type: 'status', state: 'done' } : { type: 'status', state: 'installed', message: version }
     );
   } finally {
+    clearTimeout(limitTimer);
     stopped.removeEventListener('abort', onAbort);
     await follower.stop(false);
   }

@@ -541,6 +541,23 @@ describe('restart', () => {
   });
 });
 
+/** Whether the lock was held at each mark that keep() made after a boot, and after keep() returned. */
+async function heldAtMarks(isTrial: boolean) {
+  const { io, world } = pi({
+    booted: 'b',
+    trial: isTrial,
+    state: { pending: { version: 'v1.0.1+bbb', slot: 'b', tried: true } }
+  });
+  const held: boolean[] = [];
+  io.rauc.mark = mark => {
+    held.push(world.apps.isHeld);
+    world.marks.push(mark);
+    return Promise.resolve();
+  };
+  await keep(io, await afterBoot(io));
+  return [...held, world.apps.isHeld];
+}
+
 describe('after a boot', () => {
   it('lets the health check decide on the first boot of a new slot, and keeps it when healthy', async () => {
     const { io, world } = pi({
@@ -588,6 +605,11 @@ describe('after a boot', () => {
     await giveUp(io, boot, 'Cage is not running.');
     expect(world.marks).toEqual(['bad booted']);
     expect(world.ran).toEqual([['/usr/bin/systemctl', 'reboot']]);
+  });
+
+  it('marks the slot good only while it holds the lock', async () => {
+    await expect(heldAtMarks(true)).resolves.toEqual([true, false]);
+    await expect(heldAtMarks(false)).resolves.toEqual([true, false]);
   });
 
   it('only marks an ordinary boot good, and never reboots it', async () => {
@@ -715,6 +737,7 @@ describe('a release that changed only the app', () => {
     expect(parseManifest(manifest())).toEqual({ version: 'v1.0.1+bbb', os: 'os1', sha256: 'a'.repeat(64), size: 1234 });
     expect(parseManifest(manifest({ sha256: '../x' }))).toBeNull();
     expect(parseManifest(manifest({ size: '1234' }))).toBeNull();
+    for (const size of [0, -1, 1.5, NaN, 2 ** 60]) expect(parseManifest(manifest({ size }))).toBeNull();
     expect(parseManifest('not JSON')).toBeNull();
   });
 

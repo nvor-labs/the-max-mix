@@ -110,6 +110,19 @@ describe('the updater lock', () => {
     await expect(waiting).resolves.toBe(true);
   });
 
+  it('keeps waiting for the lock when the wall clock jumps forward, as it does when NTP syncs at boot', async () => {
+    const { running, store } = await place();
+    running.add(710);
+    running.add(810);
+    const first = store(710);
+    await first.lock();
+    let wall = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => (wall += 60 * 60_000));
+    const waiting = store(810).lock(5000);
+    setTimeout(() => void first.unlock(), 30);
+    await expect(waiting).resolves.toBe(true);
+  });
+
   it('counts a process as running when it exists, even one it may not signal, and not once it has ended', async () => {
     expect(isRunning(process.pid)).toBe(true);
     // pid 1 is init, which a user may not signal (EPERM) and root may.

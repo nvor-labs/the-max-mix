@@ -2,7 +2,8 @@
 /* eslint-disable unicorn/prefer-event-target -- A child process is an EventEmitter, so the stand-in is one. */
 import type { ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { INSTALL_TIMEOUT_MS } from './rauc.ts';
 import { runUpdate, stopFollowers } from './update.ts';
 import type { UpdateIO, UpdateMessage } from './update.ts';
 
@@ -114,6 +115,25 @@ describe('runUpdate', () => {
       line: 'No journal files were opened due to insufficient permissions.'
     });
     expect(h.messages).toContainEqual({ type: 'error', line: 'journalctl: spawn failed' });
+  });
+
+  it('streams for as long as an install may take, and stops by itself after kiosk-update.service’s own limit', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const h = harness();
+    const finished = runUpdate(h.send, new AbortController().signal, () => Promise.resolve('v1.0.1+bbb'), h.io);
+    await tick();
+    const journal = h.journalFor('kiosk-update.service')?.child;
+    await vi.advanceTimersByTimeAsync(INSTALL_TIMEOUT_MS + 60_000);
+    expect(journal?.killed).toEqual([]);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(journal?.killed).toEqual(['SIGTERM']);
+    h.systemctlFor('kiosk-update.service')?.child.exit(0);
+    await finished;
+    expect(h.messages).toEqual([{ type: 'status', state: 'installing' }]);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('stops the follower when the app goes away, and sends nothing more', async () => {

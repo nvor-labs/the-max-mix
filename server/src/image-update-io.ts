@@ -1,7 +1,7 @@
 // The real Pi behind image-update.ts's UpdateIO, shared by kiosk-update.ts and kiosk-health.ts (as root) and by
 // kiosk-server (as the kiosk user, which only reads).
 import { execFile } from 'node:child_process';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rmdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { appsOnData } from './app-store.ts';
 import { deviceTreeNumber } from './boot-slots.ts';
@@ -14,6 +14,7 @@ import { parseRegistryChannel, REGISTRY_API, REGISTRY_FILE, registryFile } from 
 import type { RegistryChannel } from './registry.ts';
 
 const FETCH_TIMEOUT_MS = 30_000;
+const MAX_SMALL_BYTES = 64 * 1024;
 const TRYBOOT = '/proc/device-tree/chosen/bootloader/tryboot';
 const REBOOT_PARAM = '/run/systemd/reboot-param';
 
@@ -33,12 +34,36 @@ export async function replaceFile(file: string, content: string, mode = 0o644): 
   await rename(temporary, file);
 }
 
-/** A small file's text (a release's bundle.txt); null for 404. */
-async function fetchText(url: string): Promise<string | null> {
+/** A small file (bundle.txt, an app's manifest and its signature); null for 404. Larger than MAX_SMALL_BYTES fails. */
+async function fetchSmall(url: string): Promise<Buffer | null> {
   const response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`${url} answered ${response.status}.`);
-  return response.text();
+  const tooLarge = () => new Error(`${url} is larger than ${MAX_SMALL_BYTES} bytes.`);
+  if (Number(response.headers.get('Content-Length')) > MAX_SMALL_BYTES) {
+    await response.body?.cancel();
+    throw tooLarge();
+  }
+  if (!response.body) return Buffer.alloc(0);
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    // eslint-disable-next-line no-await-in-loop -- the body comes a piece at a time.
+    const { done, value } = await reader.read();
+    if (done) return Buffer.concat(chunks);
+    size += value.byteLength;
+    if (size > MAX_SMALL_BYTES) {
+      // eslint-disable-next-line no-await-in-loop -- this ends the loop.
+      await reader.cancel();
+      throw tooLarge();
+    }
+    chunks.push(value);
+  }
+}
+
+async function fetchText(url: string): Promise<string | null> {
+  return (await fetchSmall(url))?.toString('utf8') ?? null;
 }
 
 /**
@@ -58,14 +83,6 @@ export async function registryChannel(file = REGISTRY_FILE): Promise<RegistryCha
   return parseRegistryChannel(await response.json());
 }
 
-/** A small binary file (a signature); null for 404. */
-async function fetchBytes(url: string): Promise<Buffer | null> {
-  const response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`${url} answered ${response.status}.`);
-  return Buffer.from(await response.arrayBuffer());
-}
-
 /** Runs a program with fixed arguments (no shell); rejects when it fails. */
 export function runProgram([file = '', ...args]: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -76,6 +93,28 @@ export function runProgram([file = '', ...args]: string[]): Promise<void> {
       else resolve();
     });
   });
+}
+
+/** Mounts `device` on a new folder for `step`, then unmounts it and removes the folder, whatever happened. */
+export async function withMounted<T>(
+  device: string,
+  step: (folder: string) => Promise<T>,
+  run = runProgram,
+  prefix = '/run/kiosk-update-boot-'
+): Promise<T> {
+  const folder = await mkdtemp(prefix);
+  try {
+    await run(['/usr/bin/mount', device, folder]);
+  } catch (error) {
+    await rmdir(folder);
+    throw error;
+  }
+  try {
+    return await step(folder);
+  } finally {
+    await run(['/usr/bin/umount', folder]);
+    await rmdir(folder);
+  }
 }
 
 /**
@@ -111,7 +150,7 @@ export function updateIO(rauc: Rauc, log: (line: string) => void = print): Updat
     writeState: (state: UpdateState) => replaceFile(STATE_FILE, `${JSON.stringify(state, null, 2)}\n`),
     registry: () => registryChannel(),
     fetchText,
-    fetchBytes,
+    fetchBytes: fetchSmall,
     apps: appsOnData(runProgram),
     health: () => waitForHealth(healthIO),
     run: runProgram,
