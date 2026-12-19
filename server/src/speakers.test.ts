@@ -167,7 +167,7 @@ describe('route', () => {
   });
 
   describe('to an AirPlay speaker that says no volume until it is linked', () => {
-    /** As seen on a kiosk: wpctl answers 0 for such a sink but changes nothing, and once linked it starts at 100%. */
+    /** Silent about its volume until some reads after it is linked, when it says the last one set since, or else 100%. */
     class UnheardPipeWire extends FakePipeWire {
       reads = 0;
       heardAfter: number;

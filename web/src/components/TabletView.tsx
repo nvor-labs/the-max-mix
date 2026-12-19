@@ -526,7 +526,7 @@ export default function TabletView() {
     speakerLabel: playingOnLabel(speakers.playingOn, language),
     speakersOpen: podcastSpeakersOpen,
     onOpenSpeakers: () => setPodcastSpeakersOpen(true),
-    volume: along.volume ?? podcastPlayer.volume,
+    volume: alongRoom === null ? podcastPlayer.volume : along.volume,
     onVolumeChange: (vol: number) => (alongRoom === null ? podcastPlayer.setVolume(vol) : along.setVolume(vol))
   };
   // Until the rooms' volume is known it is left out (null), which greys the slider: the tablet's own, at full, is not it.

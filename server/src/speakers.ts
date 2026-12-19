@@ -28,9 +28,9 @@ export interface AudioGraph {
 const SAFE_START_VOLUME = 0.1;
 
 /**
- * An AirPlay sink says no volume until it is first linked, and drops one set before that (wpctl still answers 0), then
- * starts at 100%. So its volume is looked for this often once it is linked, this many times; after that on each round of
- * the watcher.
+ * An AirPlay sink that was never linked says no volume and drops one set on it (wpctl exits 0 all the same, and reads 100%
+ * back). So its volume is looked for this often once it is linked, this many times; after that on each round of the
+ * watcher.
  */
 const UNHEARD_MS = 100;
 const UNHEARD_READS = 20;
