@@ -18,7 +18,8 @@ name: Release
 # whose wizard is not there yet.
 #
 # Run it by hand with an existing tag to make that release current again, which rolls the Pis back (or forward) to its
-# bundle at their next update: a beta tag points the beta channel at it, a stable tag marks it as the latest release.
+# bundle at their next update: a beta tag points the beta channel at it, a stable tag marks it as the latest release,
+# which it stays when new betas come out, until the next promotion.
 # The bundle's signing key comes from OpenBao, which the bundle job logs in to with the runner's GitHub identity
 # (id-token, bundle.yml).
 on:
@@ -173,11 +174,14 @@ jobs:
             exit 1
           fi
           if [[ $BUILT == true ]]; then
-            # The latest release stays stable, whatever a beta made with the New release form claimed.
-            stable=$(gh release list --exclude-pre-releases --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // ""')
-            latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2> /dev/null || true)
-            if [[ -n $stable && $latest != "$stable" ]]; then
-              gh release edit "$stable" --latest
+            # A stable release that is the latest stays it, even an older one: the Pis were rolled back to it by hand.
+            # Only when the latest is not a stable release (or there is none) does the newest stable one become it.
+            latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2> /dev/null) || latest=
+            if [[ ! $latest =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              stable=$(gh release list --exclude-pre-releases --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // ""')
+              if [[ -n $stable ]]; then
+                gh release edit "$stable" --latest
+              fi
             fi
             gh release upload "$TAG" "wizard-$TAG.tar.gz" --clobber
             echo "https://github.com/$GH_REPO/releases/download/$TAG/the-max-mix-$TAG.raucb" > bundle.txt
