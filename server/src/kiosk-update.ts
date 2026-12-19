@@ -22,6 +22,7 @@ import {
   check,
   cmdlineWithRoot,
   configWithOwn,
+  exitStatus,
   installedBootDevice,
   installedRootLabel,
   KIOSK_ENV,
@@ -106,7 +107,8 @@ async function main(command: string | undefined, option = ''): Promise<void> {
   try {
     switch (command) {
       case 'run': {
-        await run(io, option === '--nightly' ? 'nightly' : 'manual');
+        if (option === '--nightly') await run(io, 'nightly');
+        else process.exitCode = exitStatus(await run(io, 'manual'));
         break;
       }
       case 'check': {

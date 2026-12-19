@@ -170,6 +170,15 @@ describe('KioskSystem', () => {
       expect(countdown()).not.toBeInTheDocument();
     });
 
+    it('says when it could not check, and does not call that up to date', async () => {
+      await tap();
+      receive({ type: 'status', state: 'unreachable' });
+      act(() => latestFakeSocket().end());
+      expect(statusLine()).toHaveTextContent('Could not check for updates. The kiosk may be offline.');
+      expect(statusLine()).not.toHaveTextContent('Up to date.');
+      expect(check()).toBeEnabled();
+    });
+
     it('says when it failed, and writes the update’s lines to the debug console', async () => {
       await tap();
       receive({ type: 'log', line: 'fatal: could not resolve host' });

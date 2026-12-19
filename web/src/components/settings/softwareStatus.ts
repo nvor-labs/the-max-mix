@@ -28,6 +28,9 @@ export function softwareStatus(update: KioskUpdate, t: Translate): { state: Soft
     case 'failed': {
       return { state: 'problem', text: `${t('update.failed')} ${progress.message ?? ''}`.trim() };
     }
+    case 'unreachable': {
+      return { state: 'problem', text: t('update.unreachable') };
+    }
     case 'lost': {
       return { state: 'problem', text: t('update.lost') };
     }

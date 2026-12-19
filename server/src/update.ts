@@ -4,13 +4,14 @@
 // limit, and when this service stops.
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
+import { parseEnv, UNREACHABLE_STATUS } from './image-update.ts';
 
 /** What the app is sent, as JSON text frames. */
 export type UpdateMessage =
   | { type: 'log' | 'error'; line: string }
   | {
       type: 'status';
-      state: 'installing' | 'installed' | 'done' | 'failed';
+      state: 'installing' | 'installed' | 'done' | 'unreachable' | 'failed';
       message?: string;
     };
 
@@ -133,6 +134,28 @@ function systemctl(io: UpdateIO, args: string[]): Promise<number | null> {
 }
 
 /**
+ * Whether the unit's last run could not check: the updater did not reach the channel, or the unit was skipped because
+ * the Pi has no network (its ExecCondition), which systemctl start counts as a success. `systemctl start` only says
+ * whether it failed, so the unit is asked.
+ */
+function wasUnreachable(io: UpdateIO): Promise<boolean> {
+  return new Promise(resolve => {
+    const child = io.spawn(SYSTEMCTL, ['show', 'kiosk-update.service', '--property=Result,ExecMainStatus']);
+    let output = '';
+    child.stdout?.on('data', (chunk: Buffer) => {
+      output += chunk.toString();
+    });
+    child.on('error', () => {
+      resolve(false);
+    });
+    child.on('close', () => {
+      const { Result: result, ExecMainStatus: status } = parseEnv(output);
+      resolve(result === 'exec-condition' || (result === 'exit-code' && status === String(UNREACHABLE_STATUS)));
+    });
+  });
+}
+
+/**
  * Runs kiosk-update.service (check, then install anything newer in the background and offer the restart into it) while
  * its journal goes to the app, RAUC's progress lines among them. `installed` says what waits for the restart afterwards.
  * `signal` aborts the streaming (the app went away): the unit goes on by itself.
@@ -156,14 +179,14 @@ export async function runUpdate(
     const code = await systemctl(io, ['start', 'kiosk-update.service']);
     await follower.stop(!stopped.aborted);
     if (stopped.aborted) return;
-    if (code !== 0) {
+    const isUnreachable = await wasUnreachable(io);
+    if (code !== 0 && !isUnreachable) {
       send({ type: 'status', state: 'failed', message: `The update ended with status ${code ?? 'unknown'}.` });
       return;
     }
     const version = await installed();
-    send(
-      version === null ? { type: 'status', state: 'done' } : { type: 'status', state: 'installed', message: version }
-    );
+    if (version === null) send({ type: 'status', state: isUnreachable ? 'unreachable' : 'done' });
+    else send({ type: 'status', state: 'installed', message: version });
   } finally {
     clearTimeout(limitTimer);
     stopped.removeEventListener('abort', onAbort);

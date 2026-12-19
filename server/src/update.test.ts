@@ -34,7 +34,8 @@ interface Spawned {
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-function harness() {
+/** `show` is what `systemctl show` says of the unit once it has run. */
+function harness(show = 'Result=success\nExecMainStatus=0\n') {
   const spawned: Spawned[] = [];
   const order: string[] = [];
   const io: UpdateIO = {
@@ -42,6 +43,12 @@ function harness() {
       const child = new FakeChild();
       spawned.push({ file, args, child });
       order.push(`${file.split('/').at(-1)} ${args.join(' ')}`.trim());
+      if (args[0] === 'show') {
+        queueMicrotask(() => {
+          child.print(show);
+          child.emit('close', 0, null);
+        });
+      }
       return child as unknown as ChildProcess;
     },
     now: () => 1_700_000_000_500,
@@ -87,7 +94,7 @@ describe('runUpdate', () => {
     await finished;
     expect(h.messages.at(-1)).toEqual({ type: 'status', state: 'done' });
 
-    const failing = harness();
+    const failing = harness('Result=exit-code\nExecMainStatus=1\n');
     const failed = runUpdate(failing.send, new AbortController().signal, () => Promise.resolve(null), failing.io);
     await tick();
     failing.systemctlFor('kiosk-update.service')?.child.exit(1);
@@ -97,6 +104,28 @@ describe('runUpdate', () => {
       state: 'failed',
       message: 'The update ended with status 1.'
     });
+  });
+
+  it.each([
+    ['the updater could not reach the channel', 1, 'Result=exit-code\nExecMainStatus=75\n'],
+    ['the unit was skipped for want of a network', 0, 'Result=exec-condition\nExecMainStatus=0\n']
+  ])('says it could not check when %s', async (_why, code, show) => {
+    const h = harness(show);
+    const finished = runUpdate(h.send, new AbortController().signal, () => Promise.resolve(null), h.io);
+    await tick();
+    h.systemctlFor('kiosk-update.service')?.child.exit(code);
+    await finished;
+    expect(h.order.at(-1)).toBe('systemctl show kiosk-update.service --property=Result,ExecMainStatus');
+    expect(h.messages.at(-1)).toEqual({ type: 'status', state: 'unreachable' });
+  });
+
+  it('says what waits for a restart even when the unit was skipped', async () => {
+    const h = harness('Result=exec-condition\nExecMainStatus=0\n');
+    const finished = runUpdate(h.send, new AbortController().signal, () => Promise.resolve('v1.0.1+bbb'), h.io);
+    await tick();
+    h.systemctlFor('kiosk-update.service')?.child.exit(0);
+    await finished;
+    expect(h.messages.at(-1)).toEqual({ type: 'status', state: 'installed', message: 'v1.0.1+bbb' });
   });
 
   it('shows journalctl’s own complaints (such as no permission to read the journal) as errors', async () => {
@@ -162,11 +191,9 @@ describe('runUpdate', () => {
         if (signal === 'SIGKILL') queueMicrotask(() => stubborn.emit('exit', null, signal));
         return true;
       };
-      h.io.spawn = (file, args) => {
-        const child = file.endsWith('journalctl') ? stubborn : new FakeChild();
-        h.spawned.push({ file, args, child });
-        return child as unknown as ChildProcess;
-      };
+      const spawn = h.io.spawn;
+      h.io.spawn = (file, args) =>
+        file.endsWith('journalctl') ? (stubborn as unknown as ChildProcess) : spawn(file, args);
       const finished = runUpdate(h.send, new AbortController().signal, () => Promise.resolve(null), h.io);
       await vi.advanceTimersByTimeAsync(0);
       h.systemctlFor('kiosk-update.service')?.child.exit(0);

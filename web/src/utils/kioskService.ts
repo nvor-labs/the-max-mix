@@ -19,17 +19,17 @@ export function kioskPost(path: string, body?: unknown): void {
     .catch((error: unknown) => console.warn(`The kiosk did not answer ${path}`, error));
 }
 
-type UpdateState = 'installing' | 'installed' | 'done' | 'failed';
+type UpdateState = 'installing' | 'installed' | 'done' | 'unreachable' | 'failed';
 
 /**
  * What the kiosk sends while it updates (server/src/update.ts): the journal's lines, and the steps it is at:
- * installing, then installed (its message is the version waiting for a restart) or done. It does not restart the Pi: it
- * offers the restart (GET /update/status's offeredAt) instead.
+ * installing, then installed (its message is the version waiting for a restart), done, or unreachable when it could not
+ * check. It does not restart the Pi: it offers the restart (GET /update/status's offeredAt) instead.
  */
 export type UpdateEvent =
   { type: 'log' | 'error'; line: string } | { type: 'status'; state: UpdateState; message?: string };
 
-const STATES = new Set<string>(['installing', 'installed', 'done', 'failed']);
+const STATES = new Set<string>(['installing', 'installed', 'done', 'unreachable', 'failed']);
 
 /** A frame from the kiosk as an event, or null for anything that is not one. */
 export function parseUpdateEvent(data: unknown): UpdateEvent | null {

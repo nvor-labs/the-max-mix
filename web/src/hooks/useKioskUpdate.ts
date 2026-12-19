@@ -46,6 +46,8 @@ type UpdateProgress =
   | { state: 'installing'; version: string | null }
   | { state: 'installed'; version: string | null }
   | { state: 'done' }
+  /** The kiosk could not check: it did not reach the channel, or has no network. */
+  | { state: 'unreachable' }
   | { state: 'failed'; message: string | null }
   /** The connection ended before the update did. */
   | { state: 'lost' }
@@ -197,6 +199,12 @@ export function useKioskUpdate(enabled: boolean): KioskUpdate {
               // A "done" after "installed" does not take back that something waits for a restart.
               if (!isEnded) setProgress({ state: 'done' });
               isEnded = true;
+              setIsUpdating(false);
+              break;
+            }
+            case 'unreachable': {
+              isEnded = true;
+              setProgress({ state: 'unreachable' });
               setIsUpdating(false);
               break;
             }
