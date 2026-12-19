@@ -1,9 +1,10 @@
 // The real Pi behind image-update.ts's UpdateIO, shared by kiosk-update.ts and kiosk-health.ts (as root) and by
 // kiosk-server (as the kiosk user, which only reads).
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rename, rmdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rmdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { appsOnData } from './app-store.ts';
+import { writeAtomic } from './atomic-file.ts';
 import { deviceTreeNumber } from './boot-slots.ts';
 import { healthIO } from './health-io.ts';
 import { waitForHealth } from './health.ts';
@@ -24,14 +25,6 @@ export async function readText(file: string): Promise<string | null> {
   } catch {
     return null;
   }
-}
-
-/** Replaces a file in one step, so a power cut leaves the old one or the new one. */
-export async function replaceFile(file: string, content: string, mode = 0o644): Promise<void> {
-  await mkdir(path.dirname(file), { recursive: true, mode: 0o755 });
-  const temporary = `${file}.new`;
-  await writeFile(temporary, content, { mode, flush: true });
-  await rename(temporary, file);
 }
 
 /** A small file (bundle.txt, an app's manifest and its signature); null for 404. Larger than MAX_SMALL_BYTES fails. */
@@ -147,7 +140,10 @@ export function updateIO(rauc: Rauc, log: (line: string) => void = print): Updat
   return {
     rauc,
     readText,
-    writeState: (state: UpdateState) => replaceFile(STATE_FILE, `${JSON.stringify(state, null, 2)}\n`),
+    writeState: async (state: UpdateState) => {
+      await mkdir(path.dirname(STATE_FILE), { recursive: true, mode: 0o755 });
+      await writeAtomic(STATE_FILE, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o644 });
+    },
     registry: () => registryChannel(),
     fetchText,
     fetchBytes: fetchSmall,
