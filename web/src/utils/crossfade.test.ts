@@ -120,8 +120,22 @@ describe('flyAcross', () => {
     const named = () => [a, b, c].filter(element => nameOf(element) === 'cover');
     const updates: string[] = [];
 
-    flyAcross('cover', () => a, () => b, () => updates.push('first'));
-    flyAcross('cover', () => b, () => c, () => updates.push('second'));
+    flyAcross(
+      'cover',
+      () => a,
+      () => b,
+      () => {
+        updates.push('first');
+      }
+    );
+    flyAcross(
+      'cover',
+      () => b,
+      () => c,
+      () => {
+        updates.push('second');
+      }
+    );
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(named()).toEqual([b]);
 

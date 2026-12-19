@@ -14,7 +14,7 @@ import './wizard.css';
 
 /** The language a tag such as `nb-NO` is in, where the wizard speaks it: any Norwegian as Bokmål. */
 function languageOf(tag: string): Language | null {
-  const primary = tag.toLowerCase().split('-')[0];
+  const [primary] = tag.toLowerCase().split('-', 1);
   if (primary === 'en') return 'en';
   if (primary === 'nb' || primary === 'no' || primary === 'nn') return 'nb';
   return null;
@@ -25,7 +25,7 @@ const deviceId = query.get('device');
 const root = document.querySelector('#root');
 if (deviceId && root) {
   const language =
-    [query.get('lang') ?? '', ...navigator.languages].map(languageOf).find(known => known !== null) ??
+    [query.get('lang') ?? '', ...navigator.languages].map(tag => languageOf(tag)).find(known => known !== null) ??
     DEFAULT_LANGUAGE;
   document.documentElement.lang = language;
   ReactDOM.createRoot(root).render(

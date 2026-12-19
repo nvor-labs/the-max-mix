@@ -30,7 +30,7 @@ describe("the wizard's page", () => {
   });
 
   afterEach(() => {
-    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
     document.documentElement.lang = '';
     document.body.replaceChildren();
     history.replaceState(null, '', '/');
@@ -49,8 +49,8 @@ describe("the wizard's page", () => {
     expect(await screen.findByText('the wizard for 0a1b2c3d4e5f at soloist_key in en')).toBeInTheDocument();
   });
 
-  it("speaks Norwegian on a phone set to it, as Bokmål for any Norwegian", async () => {
-    vi.stubGlobal('navigator', { ...navigator, languages: ['nn-NO', 'en-US'] });
+  it('speaks Norwegian on a phone set to it, as Bokmål for any Norwegian', async () => {
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['nn-NO', 'en-US']);
     history.replaceState(null, '', '/wizard/v2.54.0-beta/?device=0a1b2c3d4e5f');
     await import('./main');
     expect(await screen.findByText('the wizard for 0a1b2c3d4e5f in nb')).toBeInTheDocument();
@@ -58,7 +58,7 @@ describe("the wizard's page", () => {
   });
 
   it('speaks the first language the phone prefers that it knows, and the one its address names over that', async () => {
-    vi.stubGlobal('navigator', { ...navigator, languages: ['de-DE', 'en-GB', 'nb-NO'] });
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['de-DE', 'en-GB', 'nb-NO']);
     history.replaceState(null, '', '/wizard/v2.54.0-beta/?device=0a1b2c3d4e5f');
     await import('./main');
     expect(await screen.findByText('the wizard for 0a1b2c3d4e5f in en')).toBeInTheDocument();
