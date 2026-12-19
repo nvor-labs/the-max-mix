@@ -28,6 +28,13 @@ function krc(text: string): string {
   return Buffer.concat([Buffer.from('krc1'), zipped]).toString('base64');
 }
 
+/** KuGou answering with `content` as the song's lyrics. */
+const downloading = (content: string): GetJson =>
+  answering({
+    'https://lyrics.kugou.com/search?': { candidates: [{ id: '9', accesskey: 'key' }] },
+    'https://lyrics.kugou.com/download?': { content }
+  });
+
 // QQ Music's encryption of a QRC document with the lines of WORD_TIMED_LRC (its `'` as `&apos;`).
 const ENCRYPTED_QRC =
   '79C58F03C702E01A5A2461A58F765246C8BB489CF259D2C08D4E59E3EA84E98F0BEA8F6DE1E48D2C60FB96EF3A49229AB9310DD2B67CA5B4' +
@@ -183,6 +190,17 @@ describe('server/lyrics-sources', () => {
     expect(urls[3]).toContain('fmt=lrc');
     // Lyrics KuGou only has line by line come as LRC whatever format is asked for.
     expect(krcToLrc(Buffer.from('[00:01.00]Words').toString('base64'))).toBe('');
+  });
+
+  it('KuGou: reads XML entities in both kinds of lyrics as the characters they stand for', async () => {
+    const song = { id: 'hash', title: 'Placeholder Song', artist: 'A' };
+    // The last word is text that looks like one of KRC's times once it is decoded, not another time.
+    const words = krc('[1000,900]<0,300,0>It&apos;s <300,300,0>&quot;A &amp; B&quot; <600,300,0>&lt;1,2,0&gt;');
+    await expect(kugou.words(song, downloading(words))).resolves.toBe(
+      `[00:01.000]<00:01.000>It's <00:01.300>"A & B" <00:01.600><1,2,0><00:01.900>`
+    );
+    const lines = Buffer.from('[00:01.00]It&apos;s &amp;lt; &nbsp;').toString('base64');
+    await expect(kugou.lines(song, downloading(lines))).resolves.toBe("[00:01.00]It's &lt; &nbsp;");
   });
 
   it('getJson parses the answer whatever its content type, and rejects a failed request', async () => {
