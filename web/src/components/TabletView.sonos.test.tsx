@@ -8,6 +8,7 @@ import TabletView from './TabletView';
 // The speaker selection and the music picker are stand-ins that hand their callbacks to the test.
 interface SelectionOptions {
   playOnSonos?: (room: string) => Promise<void>;
+  visible?: boolean;
 }
 interface PickerProps {
   onPlay?: (choice: MusicChoice) => Promise<boolean>;
@@ -168,5 +169,15 @@ describe('TabletView with Sonos', () => {
     setUp(false);
     await act(() => defined(props.picker.onPlay)(choice));
     expect(state.player['playMusic']).toHaveBeenCalledWith(choice);
+  });
+
+  it('keeps hearing of rooms joining or leaving on any tab while the kiosk plays, and not while nothing does', () => {
+    const { unmount } = setUp(false, { isPlayerActive: true });
+    fireEvent.click(screen.getByRole('tab', { name: 'Dashboard' }));
+    expect(props.selection.visible).toBe(true);
+    unmount();
+    setUp(false, { isPlayerActive: true, playbackState: { is_playing: false, item: SONG } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Dashboard' }));
+    expect(props.selection.visible).toBe(false);
   });
 });

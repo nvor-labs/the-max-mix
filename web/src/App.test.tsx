@@ -1,10 +1,16 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { reloadApp } from './utils/reloadApp';
 import App from './App';
 
+const tablet = vi.hoisted(() => ({ fails: false }));
 vi.mock('./components/TabletView', () => ({
-  default: () => <div>tablet-view</div>
+  default: () => {
+    if (tablet.fails) throw new Error('The page broke');
+    return <div>tablet-view</div>;
+  }
 }));
+vi.mock('./utils/reloadApp', () => ({ reloadApp: vi.fn() }));
 vi.mock('./components/setup/SetupWizard', () => ({
   default: () => <div>setup-wizard</div>
 }));
@@ -20,5 +26,16 @@ describe('App', () => {
     render(<App isSettingUp />);
     expect(screen.getByText('setup-wizard')).toBeInTheDocument();
     expect(screen.queryByText('tablet-view')).not.toBeInTheDocument();
+  });
+
+  it('fills the screen with a button that loads the app again when the whole page fails to draw', () => {
+    tablet.fails = true;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(<App />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong here.');
+    expect(document.querySelector('.app-failed')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    expect(reloadApp).toHaveBeenCalledOnce();
+    tablet.fails = false;
   });
 });

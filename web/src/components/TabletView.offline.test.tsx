@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act, fireEvent, within } from '@testing-library/react';
 import userEvent from '../test/user';
+import type { FeedHandlers } from '../dashboard/feed';
 import { NETWORK_ERROR_MESSAGE } from '../spotify/http';
 import { reloadApp } from '../utils/reloadApp';
 import TabletView from './TabletView';
@@ -17,6 +18,19 @@ vi.mock('./SettingsPanel', () => ({ default: () => null }));
 vi.mock('./SpeakerSelectorModal', () => ({ default: () => null }));
 vi.mock('./TrackQueue', () => ({ default: () => null }));
 vi.mock('../utils/reloadApp', () => ({ reloadApp: vi.fn() }));
+// The Dashboard's live feed, opened as if countdown-server were there; a test says when it drops.
+const feed = vi.hoisted((): { handlers: FeedHandlers | null } => ({ handlers: null }));
+vi.mock('../dashboard/live', async importOriginal => {
+  const live = await importOriginal<typeof import('../dashboard/live')>();
+  const shared = new live.LiveDashboard(
+    () => ({}) as never,
+    (_client, handlers) => {
+      feed.handlers = handlers;
+      return () => {};
+    }
+  );
+  return { ...live, liveDashboard: () => shared };
+});
 
 /** The warning's list, opened. */
 function openProblems() {
@@ -138,5 +152,28 @@ describe('offline state in TabletView', () => {
     });
     expect(within(openProblems()).getByText('No internet connection')).toBeInTheDocument();
     expect(screen.queryByText(NETWORK_ERROR_MESSAGE)).not.toBeInTheDocument();
+  });
+
+  it('lists no internet with its Wi-Fi button when the Wi-Fi goes down during the day, until it is back', async () => {
+    vi.useFakeTimers();
+    history.replaceState(null, '', '/?kiosk=1');
+    const wifi: { ssid: string | null; address?: string } = { ssid: 'Home', address: PI_ADDRESS };
+    kioskOnWifi(wifi);
+    render(<TabletView />);
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(screen.queryByRole('button', { name: 'Problems' })).not.toBeInTheDocument();
+    wifi.ssid = null;
+    delete wifi.address;
+    act(() => feed.handlers?.onStatus('down', 'closed'));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    const problems = openProblems();
+    expect(within(problems).getByText('No internet connection')).toBeInTheDocument();
+    expect(within(problems).getByRole('button', { name: 'Wi-Fi settings' })).toBeInTheDocument();
+    fireEvent.click(within(problems).getByRole('button', { name: 'Close' }));
+    wifi.ssid = 'Home';
+    wifi.address = PI_ADDRESS;
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(screen.queryByText('No internet connection')).not.toBeInTheDocument();
+    act(() => feed.handlers?.onStatus('open'));
   });
 });

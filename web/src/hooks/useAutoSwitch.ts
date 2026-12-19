@@ -69,8 +69,8 @@ async function listen(activeAddress: string, isCancelled: () => boolean): Promis
 /**
  * Switches to whoever is home when the screen has been left alone: when someone wakes it from dimmed or asleep, and
  * every ASLEEP_CHECK_MS while it sleeps. A check has the Pi listen for the linked phones for a few seconds, then stops
- * it, and switches (`onSwitch`) only as whoToSwitchTo says, never while music plays (`isPlaying`) or while `isBusy` (the
- * music search is open) when it ends. Does nothing when not `enabled` (off the kiosk).
+ * it, and switches (`onSwitch`) only as whoToSwitchTo says, never while something plays (`isPlaying`) or while `isBusy`
+ * (someone is in the middle of something: a sheet, a setup or an update) when it ends. Does nothing when not `enabled` (off the kiosk).
  */
 export function useAutoSwitch({
   enabled,

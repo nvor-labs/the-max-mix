@@ -54,7 +54,7 @@ export default function DashboardScreen({
   asleep?: boolean;
 }>) {
   const now = useNow(tabBar.active === 'dashboard' && !asleep);
-  useDashboardProblem();
+  useDashboardProblem({ asleep });
   const live = useLiveDashboard(now, tabBar.clockFormat, undefined, holidayDaysAhead);
   const stops = groupByRoute ? live.boards.map(board => ({ ...board, groupByRoute })) : live.boards;
   const bikesCard = bikes && bikesBoard(bikes, now);

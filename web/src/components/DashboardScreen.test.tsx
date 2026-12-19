@@ -11,7 +11,12 @@ vi.mock('../dashboard/useLiveDashboard', () => ({
     return { boards: [] };
   }
 }));
-vi.mock('../dashboard/useDashboardProblem', () => ({ useDashboardProblem: () => {} }));
+const problem = vi.hoisted(() => ({ asleep: [] as (boolean | undefined)[] }));
+vi.mock('../dashboard/useDashboardProblem', () => ({
+  useDashboardProblem: (options?: { asleep?: boolean }) => {
+    problem.asleep.push(options?.asleep);
+  }
+}));
 vi.mock('./Dashboard', () => ({ default: () => null }));
 
 const tabBar = (active: TabBarProps['active']): TabBarProps => ({
@@ -44,6 +49,13 @@ describe('DashboardScreen', () => {
     live.times = [];
   });
   afterEach(() => vi.useRealTimers());
+
+  it("stops checking its data's age while the screen sleeps", () => {
+    const { rerender } = render(<DashboardScreen tabBar={tabBar('dashboard')} asleep />);
+    expect(problem.asleep.at(-1)).toBe(true);
+    rerender(<DashboardScreen tabBar={tabBar('dashboard')} />);
+    expect(problem.asleep.at(-1)).toBe(false);
+  });
 
   it('moves its clock on every second while it shows', async () => {
     render(<DashboardScreen tabBar={tabBar('dashboard')} />);

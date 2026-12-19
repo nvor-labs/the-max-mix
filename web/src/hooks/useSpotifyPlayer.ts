@@ -549,8 +549,8 @@ export function useSpotifyPlayer(): UseSpotifyPlayer {
     refreshRef.current = refreshPlayback;
   });
   const settleTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const dragSendersRef = useRef<{ seek: LatestSender<number>; volume: LatestSender<number> } | null>(null);
-  if (!dragSendersRef.current) {
+  // The kiosk's player takes drags the same way, though it answers at once: a step per command would flood its socket.
+  const [dragSenders] = useState(() => {
     const sendDrag = (command: () => Promise<unknown>) => async () => {
       try {
         checkSpotifyRetryWindow();
@@ -563,30 +563,47 @@ export function useSpotifyPlayer(): UseSpotifyPlayer {
         return false;
       }
     };
+    const sendToPlayer = async (command: (player: SoloistPlayer) => Promise<void>) => {
+      const player = playerRef.current;
+      if (!player?.isActive) return false;
+      try {
+        await command(player);
+        setActionError(null);
+        return true;
+      } catch (error) {
+        if (error instanceof SpotifyApiError) recordSpotifyRetryAfter(error);
+        setActionError(apiProblem(error));
+        player.refresh();
+        return false;
+      }
+    };
     const settle = () => {
       clearTimeout(settleTimerRef.current);
       settleTimerRef.current = setTimeout(() => {
         refreshRef.current().catch(() => {});
       }, DRAG_SETTLE_READ_MS);
     };
-    dragSendersRef.current = {
+    return {
       seek: createLatestSender((position: number) => sendDrag(() => spotify.seek(position))(), DRAG_SEND_MS, settle),
       volume: createLatestSender(
         (percent: number) => sendDrag(() => spotify.setVolume(percent))(),
         DRAG_SEND_MS,
         settle
+      ),
+      playerSeek: createLatestSender((ms: number) => sendToPlayer(player => player.seek(ms)), DRAG_SEND_MS),
+      playerVolume: createLatestSender(
+        (percent: number) => sendToPlayer(player => player.setVolume(percent)),
+        DRAG_SEND_MS
       )
     };
-  }
+  });
   useEffect(
     () => () => {
       clearTimeout(settleTimerRef.current);
-      dragSendersRef.current?.seek.cancel();
-      dragSendersRef.current?.volume.cancel();
+      for (const sender of Object.values(dragSenders)) sender.cancel();
     },
-    []
+    [dragSenders]
   );
-  const dragSenders = dragSendersRef.current;
   const sendDragged = (sender: LatestSender<number>, value: number) => {
     // A newer step is on its way: the read after the drag waits for it.
     clearTimeout(settleTimerRef.current);
@@ -871,16 +888,14 @@ export function useSpotifyPlayer(): UseSpotifyPlayer {
       ),
     seek: async (position: number) => {
       const ms = Math.round(position);
-      const sent = await runPlayerCommand(player => player.seek(ms));
-      if (sent !== null) return sent;
+      if (kioskPlayer()?.isActive) return dragSenders.playerSeek.push(ms);
       // Shown at once; Spotify's state lags the seek.
       setPlayback(current => current && { ...current, progress_ms: ms });
       return sendDragged(dragSenders.seek, ms);
     },
     setVolume: async (volume: number) => {
-      const sent = await runPlayerCommand(player => player.setVolume(volume * 100));
-      if (sent !== null) return sent;
       const percent = Math.round(volume * 100);
+      if (kioskPlayer()?.isActive) return dragSenders.playerVolume.push(percent);
       setPlayback(current =>
         current?.device ? { ...current, device: { ...current.device, volume_percent: percent } } : current
       );

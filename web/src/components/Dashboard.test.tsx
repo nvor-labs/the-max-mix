@@ -106,6 +106,29 @@ describe('Dashboard', () => {
     expect(tabBar.onSelect).toHaveBeenCalledWith('settings');
   });
 
+  it('leaves the tab bar out while another tab shows', () => {
+    render(<Dashboard tabBar={{ ...tabBar, active: 'spotify' }} {...sampleDashboard(SAMPLE_NOW, '24h')} />);
+    expect(screen.queryByRole('tab', { name: 'Dashboard' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the tab bar working when what is under it fails to draw', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { boards, ...rest } = sampleDashboard(SAMPLE_NOW, '24h');
+    const first = boards[0];
+    if (!first) throw new Error('no board');
+    // Only the boards' clock is read outside the board itself.
+    const broken = new Proxy(first, {
+      get: (target, key, receiver) => {
+        if (key === 'now') return Reflect.get(target, key, receiver);
+        throw new Error('The board broke');
+      }
+    });
+    render(<Dashboard tabBar={tabBar} {...rest} boards={[broken]} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong here.');
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    expect(tabBar.onSelect).toHaveBeenCalledWith('settings');
+  });
+
   it("shows the Tube's status under the notices, and on its own while there are none", () => {
     const lineStatus = {
       network: 'tube' as const,
