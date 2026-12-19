@@ -55,6 +55,7 @@ export const AREAS: Area[] = [
     title: 'Queue',
     sources: [
       /^web\/src\/components\/TrackQueue/,
+      /^web\/src\/hooks\/useSpotifyQueue/,
       /^web\/src\/hooks\/useDragToReorder/,
       /^web\/src\/hooks\/useWholeRows/,
       /^web\/src\/components\/TrackImages/
@@ -83,7 +84,7 @@ export const AREAS: Area[] = [
       /^web\/src\/components\/settings\//,
       /^web\/src\/components\/(KioskSystem|ConfirmButton|PhonePicker|PhonePairingView)/,
       /^web\/src\/hooks\/usePhonePairing/,
-      /^web\/src\/hooks\/(useSavedPhones|useAutoSwitch)/,
+      /^web\/src\/hooks\/(useSavedPhones|useAutoSwitch|useThemeAndDisplay)/,
       /^web\/src\/utils\/(themeColour|clockFormat|phoneLinks)/,
       /^web\/src\/sonos\//
     ]
@@ -147,6 +148,7 @@ export const AREAS: Area[] = [
     title: 'Debug console',
     sources: [
       /^web\/src\/components\/(DebugConsole|BluetoothDebug)/,
+      /^web\/src\/hooks\/useLogChanges/,
       /^web\/src\/utils\/(debugLog|httpLog|bluetoothMonitor)/
     ]
   },
@@ -170,7 +172,7 @@ export const AREAS: Area[] = [
       /^web\/src\/components\/PanelNav/,
       /^web\/src\/components\/AppTabs/,
       /^web\/src\/assets\/fonts\//,
-      /^web\/src\/hooks\/usePanelView/,
+      /^web\/src\/hooks\/use(PanelView|SidePanel)/,
       /^web\/src\/hooks\/useHold/
     ],
     alsoAffects: ['dashboard']
@@ -204,7 +206,7 @@ export const AREAS: Area[] = [
     tag: 'app',
     title: 'The app as a whole',
     sources: [
-      /^web\/src\/components\/(TabletView|TabBackdrop|ErrorBoundary)\.tsx$/,
+      /^web\/src\/components\/(TabletView|SpotifyTab|TabBackdrop|ErrorBoundary)\.tsx$/,
       /^web\/src\/(main|App)\.tsx$/,
       /^web\/src\/brand\.ts$/,
       /^web\/vite\.config\.ts$/
