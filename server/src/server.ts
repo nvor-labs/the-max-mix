@@ -176,7 +176,7 @@ import { libraryEvents } from './sonos-library.ts';
 import { parseRoom, parseSonosRequest, runSonosRequest, sonos, SonosError } from './sonos.ts';
 import type { SonosOperations, SonosRequest } from './sonos.ts';
 import { speakerOutputs, speakerSinks, validChoices, validVolume } from './speakers.ts';
-import { DEFAULT_STREAM_PORT, serveTabletStream, tabletStreamUrl } from './tablet-stream.ts';
+import { DEFAULT_STREAM_PORT, serveTabletStream, streamAddress, tabletStreamUrl } from './tablet-stream.ts';
 import { tailscaleState } from './tailscale.ts';
 import type { TailscaleState } from './tailscale.ts';
 import { setTimezone, validTimezone } from './timezone.ts';
@@ -576,7 +576,7 @@ const KEEP_ALIVE_MS = 25_000;
  * service), while one after the app hung up does nothing.
  */
 function writeOpen(response: ServerResponse, chunk: string | Buffer): void {
-  if (!response.writableEnded) response.write(chunk);
+  if (!response.writableEnded && !response.destroyed) response.write(chunk);
 }
 
 /** GET /sonos/events: sends each Sonos change as a server-sent event until the app goes away. */
@@ -664,7 +664,7 @@ function streamLights(response: ServerResponse, deps: Deps): void {
 }
 
 /** What GET /sonos/art sends with the artwork, which comes from a speaker on the home network. */
-const ART_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" };
+const ART_HEADERS = { 'Content-Security-Policy': "default-src 'none'; sandbox" };
 
 /** GET /sonos/groups, /sonos/now and /sonos/art. */
 async function getSonos(request: IncomingMessage, response: ServerResponse, deps: Deps): Promise<void> {
@@ -1175,6 +1175,7 @@ async function streamCamera(response: ServerResponse, deps: Deps, mode: CameraMo
     response.writeHead(404).end();
     return;
   }
+  if (response.writableEnded || response.destroyed) return;
   response.writeHead(200, {
     'Content-Type': `multipart/x-mixed-replace; boundary=${FRAME_BOUNDARY}`,
     'Cache-Control': 'no-store'
@@ -1286,6 +1287,7 @@ function appOnlyGet(
 
 export function handleRequest(origin: string, deps: Deps) {
   return async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
+    response.setHeader('X-Content-Type-Options', 'nosniff');
     // A request that did not come in on this machine's own address came over the setup hotspot, whose password anyone
     // nearby may be given: it gets the hotspot's page (hotspot-portal.ts) and nothing of the kiosk's own requests, whatever its Origin says.
     if (!isLoopback(request.socket.localAddress)) {
@@ -1328,6 +1330,27 @@ export function handleRequest(origin: string, deps: Deps) {
         response.writeHead(503, { 'Content-Type': 'text/plain' }).end(String(error));
       }
     }
+  };
+}
+
+/** Runs `step` every `delayMs` after the last one settled, so a slow one never overlaps the next; stops on the call. */
+export function repeatAfter(step: () => Promise<unknown>, delayMs: number): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let isStopped = false;
+  const next = () => {
+    if (isStopped) return;
+    timer = setTimeout(() => {
+      void step()
+        .catch((error: unknown) => {
+          console.warn(String(error));
+        })
+        .finally(next);
+    }, delayMs);
+  };
+  next();
+  return () => {
+    isStopped = true;
+    clearTimeout(timer);
   };
 }
 
@@ -1393,14 +1416,7 @@ export function serveSpeakers(
       console.warn(message);
     }
   });
-  const check = async () => {
-    try {
-      await watchdog.check();
-    } catch (error) {
-      console.warn(String(error));
-    }
-  };
-  setInterval(() => void check(), CHECK_MS);
+  repeatAfter(() => watchdog.check(), CHECK_MS);
   const heartbeat = () => {
     lastBeat = monotonicNow();
     watchdog.beat();
@@ -1447,7 +1463,7 @@ export function serveSpeakers(
     if (state === 'running' || state === 'connected') await hotspot.stop();
   });
   const streamUrl = () => {
-    const address = deps.wifi.address();
+    const address = streamAddress();
     return address ? tabletStreamUrl(address, streamPort) : null;
   };
   const handler = handleRequest(origin, {

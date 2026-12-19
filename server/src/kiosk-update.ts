@@ -15,7 +15,8 @@
 //   node kiosk-update.ts boot-config         write the Pi's own config.txt lines into the slot it runs from, after
 //                                            they changed; they count from the next boot
 import path from 'node:path';
-import { readText, replaceFile, runProgram, updateIO, withMounted } from './image-update-io.ts';
+import { writeAtomic } from './atomic-file.ts';
+import { readText, runProgram, updateIO, withMounted } from './image-update-io.ts';
 import {
   apply,
   check,
@@ -48,7 +49,7 @@ async function didWriteOwnConfig(folder: string): Promise<boolean> {
   if (config === null) throw new Error(`${file} is missing.`);
   const next = configWithOwn(config, (await readText(OWN_CONFIG)) ?? '');
   if (next === config) return false;
-  await replaceFile(file, next);
+  await writeAtomic(file, next, { mode: 0o644 });
   return true;
 }
 
@@ -65,7 +66,7 @@ async function postInstall(): Promise<void> {
     const root = installedRootLabel(process.env);
     if (!root) throw new Error('RAUC wrote a boot slot without its root slot.');
     // Not caught: a slot that would boot the other slot's root must fail the install.
-    await replaceFile(cmdline, cmdlineWithRoot((await readText(cmdline)) ?? '', root));
+    await writeAtomic(cmdline, cmdlineWithRoot((await readText(cmdline)) ?? '', root), { mode: 0o644 });
     try {
       await didWriteOwnConfig(mountPoint);
     } catch (error) {

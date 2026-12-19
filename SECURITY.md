@@ -49,9 +49,11 @@ THE MAX MIX is a client-only app: static files that run in the browser. The kios
   keeps its own login; a shared browser profile is a shared login. Only addresses registered as redirect URIs in the
   Spotify dashboard can sign in.
 - **The kiosk's local service.** `server/` runs as the `kiosk` user. The app's requests come to 127.0.0.1:7341 only.
-  It also listens on the home network for the Sonos speakers: their events on port 6329, where the sonos-ts library
-  takes events only for the subscriptions the Pi holds, and the tablet's stream on port 6330, on the Pi's Wi-Fi or cable
-  address alone (never Tailscale's), which answers `GET /tablet.flac` and nothing else, to at most four speakers at once.
+  It also listens on the home network for the Sonos speakers, on the Pi's Wi-Fi or cable address alone (never
+  Tailscale's), and moves with that address: their events on port 6329 (`server/src/sonos-listener.ts`), which takes
+  only a `NOTIFY` under `/sonos/` for a subscription the Pi holds, with a body of at most 64 KiB and a 10 s limit per
+  request, and answers anything else 404, 412 or 413; and the tablet's stream on port 6330, which answers
+  `GET /tablet.flac` and nothing else, to at most four speakers at once.
   While the setup hotspot runs, ports 80 and 8080 on the hotspot's address give a phone the hotspot's page and nothing of
   the kiosk's own requests. The unit (`kiosk-server.service`) keeps it to Unix, IP and netlink sockets but has no IP
   address allow list, since the speakers are wherever the home network puts them. On 127.0.0.1 it answers the app's
@@ -61,7 +63,9 @@ THE MAX MIX is a client-only app: static files that run in the browser. The kios
   API's uploads may carry none) but only writes violation reports to the journal, at most 30 lines a minute. A request names one of a few fixed actions and carries no command: update (a WebSocket that streams
   the pull's and the restart's journal), restart or reboot the Pi, turn the screen on, or route the
   sound to at most 16 speaker names. Routing only links the browser's audio stream to PipeWire sinks with `pw-link`;
-  commands run by absolute path with an argument list and no shell. The polkit rule (`50-kiosk-power.rules`) lets the
+  commands run with an argument list and no shell, by absolute path, or by bare name (`nmcli`, `bluetoothctl` and a few
+  others) looked up on a fixed `PATH` of system folders that the service passes with the command, never the one it
+  inherits from its unit. The polkit rule (`50-kiosk-power.rules`) lets the
   `kiosk` user restart `kiosk.service`, start `kiosk-update.service`, `kiosk-restart.service`, `kiosk-reset.service` and
   `kiosk-tailscale-join.service`, and reboot, and nothing
   else to do with units or power. The last of those joins the owner's tailnet as root with a short-lived auth key from

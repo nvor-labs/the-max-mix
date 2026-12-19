@@ -24,6 +24,7 @@ import {
   journalLog,
   LOCAL_ORIGIN,
   parseAppLog,
+  repeatAfter,
   speakerNames,
   speakerVolumes
 } from './server.ts';
@@ -950,6 +951,59 @@ describe('POST', () => {
     expect(failures).toEqual([]);
   });
 
+  it('starts no camera when the app left while the camera was looked for', async () => {
+    const found = Promise.withResolvers<boolean>();
+    const camera = { available: () => found.promise, watch: vi.fn() };
+    const handler = handleRequest(ORIGIN, fakes({ camera }).deps);
+    const handled: Promise<void>[] = [];
+    const server = createServer((request, response) => {
+      response.once('close', () => {
+        found.resolve(true);
+      });
+      handled.push(handler(request, response));
+    });
+    servers.push(server);
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const controller = new AbortController();
+    const stream = fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/camera/stream`, {
+      headers: { Origin: ORIGIN },
+      signal: controller.signal
+    });
+    await vi.waitFor(() => {
+      expect(handled).toHaveLength(1);
+    });
+    controller.abort();
+    await expect(stream).rejects.toThrow('aborted');
+    await Promise.all(handled);
+    expect(camera.watch).not.toHaveBeenCalled();
+  });
+
+  it('writes no Sonos change to an events stream that was broken off', async () => {
+    const { deps, listeners } = fakes();
+    const handler = handleRequest(ORIGIN, deps);
+    const writes: number[] = [];
+    const brokenOff = async (request: IncomingMessage, response: ServerResponse) => {
+      await handler(request, response);
+      let written = 0;
+      vi.spyOn(response, 'write').mockImplementation(() => {
+        written += 1;
+        return true;
+      });
+      response.destroy();
+      for (const listener of listeners) listener('groups');
+      writes.push(written);
+    };
+    const server = createServer((request, response) => void brokenOff(request, response));
+    servers.push(server);
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const stream = await fetch(`${base}/sonos/events`, { headers: { Origin: ORIGIN } });
+    await expect(stream.text()).rejects.toThrow('terminated');
+    await vi.waitFor(() => {
+      expect(writes).toEqual([0]);
+    });
+  });
+
   it('says what a room plays, and gives its artwork', async () => {
     const base = await start(fakes().deps);
     const get = (path: string) => fetch(`${base}${path}`, { headers: { Origin: ORIGIN } });
@@ -1273,6 +1327,58 @@ describe('journalLog', () => {
     log({ level: 'error', source: 'page', message: 'boom' });
     log({ level: 'warn', source: '', message: 'slow' });
     expect(levels).toEqual(['error app error (page): boom', 'warn app warn: slow']);
+  });
+});
+
+describe('nosniff', () => {
+  it('is on every answer, whatever its status', async () => {
+    const base = await start(fakes().deps);
+    const answers = await Promise.all([
+      fetch(`${base}/audio/route`, { method: 'OPTIONS' }),
+      fetch(`${base}/health`),
+      fetch(`${base}/camera`),
+      fetch(`${base}/nowhere`, { method: 'PUT' }),
+      post(base, '/sonos/play', { body: {} })
+    ]);
+    expect(answers.map(answer => answer.status)).toEqual([204, 200, 403, 404, 400]);
+    for (const answer of answers) expect(answer.headers.get('x-content-type-options')).toBe('nosniff');
+  });
+});
+
+describe('repeatAfter', () => {
+  it('waits for a step to settle before the next wait begins, and goes on after one fails', async () => {
+    vi.useFakeTimers();
+    try {
+      const settles: (() => void)[] = [];
+      const step = vi.fn(
+        () =>
+          new Promise<void>((resolve, reject) => {
+            settles.push(
+              step.mock.calls.length === 1
+                ? () => {
+                    reject(new Error('slow and failed'));
+                  }
+                : resolve
+            );
+          })
+      );
+      const stop = repeatAfter(step, 1000);
+      await vi.advanceTimersByTimeAsync(999);
+      expect(step).toHaveBeenCalledTimes(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(step).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(step).toHaveBeenCalledTimes(1);
+      settles[0]?.();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(step).toHaveBeenCalledTimes(2);
+      settles[1]?.();
+      stop();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(step).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
