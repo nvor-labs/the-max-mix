@@ -96,8 +96,8 @@ function useBluetooth(enabled: boolean, onChange: () => void) {
 /**
  * The Speakers view, in the panel beside the artwork. On the kiosk, joined tabs pick Spotify Connect (this tablet, Spotify
  * Connect devices and the Sonos rooms), AirPlay (every speaker output, Bluetooth ones included) or Bluetooth (pairing,
- * and ticking a connected speaker). Each speaker is a large selector and its name, two to a row; only the selector
- * changes anything, and only the draft: the Save button beside the panel carries it out. AirPlay plays what this tablet
+ * and ticking a connected speaker). Each speaker is a large selector and its name, two to a row; a tap anywhere on it
+ * ticks it, and changes only the draft: the Save button beside the panel carries it out. AirPlay plays what this tablet
  * plays, so tapping it before this tablet plays only points, in amber, at This tablet. Bluetooth still opens then, for
  * pairing, connecting and forgetting; only ticking a speaker there waits for this tablet.
  */

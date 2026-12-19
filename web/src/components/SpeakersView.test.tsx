@@ -84,10 +84,7 @@ describe('SpeakersView', () => {
     expect(screen.getByRole('checkbox', { name: 'Hidden' })).toBeDisabled();
     expect(screen.getByRole('checkbox', { name: 'Locked' })).toBeDisabled();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Bath' }));
-    expect(given.toggle).toHaveBeenCalledWith('sonos:Bath');
-    // Only the selector does anything: the name is not a button.
-    fireEvent.click(screen.getByText('Soundbar'));
-    expect(given.toggle).toHaveBeenCalledTimes(1);
+    expect(given.toggle).toHaveBeenCalledExactlyOnceWith('sonos:Bath');
   });
 
   it('reads the speakers again from the refresh button, which is busy while it reads', () => {

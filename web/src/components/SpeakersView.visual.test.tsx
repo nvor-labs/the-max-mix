@@ -6,7 +6,7 @@ import { SAFE_START_VOLUME } from '../audio/safeVolume';
 import { tabletChoice } from '../speakers/selection';
 import type { SpeakerChoice } from '../speakers/selection';
 import type { SpeakerSelection } from '../speakers/useSpeakerSelection';
-import { expectTouchTargets, SpotifyRoom } from '../test/visual';
+import { boxOf, expectTouchTargets, SpotifyRoom } from '../test/visual';
 import { basePalette } from '../utils/themeColour';
 import AlbumArtPlayer from './AlbumArtPlayer';
 import SpeakersView from './SpeakersView';
@@ -81,6 +81,35 @@ describe('SpeakersView', () => {
     expect(getComputedStyle(view).color).toBe('rgb(245, 246, 255)');
     expectTouchTargets(view);
     await expect(screen.container).toMatchScreenshot('speakers-view');
+  });
+
+  it('ticks a speaker from a tap anywhere on its row, except on its volume slider', async () => {
+    const toggle = vi.fn();
+    const kitchen = { ...airPlayOutput('Kitchen', 20), linked: true };
+    const given = selection(tabletChoice([kitchen.id]), {
+      outputs: [kitchen, airPlayOutput('Study', 30)],
+      tabletPlaying: true,
+      toggle
+    });
+    const screen = await speakers(given, true);
+    await screen.getByRole('button', { name: 'AirPlay' }).click();
+    await screen.getByRole('button', { name: 'Volumes' }).click();
+    const hit = (x: number, y: number) => document.elementFromPoint(x, y);
+    const study = screen.getByRole('checkbox', { name: 'Study' }).element();
+    const name = boxOf(screen.getByText('Study', { exact: true }));
+    const row = study.closest('.speaker-row')?.getBoundingClientRect();
+    if (!row) throw new Error('No row');
+    const middle = row.top + row.height / 2;
+    expect(hit(name.left + 4, name.top + name.height / 2)).toBe(study);
+    expect(hit(row.right - 4, middle)).toBe(study);
+    expect(hit(row.right - 20, row.top + 3)).toBe(study);
+    expect(hit(row.right - 20, row.bottom - 4)).toBe(study);
+    (hit(row.right - 4, middle) as HTMLElement).click();
+    expect(toggle).toHaveBeenCalledExactlyOnceWith(`output:${airPlayOutput('Study').id}`);
+    // The slider in a playing speaker's row stays the slider's.
+    const slider = screen.getByRole('slider', { name: 'Kitchen volume' });
+    const { left, top, width, height } = boxOf(slider);
+    expect(hit(left + width / 2, top + height / 2)).toBe(slider.element());
   });
 
   it('shows the volumes of the AirPlay speakers this kiosk plays on', async () => {
