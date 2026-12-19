@@ -54,21 +54,21 @@ describe('useWifiAtStart', () => {
     expect(result.current.wifiLost).toBe(false);
     // Back on the network the page carries on: only a start without one loads the app again.
     expect(handlers.onConnected).not.toHaveBeenCalled();
+    rerender(false);
     const back = vi.mocked(currentWifi).mock.calls.length;
     await seconds(60);
     expect(currentWifi).toHaveBeenCalledTimes(back);
   });
 
-  it('asks nothing more while the feed is down but the Wi-Fi is fine', async () => {
+  it('notices the Wi-Fi going after the feed, when the Pi still said it was on it as the feed dropped', async () => {
     vi.mocked(currentWifi).mockResolvedValue(ON_WIFI);
-    const { result, rerender } = renderWifi(false);
+    const { result } = renderWifi(true);
     await seconds(1);
-    rerender(true);
-    await seconds(0);
-    const asked = vi.mocked(currentWifi).mock.calls.length;
-    await seconds(60);
-    expect(currentWifi).toHaveBeenCalledTimes(asked);
     expect(result.current.wifiLost).toBe(false);
+
+    vi.mocked(currentWifi).mockResolvedValue(NO_WIFI);
+    await seconds(15);
+    expect(result.current.wifiLost).toBe(true);
   });
 
   it('asks nothing while the feed is down off the kiosk', async () => {
