@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MusicChoice, PlaybackState, RepeatMode, SpotifyDevice, Track } from '../types';
 import * as spotify from '../spotify/api';
 import { lastSoloistState } from '../countdown/soloist';
@@ -15,6 +15,8 @@ import { SoloistPlayer } from '../spotify/soloistPlayer';
 import type { KioskPlaybackState } from '../spotify/soloistPlayer';
 import { errorMessage } from '../utils/errorMessage';
 import { debugLog } from '../utils/debugLog';
+import type { PositionStore } from './positionStore';
+import { createPositionStore, useMovingPosition } from './positionStore';
 
 // Spotify's playback state lags a play/pause command by a second or more, so a read right after one still reports the
 // old state. For this long after a command the button keeps the state the command asked for.
@@ -101,7 +103,10 @@ function apiProblem(error: unknown): PlaybackProblem {
 
 /** What the hook gives the components. */
 export interface UseSpotifyPlayer {
+  /** The playback as last reported; its progress is as of then, and `position` moves on from it. */
   playbackState: PlaybackOrNull;
+  /** Where the song is now, in ms, moving on each second while it plays without drawing the hook again. */
+  position: PositionStore;
   browserDeviceId: string | null;
   isAuthenticated: boolean;
   /** Whether the kiosk's player is on its way: not ready yet, and with no problem to report. */
@@ -142,14 +147,20 @@ export interface UseSpotifyPlayer {
 }
 
 /**
- * A playback state moved on to `now`: while playing, the progress keeps growing between events without any request.
+ * Where `state`'s song is at `now`: while playing, the progress keeps growing between events without any request.
  * `at` is when `state` was received.
  */
-function project(state: PlaybackOrNull, at: number, now: number): PlaybackOrNull {
-  if (!state?.is_playing) return state;
-  const progress = (state.progress_ms ?? state.position ?? 0) + Math.max(0, now - at);
+function progressAt(state: PlaybackOrNull, at: number, now: number): number {
+  const reported = state?.progress_ms ?? state?.position ?? 0;
+  if (!state?.is_playing) return reported;
+  const progress = reported + Math.max(0, now - at);
   const duration = state.item?.duration_ms ?? state.duration;
-  return { ...state, progress_ms: duration ? Math.min(duration, progress) : progress };
+  return duration ? Math.min(duration, progress) : progress;
+}
+
+/** A playback state moved on to `now`. */
+function project(state: PlaybackOrNull, at: number, now: number): PlaybackOrNull {
+  return state?.is_playing ? { ...state, progress_ms: progressAt(state, at, now) } : state;
 }
 
 /**
@@ -197,7 +208,6 @@ async function playingDevice(): Promise<SpotifyDevice | null> {
 export function useSpotifyPlayer(): UseSpotifyPlayer {
   const [isAuthenticated, setIsAuthenticated] = useState(isSignedIn);
   const [snapshot, setSnapshot] = useState<{ state: PlaybackOrNull; at: number }>({ state: null, at: 0 });
-  const [now, setNow] = useState(Date.now);
   const [browserDeviceId, setBrowserDeviceId] = useState<string | null>(null);
   const [connectionError, setConnectionError] = useState<PlaybackProblem | null>(null);
   const [actionError, setActionError] = useState<PlaybackProblem | null>(null);
@@ -238,14 +248,11 @@ export function useSpotifyPlayer(): UseSpotifyPlayer {
     });
   }, []);
 
-  const playbackState = useMemo(() => project(snapshot.state, snapshot.at, now), [snapshot, now]);
-  const isPlayingNow = Boolean(snapshot.state?.is_playing);
+  const playbackState = snapshot.state;
   // Moves the progress bar between events; it makes no request.
-  useEffect(() => {
-    if (!isPlayingNow) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [isPlayingNow]);
+  const [positionStore] = useState(createPositionStore);
+  const positionAt = useCallback((now: number) => progressAt(snapshot.state, snapshot.at, now), [snapshot]);
+  useMovingPosition(positionStore, positionAt, Boolean(snapshot.state?.is_playing));
 
   const describeCurrentTrack = useCallback((track: Track | null) => {
     if (!track?.id || track.name === undefined) return;
@@ -861,6 +868,7 @@ export function useSpotifyPlayer(): UseSpotifyPlayer {
   const isConnecting = isAuthenticated && !browserDeviceId && !playerError;
   return {
     playbackState,
+    position: positionStore,
     browserDeviceId,
     isAuthenticated,
     isConnecting,

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render } from '@testing-library/react';
 import type { TabBarProps } from '../dashboard/props';
+import { createPositionStore } from '../hooks/positionStore';
 import DashboardScreen from './DashboardScreen';
 
 // The times the boards were worked out for, one for each time the Dashboard drew.
@@ -17,7 +18,14 @@ vi.mock('../dashboard/useDashboardProblem', () => ({
     problem.asleep.push(options?.asleep);
   }
 }));
-vi.mock('./Dashboard', () => ({ default: () => null }));
+// The song card's progress, each time the Dashboard drew.
+const drawn = vi.hoisted(() => ({ progress: [] as (number | undefined)[] }));
+vi.mock('./Dashboard', () => ({
+  default: ({ tabBar }: { tabBar: TabBarProps }) => {
+    drawn.progress.push(tabBar.nowPlaying?.progress);
+    return null;
+  }
+}));
 
 const tabBar = (active: TabBarProps['active']): TabBarProps => ({
   active,
@@ -55,6 +63,26 @@ describe('DashboardScreen', () => {
     expect(problem.asleep.at(-1)).toBe(true);
     rerender(<DashboardScreen tabBar={tabBar('dashboard')} />);
     expect(problem.asleep.at(-1)).toBe(false);
+  });
+
+  it("moves the song card's progress on with its clock", async () => {
+    const position = createPositionStore();
+    const card = {
+      title: 'Song',
+      artist: 'Band',
+      artUrl: null,
+      isPlaying: true,
+      progress: 0,
+      controlsEnabled: true,
+      onPlayPause: () => {},
+      onNext: () => {}
+    };
+    render(
+      <DashboardScreen tabBar={{ ...tabBar('dashboard'), nowPlaying: card }} song={{ position, durationMs: 100_000 }} />
+    );
+    position.set(25_000);
+    await pass(1);
+    expect(drawn.progress.at(-1)).toBe(0.25);
   });
 
   it('moves its clock on every second while it shows', async () => {

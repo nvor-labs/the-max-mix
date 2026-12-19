@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { defined } from '../test/defined';
 import { renderOnSpotifyTab } from '../test/onSpotifyTab';
+import { createPositionStore } from '../hooks/positionStore';
 import TabletView from './TabletView';
 
 const state = vi.hoisted(() => {
@@ -27,6 +28,7 @@ vi.mock('./TrackQueue', () => ({
 const player = (overrides?: Record<string, unknown>) => ({
   isReady: false,
   playbackState: null,
+  position: createPositionStore(),
   isAuthenticated: false,
   describeCurrentTrack: vi.fn(),
   setSlowPolling: vi.fn(),

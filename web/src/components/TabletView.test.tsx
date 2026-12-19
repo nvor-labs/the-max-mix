@@ -15,6 +15,7 @@ import * as kioskLights from '../lights/kiosk';
 import { QUIET_DIM_MS } from '../hooks/useScreenSleep';
 import { DEFAULT_LYRICS_STYLE, getLyricsStyle, setLyricsStyle } from '../utils/lyricsStyle';
 import { renderOnSpotifyTab } from '../test/onSpotifyTab';
+import { createPositionStore } from '../hooks/positionStore';
 import TabletView from './TabletView';
 
 const player = vi.hoisted(() => {
@@ -124,6 +125,18 @@ vi.mock('./setup/PersonWizard', () => ({
   }
 }));
 vi.mock('../hooks/useSpotifyPlayer', () => ({ useSpotifyPlayer: () => player.current }));
+// Counts the times the whole page draws: it asks once each time.
+const pageDraws = vi.hoisted(() => ({ count: 0 }));
+vi.mock('../hooks/useOnlineStatus', async importOriginal => {
+  const online = await importOriginal<typeof import('../hooks/useOnlineStatus')>();
+  return {
+    ...online,
+    useIsOffline: (error: string | null | undefined) => {
+      pageDraws.count += 1;
+      return online.useIsOffline(error);
+    }
+  };
+});
 vi.mock('../spotify/api', () => api);
 const people = vi.hoisted(() => ({
   peopleOnKiosk: vi.fn((): unknown[] => []),
@@ -181,6 +194,7 @@ function setSonos(overrides: Record<string, unknown> = {}) {
     active: false,
     name: null,
     playback: null,
+    position: createPositionStore(),
     next: [],
     error: null,
     togglePlay: vi.fn().mockResolvedValue(true),
@@ -200,6 +214,7 @@ function setSonos(overrides: Record<string, unknown> = {}) {
 function setPlayer(overrides: Record<string, unknown> = {}) {
   player.current = {
     playbackState: { is_playing: false, item: track, device: { name: 'Kitchen' } },
+    position: createPositionStore(),
     isAuthenticated: true,
     isConnecting: false,
     // The kiosk's player is ready, and another device (Kitchen) plays.
@@ -558,6 +573,21 @@ describe('TabletView', () => {
     render(<TabletView />);
     expect(document.querySelector('.dashboard-clock')).toHaveTextContent(/^\s*16:46\s*$/);
     expect(document.querySelector('.dashboard-clock')).not.toHaveTextContent(/AM|PM/i);
+  });
+
+  it('moves the song along as its position moves, without drawing the whole page again', async () => {
+    const position = createPositionStore();
+    const song = { ...track, duration_ms: 200_000 };
+    setPlayer({ playbackState: { ...playing, item: song, progress_ms: 5000 }, position });
+    act(() => position.set(5000));
+    renderOnSpotifyTab(<TabletView />);
+    await flush();
+    const nowPlaying = screen.getByRole('region', { name: 'Now playing' });
+    expect(within(nowPlaying).getByText('0:05')).toBeInTheDocument();
+    const draws = pageDraws.count;
+    act(() => position.set(65_000));
+    expect(within(nowPlaying).getByText('1:05')).toBeInTheDocument();
+    expect(pageDraws.count).toBe(draws);
   });
 
   it('shows the playing device and loads the queue', async () => {

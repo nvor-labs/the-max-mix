@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useSyncExternalStore } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import type { StoredBikes } from 'countdown-api';
 import { crossfade } from '../utils/crossfade';
 import { useSpotifyPlayer } from '../hooks/useSpotifyPlayer';
@@ -15,6 +15,8 @@ import { startNextAsleep, useScreenSleep } from '../hooks/useScreenSleep';
 import { useAutoSwitch } from '../hooks/useAutoSwitch';
 import { IDLE_DASHBOARD_MS, useIdle } from '../hooks/useIdle';
 import { useWifiAtStart } from '../hooks/useWifiAtStart';
+import { usePosition } from '../hooks/positionStore';
+import type { PositionStore } from '../hooks/positionStore';
 import { reloadApp } from '../utils/reloadApp';
 import { usePanelView } from '../hooks/usePanelView';
 import type { LyricsAvailability, PanelView } from '../hooks/usePanelView';
@@ -71,7 +73,7 @@ import type { Language } from '../i18n/language';
 import { translate } from '../i18n/translate';
 import type { PlayingOn } from '../speakers/useSpeakerSelection';
 import type { ThemeColour } from '../utils/themeColour';
-import type { MusicChoice, Track } from '../types';
+import type { MusicChoice, PlaybackState, Track } from '../types';
 import type { TabBarProps, TabId } from '../dashboard/props';
 import { nowPlayingCard, PAUSED_SHOWN_MS } from '../dashboard/nowPlaying';
 import { useReportProblem } from '../problems/problems';
@@ -140,6 +142,25 @@ function playingOnLabel(playing: PlayingOn | undefined, language: Language): str
   return translate('speakers.count', language, { count: playing.speakers });
 }
 
+/**
+ * `playback` moved on to where `position` is, for what shows the song's progress: only this part draws again as the song
+ * moves, each second while `live` (in sight), not the whole page.
+ */
+function AtPosition({
+  position,
+  live,
+  playback,
+  children
+}: Readonly<{
+  position: PositionStore;
+  live: boolean;
+  playback: PlaybackState | null;
+  children: (playback: PlaybackState | null, positionMs: number) => ReactNode;
+}>) {
+  const positionMs = usePosition(position, live);
+  return children(playback && { ...playback, progress_ms: positionMs }, positionMs);
+}
+
 /** Whether the song has lyrics to open the panel on; an instrumental, a failed lookup or no song counts as none. */
 function lyricsAvailability({ status, lyrics }: LyricsLookup): LyricsAvailability {
   if (status === 'loading') return 'unknown';
@@ -149,6 +170,7 @@ function lyricsAvailability({ status, lyrics }: LyricsLookup): LyricsAvailabilit
 export default function TabletView() {
   const {
     playbackState,
+    position: spotifyPosition,
     isAuthenticated,
     isConnecting,
     browserDeviceId,
@@ -176,6 +198,7 @@ export default function TabletView() {
   const followingSonos = sonos.active;
   // What the tablet shows: the Sonos group the kiosk plays on, or else Spotify's playback.
   const shownPlayback = followingSonos ? sonos.playback : playbackState;
+  const shownPosition = followingSonos ? sonos.position : spotifyPosition;
   const error = playerError;
   const browserOffline = useIsOffline(playerError);
   // While a Sonos plays, Spotify's queue is not what plays next; the Sonos says its next song itself. Without the kiosk's
@@ -229,7 +252,7 @@ export default function TabletView() {
     const shown = sonos.active ? sonos.playback : playbackState;
     const uri = shown?.item?.uri;
     if (!uri) throw new Error(translate('spotify_tab.sonos_first', language));
-    const positionMs = shown.progress_ms ?? 0;
+    const positionMs = (sonos.active ? sonos.position : spotifyPosition).get();
     if (sonos.active) {
       // The Pi carries over the queue of the Sonos group the music moves from.
       await playOnSonosRoom(room, uri, { positionMs, queueFrom: getKioskSonosLeader() });
@@ -909,28 +932,36 @@ export default function TabletView() {
                         onDetails={() => setIsDebugOpen(true)}
                       />
                     ) : (
-                      <AlbumArtPlayer
+                      <AtPosition
+                        position={shownPosition}
+                        live={screen === 'spotify' && !sleep.asleep}
                         playback={playerPlayback}
-                        isPlaying={isPlaying}
-                        onPlayPause={followingSonos ? sonos.togglePlay : togglePlay}
-                        onNext={followingSonos ? sonos.nextTrack : nextTrack}
-                        onPrevious={followingSonos ? sonos.previousTrack : previousTrack}
-                        onSeek={followingSonos ? sonos.seek : seek}
-                        onVolumeChange={(vol: number) => {
-                          if (followingSonos) sonos.setVolume(vol);
-                          else if (alongVolume === null) void setVolume(vol / 100);
-                          else along.setVolume(vol);
-                        }}
-                        onToggleShuffle={toggleShuffle}
-                        onCycleRepeat={cycleRepeat}
-                        controlsEnabled={controlsEnabled}
-                        speakerLabel={playingOnLabel(speakers.playingOn, language)}
-                        speakersOpen={speakersShown}
-                        onOpenSpeakers={chooseSpeaker}
-                        problem={
-                          problemInPlayer && <PlayerProblem problem={problemInPlayer} busy={isRefreshingPlayback} />
-                        }
-                      />
+                      >
+                        {playback => (
+                          <AlbumArtPlayer
+                            playback={playback}
+                            isPlaying={isPlaying}
+                            onPlayPause={followingSonos ? sonos.togglePlay : togglePlay}
+                            onNext={followingSonos ? sonos.nextTrack : nextTrack}
+                            onPrevious={followingSonos ? sonos.previousTrack : previousTrack}
+                            onSeek={followingSonos ? sonos.seek : seek}
+                            onVolumeChange={(vol: number) => {
+                              if (followingSonos) sonos.setVolume(vol);
+                              else if (alongVolume === null) void setVolume(vol / 100);
+                              else along.setVolume(vol);
+                            }}
+                            onToggleShuffle={toggleShuffle}
+                            onCycleRepeat={cycleRepeat}
+                            controlsEnabled={controlsEnabled}
+                            speakerLabel={playingOnLabel(speakers.playingOn, language)}
+                            speakersOpen={speakersShown}
+                            onOpenSpeakers={chooseSpeaker}
+                            problem={
+                              problemInPlayer && <PlayerProblem problem={problemInPlayer} busy={isRefreshingPlayback} />
+                            }
+                          />
+                        )}
+                      </AtPosition>
                     )}
                   </section>
 
@@ -958,16 +989,24 @@ export default function TabletView() {
                         />
                       </section>
                       <div className="side-panel-view" inert={!lyricsShown} data-view="lyrics">
-                        <LyricsPanel
-                          track={currentTrack}
-                          lookup={lyrics}
-                          // Out of sight (another tab, or asleep) the lyrics do not move on ten times a second.
-                          shown={lyricsShown && screen === 'spotify' && !sleep.asleep}
-                          progressMs={shownPlayback?.progress_ms ?? shownPlayback?.position ?? 0}
-                          playing={shownPlayback?.is_playing === true}
-                          syncing={lyricsSyncing}
-                          onSynced={() => setSyncingTrack(null)}
-                        />
+                        <AtPosition
+                          position={shownPosition}
+                          live={lyricsShown && screen === 'spotify' && !sleep.asleep}
+                          playback={shownPlayback}
+                        >
+                          {(_playback, positionMs) => (
+                            <LyricsPanel
+                              track={currentTrack}
+                              lookup={lyrics}
+                              // Out of sight (another tab, or asleep) the lyrics do not move on ten times a second.
+                              shown={lyricsShown && screen === 'spotify' && !sleep.asleep}
+                              progressMs={positionMs}
+                              playing={shownPlayback?.is_playing === true}
+                              syncing={lyricsSyncing}
+                              onSynced={() => setSyncingTrack(null)}
+                            />
+                          )}
+                        </AtPosition>
                       </div>
                       <section
                         className="side-panel-view"
@@ -1042,6 +1081,10 @@ export default function TabletView() {
             <ErrorBoundary name="dashboard-screen" resetKey={screen}>
               <DashboardScreen
                 tabBar={{ ...tabBar, onSearch: null, nowPlaying: songShown ? nowPlaying : null }}
+                song={{
+                  position: shownPosition,
+                  durationMs: currentTrack?.duration_ms || shownPlayback?.duration || 0
+                }}
                 groupByRoute={ownedConfig?.arrivals.group_by_route ?? false}
                 holidayDaysAhead={ownedConfig?.holidays?.days_ahead}
                 bikes={bikes}

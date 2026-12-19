@@ -6,6 +6,7 @@ import { progressOf, startPosition } from '../podcasts/episodes';
 import type { LocalProgress, ShowEpisode } from '../podcasts/episodes';
 import { ProgressReporter } from '../podcasts/reporter';
 import { debugLog } from '../utils/debugLog';
+import { createPositionStore } from './positionStore';
 
 /** How far the player's buttons jump back and forward, in seconds. */
 export const BACK_S = 15;
@@ -53,29 +54,6 @@ export interface PodcastPlayer {
    * along with this tablet, whose slider then moves their volume, as Soloist's does).
    */
   setFullLevel: (full: boolean) => void;
-}
-
-/**
- * The position, kept outside React's state: the audio moves it about four times a second while an episode plays, and
- * only the components that show it (usePodcastPosition) are drawn again, not the whole app around the player.
- */
-function createPositionStore() {
-  let seconds = 0;
-  const listeners = new Set<() => void>();
-  return {
-    get: () => seconds,
-    set: (next: number) => {
-      if (next === seconds) return;
-      seconds = next;
-      for (const listener of listeners) listener();
-    },
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    }
-  };
 }
 
 /** Where `player`'s episode is, in seconds, drawing the component again each time it moves. */

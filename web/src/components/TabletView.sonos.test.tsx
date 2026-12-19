@@ -3,6 +3,7 @@ import { act, fireEvent, screen } from '@testing-library/react';
 import { defined } from '../test/defined';
 import type { MusicChoice } from '../types';
 import { renderOnSpotifyTab } from '../test/onSpotifyTab';
+import { createPositionStore } from '../hooks/positionStore';
 import TabletView from './TabletView';
 
 // The speaker selection and the music picker are stand-ins that hand their callbacks to the test.
@@ -53,11 +54,19 @@ vi.mock('./MusicPicker', () => ({
 const URI = 'spotify:track:1234567890123456789012';
 const SONG = { uri: URI, name: 'Song' };
 
+/** A position store already at `ms`, as the players' hooks keep it. */
+function positionAt(ms: number) {
+  const position = createPositionStore();
+  position.set(ms);
+  return position;
+}
+
 function setUp(following: boolean, spotify: Record<string, unknown> = {}) {
   state.player = {
     isReady: true,
     isAuthenticated: true,
     playbackState: { is_playing: true, item: SONG, progress_ms: 61_000 },
+    position: positionAt(61_000),
     describeCurrentTrack: vi.fn(),
     setSlowPolling: vi.fn(),
     togglePlay: vi.fn().mockResolvedValue(true),
@@ -78,6 +87,7 @@ function setUp(following: boolean, spotify: Record<string, unknown> = {}) {
           { name: 'Second', artists: [{ name: 'Band' }] }
         ]
       : [],
+    position: positionAt(following ? 5000 : 0),
     error: null,
     skipAhead: vi.fn().mockResolvedValue(true),
     moveSong: vi.fn().mockResolvedValue(true),
