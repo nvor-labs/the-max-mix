@@ -5,11 +5,15 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Action } from './actions.ts';
 import { appHeaders } from './app-files.ts';
+import { journalLog, parseAppLog } from './app-log.ts';
+import type { AppLog } from './app-log.ts';
 import { BluetoothError } from './bluetooth.ts';
 import type { Viewer } from './camera.ts';
+import type { Deps } from './deps.ts';
 import { dump, exchange } from './fixtures.ts';
 import type { HealthReport } from './health-report.ts';
 import { HotspotError } from './hotspot.ts';
+import { isFromApp, LOCAL_ORIGIN } from './http.ts';
 import type { UpdateStatus } from './image-update.ts';
 import type { LightsStatus, SetRequest } from './lights.ts';
 import { ERRORS, ScanError } from './nmcli.ts';
@@ -18,17 +22,9 @@ import { PAIRING_ERRORS } from './phone-pairing.ts';
 import { parseDump } from './pipewire.ts';
 import type { Choice } from './pipewire.ts';
 import type { RegistryIdentity } from './registry.ts';
-import {
-  handleRequest,
-  isFromApp,
-  journalLog,
-  LOCAL_ORIGIN,
-  parseAppLog,
-  repeatAfter,
-  speakerNames,
-  speakerVolumes
-} from './server.ts';
-import type { AppLog, Deps } from './server.ts';
+import { handleRequest } from './requests.ts';
+import { speakerNames, speakerVolumes } from './routes/audio.ts';
+import { repeatAfter } from './server.ts';
 import type { SoloistRequest } from './soloist.ts';
 import type { SonosChange } from './sonos-events.ts';
 import { SonosError } from './sonos.ts';

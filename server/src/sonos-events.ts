@@ -1,4 +1,4 @@
-// Live Sonos changes for the app, so it need not keep asking. While the app listens (GET /sonos/events in server.ts),
+// Live Sonos changes for the app, so it need not keep asking. While the app listens (GET /sonos/events in routes/sonos.ts),
 // the Pi subscribes to the speakers' own events (UPnP): the household's grouping on one speaker, and on each group's
 // leading speaker what it plays and its volume. The speakers deliver those to a small HTTP listener that the sonos-ts
 // library opens on the home network (SONOS_LISTENER_PORT, 6329). Each change reaches the app as one word, "groups" or

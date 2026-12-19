@@ -1,7 +1,7 @@
 // The kiosk's Sonos speakers, through the Pi. Spotify will not hand its playback to a Sonos from this app (the Web API
 // hides Sonos as a restricted device), so the kiosk asks the speakers themselves on the home network, with the
 // @svrooij/sonos library (sonos-library.ts), and the song plays through the Spotify account linked in the Sonos app.
-// The requests (server.ts) name rooms as the Sonos app does; this checks them and turns any failure into a SonosError
+// The requests (routes/sonos.ts) name rooms as the Sonos app does; this checks them and turns any failure into a SonosError
 // whose message is safe to show.
 import { library } from './sonos-library.ts';
 import { NOW_NEXT, SonosError } from './sonos-shared.ts';

@@ -62,16 +62,19 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           out=$RUNNER_TEMP/artefacts
-          mkdir -p "$out/server/src" "$out/shared/src"
+          mkdir -p "$out"
           cp -r web/dist "$out/app"
           # What differs between channels is config.json beside index.html (web/src/config/runtimeConfig.ts): which
           # countdown-server the app uses, and the release it is. promote.yml swaps it for a stable release.
           image/build.sh app-config "$COUNTDOWN" "${VERSION:-dev}" > "$out/app/config.json"
           git ls-files -z server/src | grep -zv -e '\.test\.ts$' -e '/imager-fixtures/' -e '/test-fixtures/' -e '/fixtures\.ts$' \
-            | xargs -0 cp --target-directory="$out/server/src"
+            | xargs -0 cp --parents --target-directory="$out"
           cp server/package.json server/package-lock.json "$out/server/"
-          git ls-files -z shared/src | grep -zv -e '\.test\.ts$' | xargs -0 cp --target-directory="$out/shared/src"
+          git ls-files -z shared/src | grep -zv -e '\.test\.ts$' | xargs -0 cp --parents --target-directory="$out"
           (cd "$out/server" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
+          # Started without its argument, the service loads every file it needs, says how to start it and ends.
+          loaded=$(KIOSK_NAME_FILE=server/src/test-fixtures/kiosk-name node "$out/server/src/kiosk-server.ts" 2>&1 || true)
+          grep --quiet '^Usage: ' <<< "$loaded" || { echo "$loaded"; exit 1; }
           tar --create --zstd --file="$RUNNER_TEMP/artefacts.tar.zst" --directory="$out" .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
