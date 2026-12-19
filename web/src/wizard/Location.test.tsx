@@ -539,6 +539,28 @@ describe('Location', () => {
     expect(skipLocation).toHaveBeenCalledWith(DEVICE);
   });
 
+  it('says nothing of a skip, a save or a postcode answered after the step was left', async () => {
+    const skipped = deferred<boolean>();
+    vi.mocked(skipLocation).mockReturnValue(skipped.promise);
+    const on = { onSaved: vi.fn(), onContinue: vi.fn(), onSkipped: vi.fn(), onMoved: vi.fn() };
+    const skipping = render(<Location deviceId={DEVICE} isQuiet={false} {...on} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
+    skipping.unmount();
+    skipped.resolve(true);
+
+    const found = deferred<Found>();
+    vi.mocked(findPostcode).mockReturnValue(found.promise);
+    const finding = render(<Location deviceId={DEVICE} isQuiet={false} {...on} />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Type my/ }));
+    send('SE17 2PU');
+    finding.unmount();
+    found.resolve({ kind: 'saved', saved: SAVED });
+    await act(() => Promise.resolve());
+
+    expect(on.onSkipped).not.toHaveBeenCalled();
+    expect(on.onSaved).not.toHaveBeenCalled();
+  });
+
   it('drops the answer about the country once it is gone', async () => {
     const inUs = deferred<boolean>();
     vi.mocked(locationInUs).mockReturnValue(inUs.promise);

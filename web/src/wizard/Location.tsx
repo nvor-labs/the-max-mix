@@ -219,12 +219,14 @@ export default function Location({
   const seemsInUsRef = useRef(false);
   // Which tap of Use my location is the one still wanted: typing the postcode, or leaving the step, wants none.
   const locateRef = useRef(0);
-  useEffect(
-    () => () => {
+  const isLeftRef = useRef(false);
+  useEffect(() => {
+    isLeftRef.current = false;
+    return () => {
       locateRef.current += 1;
-    },
-    []
-  );
+      isLeftRef.current = true;
+    };
+  }, []);
   const code = codeOf(isUs);
 
   useEffect(() => {
@@ -278,13 +280,16 @@ export default function Location({
     }
   };
   const use = async (typed: string, phone: BikePosition | null) => {
-    take(typed, await busy(() => findPostcode(deviceId, typed.trim(), phone)), phone);
+    const answer = await busy(() => findPostcode(deviceId, typed.trim(), phone));
+    if (!isLeftRef.current) take(typed, answer, phone);
   };
   const save = async ({ postcode }: SetupPostcodeAnswer, ticked: DepartureStop[], phone: BikePosition | null) => {
-    take(postcode.postcode, await busy(() => saveLocation(deviceId, postcode, ticked, phone)), phone);
+    const answer = await busy(() => saveLocation(deviceId, postcode, ticked, phone));
+    if (!isLeftRef.current) take(postcode.postcode, answer, phone);
   };
   const skip = async () => {
-    if (await busy(() => skipLocation(deviceId))) onSkipped();
+    const isSkipped = await busy(() => skipLocation(deviceId));
+    if (isSkipped && !isLeftRef.current) onSkipped();
   };
   const near = async (coords: GeolocationCoordinates, ask: number) => {
     const phone = { latitude: coords.latitude, longitude: coords.longitude };
