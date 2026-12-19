@@ -98,4 +98,39 @@ describe('flyAcross', () => {
     expect(nameOf(source)).toBe('');
     expect(nameOf(target)).toBe('');
   });
+
+  it('leaves the next fly its names when it cuts this one short', async () => {
+    askForLessMotion(false);
+    // As Chromium does: the update runs once the old screen is snapshotted, and a new start skips the fly before it,
+    // running its update at once and rejecting its `finished`.
+    let pending: { callback: () => void; resolve: () => void; reject: (error: unknown) => void } | null = null;
+    Object.assign(document, {
+      startViewTransition: (callback: () => void) => {
+        const skipped = pending;
+        pending = null;
+        skipped?.callback();
+        skipped?.reject(new DOMException('Transition was skipped', 'AbortError'));
+        const finished = new Promise<void>((resolve, reject) => {
+          pending = { callback, resolve, reject };
+        });
+        return { finished };
+      }
+    });
+    const [a, b, c] = [document.createElement('div'), document.createElement('div'), document.createElement('div')];
+    const named = () => [a, b, c].filter(element => nameOf(element) === 'cover');
+    const updates: string[] = [];
+
+    flyAcross('cover', () => a, () => b, () => updates.push('first'));
+    flyAcross('cover', () => b, () => c, () => updates.push('second'));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(named()).toEqual([b]);
+
+    const second = pending as { callback: () => void; resolve: () => void } | null;
+    second?.callback();
+    expect(named()).toEqual([c]);
+    second?.resolve();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(named()).toEqual([]);
+    expect(updates).toEqual(['first', 'second']);
+  });
 });
