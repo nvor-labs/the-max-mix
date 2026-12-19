@@ -4,11 +4,11 @@ import { useDragToReorder } from '../hooks/useDragToReorder';
 import { useWholeRows } from '../hooks/useWholeRows';
 import { trackKeys } from '../utils/trackKeys';
 import { useT } from '../i18n/translate';
+import type { QueueStatus } from '../hooks/useSpotifyQueue';
 import type { Track } from '../types';
 import { Artwork } from './TrackImages';
 
 const EMPTY_QUEUE: Track[] = [];
-export type QueueStatus = 'idle' | 'loading' | 'ready' | 'error' | 'waiting';
 
 interface TrackQueueProps {
   queue?: Track[];
