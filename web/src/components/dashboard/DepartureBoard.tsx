@@ -3,7 +3,9 @@ import { BusFront, TrainFront } from 'lucide-react';
 import mta from '../../assets/dashboard/mta-logo.svg';
 import roundel from '../../assets/dashboard/tfl-roundel.png';
 import ruter from '../../assets/dashboard/ruter-mark.svg';
-import type { Departure, Network, StopBoardProps } from '../../dashboard/props';
+import type { Departure, DepartureBoardProps, Network, StopBoardProps } from '../../dashboard/props';
+import { useStationLines } from '../../countdown/useStationLines';
+import { useT } from '../../i18n/translate';
 import AnimatedRows from './AnimatedRows';
 import { byVehicle, Destination, Minutes, routeRows, ScheduledTime, visibleDepartures } from './DepartureRows';
 import EtaStack from './EtaStack';
@@ -16,6 +18,7 @@ import {
   MTA_LINE_COLOURS,
   mtaBullet
 } from './icons';
+import SubwayText from './SubwayText';
 
 /** Each network's logo, which heads its stops' boards. */
 const MARKS: Record<Exclude<Network, 'lametro'>, { src: string; name: string; className: string }> = {
@@ -107,12 +110,28 @@ function Time({ departure, now }: Readonly<{ departure: Departure; now: Date }>)
 }
 
 /**
+ * What a board with nothing due says instead, for the half hour every source looks ahead (TfL and the MTA no further).
+ * A New York station's names its lines, as several stations share a name; an Entur stop can serve several modes.
+ */
+function NoneDue({ network, stopMode, stopId }: Readonly<{ network: Network; stopMode?: string; stopId?: string }>) {
+  const t = useT();
+  const lines = useStationLines(network === 'mta' ? stopId : undefined);
+  const road = stopMode === 'bus' ? 'buses' : 'trains';
+  const text = lines
+    ? t('board.none_due_lines', { lines: lines.map(line => `[${line}]`).join('') })
+    : t('board.none_due', { kind: network === 'entur' ? 'departures' : road });
+  return <SubwayText text={text} />;
+}
+
+/**
  * A stop's departures, whatever their modes, headed with its network's mark, its name, (a bus stop's) letter and (where
  * the network asks for one) a credit to the data's source: four
  * rows, soonest first, keyed by the vehicle so a row follows its bus or train. Grouped by route, a row is a route
- * instead, keyed by it, with its next time and the later ones queued behind it (EtaStack).
+ * instead, keyed by it, with its next time and the later ones queued behind it (EtaStack). With nothing due it says so
+ * (NoneDue), unless it is stale: then nobody knows.
  */
 export default function DepartureBoard({
+  id: stopId,
   network,
   stopName,
   stopLetter,
@@ -122,8 +141,11 @@ export default function DepartureBoard({
   now,
   stale,
   groupByRoute = false
-}: Readonly<StopBoardProps>) {
+}: Readonly<StopBoardProps & Partial<DepartureBoardProps>>) {
   const id = useId();
+  const empty = stale ? null : (
+    <NoneDue network={network} {...(stopMode && { stopMode })} {...(stopId && { stopId })} />
+  );
   const labelledBy = [`${id}-mark`, `${id}-stop`, ...(stopLetter ? [`${id}-letter`] : [])].join(' ');
   return (
     <section className="dashboard-board" aria-labelledby={labelledBy}>
@@ -144,6 +166,7 @@ export default function DepartureBoard({
             key="routes"
             items={routeRows(departures, now)}
             keyOf={row => row.key}
+            empty={empty}
             render={({ next, later }) => (
               <>
                 <Line departure={next} network={network} />
@@ -163,6 +186,7 @@ export default function DepartureBoard({
             key="departures"
             items={visibleDepartures(departures, now)}
             keyOf={byVehicle}
+            empty={empty}
             render={departure => (
               <>
                 <Line departure={departure} network={network} />
