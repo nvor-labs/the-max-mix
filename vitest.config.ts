@@ -30,9 +30,9 @@ const visualBrowser = (viewport: { width: number; height: number }): VisualBrows
   instances: [{ browser: 'chromium' }],
   expect: {
     toMatchScreenshot: {
-      // As much difference as the e2e screenshots allowed.
+      // Measuring: no difference allowed, to see how much CI's own drawing varies.
       comparatorName: 'pixelmatch',
-      comparatorOptions: { allowedMismatchedPixelRatio: 0.002 },
+      comparatorOptions: { threshold: 0, includeAA: true, allowedMismatchedPixels: 0 },
       // One reference per screenshot in __screenshots__ beside its test, not one per browser and OS: like the
       // e2e baselines they are only compared in CI's Chrome. The actual and diff images of a failed comparison,
       // and the new image of a missing reference, go to .vitest/attachments as <name>-actual.png, -diff.png
