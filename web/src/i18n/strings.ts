@@ -205,6 +205,14 @@ export const STRINGS = {
   'board.due': { en: 'Due', nb: 'Nå' },
   'board.platform': { en: 'Platform {platform}', nb: 'Spor {platform}' },
   'board.stop': { en: 'Stop {letter}', nb: 'Plattform {letter}' },
+  'board.none_due': {
+    en: 'No {kind, select, buses {buses} trains {trains} other {departures}} in the next 30 minutes',
+    nb: 'Ingen {kind, select, buses {busser} trains {tog} other {avganger}} de neste 30 minuttene'
+  },
+  'board.none_due_lines': {
+    en: 'No {lines} trains in the next 30 minutes',
+    nb: 'Ingen {lines}-tog de neste 30 minuttene'
+  },
   'board.credit': { en: 'Data: {source}', nb: 'Data: {source}' },
 
   // The weather.

@@ -1358,6 +1358,11 @@ button.dashboard-notice {
 .dashboard-rows li:last-child {
   border-bottom: 0;
 }
+/* What a board with nothing due says instead. */
+.dashboard-rows .dashboard-row-empty {
+  font-size: 18px;
+  color: var(--muted);
+}
 /* Animations change only opacity and transforms, which the Pi's GPU composites without laying the page out again. */
 /* A departing row fades where it is, then the rows below slide up (AnimatedRows sets their transforms); a new one fades in. */
 .dashboard-rows li[data-row='leaving'] {

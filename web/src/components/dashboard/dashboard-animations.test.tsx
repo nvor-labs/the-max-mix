@@ -54,6 +54,18 @@ describe('the departure boards', () => {
     expect(rowOf('Aldgate')).not.toHaveAttribute('data-row');
   });
 
+  it('says nothing is due once the last bus has faded out, and fades that in', () => {
+    const { rerender } = render(buses(at(2)));
+    const none = 'No trains in the next 30 minutes';
+    rerender(<DepartureBoard {...SAMPLE.bus} departures={[]} now={at(3)} />);
+    expect(screen.queryByText(none)).not.toBeInTheDocument();
+    run(ROW_FADE_MS);
+    expect(rowOf(none)).toHaveAttribute('data-row', 'entering');
+    rerender(buses(at(2)));
+    expect(screen.queryByText(none)).not.toBeInTheDocument();
+    expect(destinations()).toHaveLength(4);
+  });
+
   it('keeps a row on its own bus when the 35 overtakes the 148, so the row moves rather than its text', () => {
     const { rerender } = render(buses(at(2)));
     const row35 = rowOf('Clapham Junction');

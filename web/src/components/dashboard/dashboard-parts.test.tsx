@@ -219,6 +219,26 @@ describe('DepartureBoard', () => {
     expect(queue(container)).toEqual(['front:6min', 'queued1:12min', 'queued2:18min']);
   });
 
+  it('says when nothing is due, by what stops there, but not from old data', () => {
+    const { rerender } = render(
+      <DepartureBoard {...SAMPLE.tube} network="mta" stopMode="subway" departures={[]} now={SAMPLE_NOW} />
+    );
+    expect(screen.getByRole('listitem')).toHaveTextContent('No trains in the next 30 minutes');
+    localStorage.setItem(
+      'maxmix.savedStops',
+      JSON.stringify({ 'mta:MTA:127': { name: 'Times Sq-42 St', detail: '', lines: ['1', '2', '3'] } })
+    );
+    rerender(<DepartureBoard {...SAMPLE.tube} id="MTA:127" network="mta" departures={[]} now={SAMPLE_NOW} />);
+    expect(screen.getByRole('listitem')).toHaveTextContent('No 123 trains in the next 30 minutes');
+    expect(screen.getByText('2').parentElement).toHaveClass('dashboard-status-bullet');
+    rerender(<DepartureBoard {...SAMPLE.bus} stopMode="bus" departures={[]} now={SAMPLE_NOW} groupByRoute />);
+    expect(screen.getByRole('listitem')).toHaveTextContent('No buses in the next 30 minutes');
+    rerender(<DepartureBoard {...SAMPLE.tube} network="entur" stopMode="metro" departures={[]} now={SAMPLE_NOW} />);
+    expect(screen.getByRole('listitem')).toHaveTextContent('No departures in the next 30 minutes');
+    rerender(<DepartureBoard {...SAMPLE.tube} departures={[]} now={SAMPLE_NOW} stale />);
+    expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
+  });
+
   it("heads a New York station's board with a train, and signs its lines as the MTA's bullets", () => {
     const [first] = SAMPLE.tube.departures;
     if (!first) throw new Error('no sample departure');

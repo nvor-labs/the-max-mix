@@ -12,6 +12,8 @@ interface AnimatedRowsProps<T> {
   keyOf: (item: T) => string;
   /** The row's content, inside its `li`. */
   render: (item: T) => ReactNode;
+  /** What a row of its own says while there are no others, once the last has faded out; nothing when left out. */
+  empty?: ReactNode;
 }
 
 const keysOf = <T,>(items: readonly T[], keyOf: (item: T) => string) => items.map(item => keyOf(item));
@@ -40,11 +42,12 @@ function currentShift(element: HTMLElement): number {
  * vehicle overtaking another) each row slides from where it was to where it now belongs instead of the list snapping.
  * A row's content always comes from the latest `items`; a leaving row keeps what it last showed.
  */
-export default function AnimatedRows<T>({ items, keyOf, render }: Readonly<AnimatedRowsProps<T>>) {
+export default function AnimatedRows<T>({ items, keyOf, render, empty }: Readonly<AnimatedRowsProps<T>>) {
   // `shown` is the order on screen, which trails `items` while leaving rows fade out.
   const [shown, setShown] = useState<readonly T[]>(items);
   const [leaving, setLeaving] = useState<ReadonlySet<string>>(() => new Set());
   const [entering, setEntering] = useState<ReadonlySet<string>>(() => new Set());
+  const [startedEmpty] = useState(items.length === 0);
 
   const keyRef = useRef(keyOf);
   keyRef.current = keyOf;
@@ -138,6 +141,11 @@ export default function AnimatedRows<T>({ items, keyOf, render }: Readonly<Anima
           </li>
         );
       })}
+      {Boolean(empty) && items.length === 0 && shown.length === 0 && (
+        <li className="dashboard-row-empty" data-row={startedEmpty ? undefined : 'entering'}>
+          <span>{empty}</span>
+        </li>
+      )}
     </>
   );
 }

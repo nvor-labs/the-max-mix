@@ -140,6 +140,35 @@ describe('DepartureBoard', () => {
     await expect.element(departuresIn(screen.container)).toMatchScreenshot('boards-lametro');
   });
 
+  it('says when a New York station has no trains due, and whose: several share a name', async () => {
+    const [station] = stationsAt(DASHBOARD_NOW, 1).stops;
+    if (!station) throw new Error('no stop');
+    const timesSquare = (id: string) => ({
+      source: 'mta',
+      id,
+      departures: { ...station.departures, stop_id: id, name: 'Times Sq-42 St', mode: 'subway', departures: [] }
+    });
+    const kept = (lines: string[]) => ({ name: 'Times Sq-42 St', detail: '', lines });
+    localStorage.setItem(
+      'maxmix.savedStops',
+      JSON.stringify({ 'mta:MTA:902': kept(['S']), 'mta:MTA:127': kept(['1', '2', '3']) })
+    );
+    const feed = { arrivals: () => ({ stops: [timesSquare('MTA:902'), timesSquare('MTA:127')] }) };
+    const screen = await render(<OwnedDashboard feed={feed} />);
+    const departures = departuresIn(screen.container);
+    const messages = () => [...departures.querySelectorAll<HTMLElement>(':scope .dashboard-row-empty')];
+    await expect
+      .poll(() => messages().map(row => row.textContent))
+      .toEqual(['No S trains in the next 30 minutes', 'No 123 trains in the next 30 minutes']);
+    // Each on one line, inside its board.
+    for (const row of messages()) {
+      const words = row.firstElementChild?.getBoundingClientRect();
+      expect(words?.height).toBeLessThan(40);
+      expect(words?.right).toBeLessThanOrEqual(row.getBoundingClientRect().right);
+    }
+    await expect.element(departures).toMatchScreenshot('boards-none-due');
+  });
+
   it("fits every line's mark in its square", async () => {
     const shown: string[] = [];
     // Two stations' boards at a time, the most the Dashboard shows.
