@@ -261,8 +261,16 @@
   min-height: 72px;
   font-size: 20px;
 }
+/* What to do on the phone, and which one: large, to read at a glance with the phone in hand. */
+.setup-wizard-presence .pair-phone-confirm {
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1.25;
+}
 .setup-wizard-presence .pair-phone-pairing-name {
-  font-size: 26px;
+  font-size: 40px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 /* Settings › People sizes its faces as buttons; the paired face here is a picture. */
 .setup-wizard .pair-phone-face .person-face {

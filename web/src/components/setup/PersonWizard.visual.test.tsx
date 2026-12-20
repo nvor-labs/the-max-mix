@@ -1,13 +1,19 @@
 import { useEffect } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 import type { SoloistKeyStatus } from '../../countdown/soloistKeys';
-import { expectNoSideScroll, expectTouchTargets, Tab } from '../../test/visual';
+import type { PairingStatus } from '../../utils/bluetoothMonitor';
+import { boxOf, expectNoSideScroll, expectTouchTargets, Tab } from '../../test/visual';
 import PersonWizard from './PersonWizard';
 import type { PersonTask } from './PersonWizard';
 
-/** What the server says of the kiosk's Soloist key, and whether the phone is back from Spotify as the wizard opens. */
-const fake = vi.hoisted(() => ({ key: null as SoloistKeyStatus, isBackFromSpotify: false }));
+/** What the server says of the kiosk's Soloist key, whether the phone is back from Spotify as the wizard opens, and its pairing. */
+const fake = vi.hoisted((): { key: SoloistKeyStatus; isBackFromSpotify: boolean; pairing: PairingStatus } => ({
+  key: null,
+  isBackFromSpotify: false,
+  pairing: { state: 'idle' }
+}));
 
 vi.mock('../../countdown/registration', () => ({
   deviceCredentials: () => ({ deviceId: '0a1b2c3d4e5f', secret: 'a-secret' })
@@ -23,7 +29,7 @@ vi.mock('../../hooks/usePhoneSignIn', () => ({
   }
 }));
 vi.mock('../../hooks/usePhonePairing', () => ({
-  usePhonePairing: () => ({ pairing: { state: 'idle' }, error: null, pick: () => {}, retry: () => {} })
+  usePhonePairing: () => ({ pairing: fake.pairing, error: null, pick: () => {}, retry: () => {} })
 }));
 vi.mock('../../spotify/auth', async importOriginal => ({
   ...(await importOriginal<typeof import('../../spotify/auth')>()),
@@ -56,9 +62,11 @@ function expectLikeTheSetup(dialog: Element) {
 }
 
 describe('PersonWizard', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await page.viewport(1280, 800);
     fake.key = null;
     fake.isBackFromSpotify = false;
+    fake.pairing = { state: 'idle' };
   });
 
   it('opens on Spotify, with the code to sign in with, over the whole screen like the setup', async () => {
@@ -112,5 +120,21 @@ describe('PersonWizard', () => {
     await expect.element(dialog.getByRole('button', { name: 'OK' })).toBeVisible();
     expectLikeTheSetup(dialog.element());
     await expect(screen.container).toMatchScreenshot('pair-presence');
+  });
+
+  it('says in large type which phone to approve the pairing on, all of it on a 7 inch screen too', async () => {
+    const name = 'Grandmother’s iPhone 17 Pro Max';
+    fake.pairing = { state: 'pairing', name, code: 287_389, isConfirmed: false };
+    const { dialog } = await open('Presence', { kind: 'pair', person: OLA }, 'Pair Ola’s phone');
+    await dialog.getByRole('button', { name: 'OK' }).click();
+    const line = dialog.getByText('Approve pairing request on');
+    await expect.element(line).toBeVisible();
+    const sizeOf = (element: Element) => Number(getComputedStyle(element).fontSize.replace('px', ''));
+    expect(sizeOf(line.element())).toBeGreaterThanOrEqual(32);
+    expect(sizeOf(dialog.getByText(name).element())).toBeGreaterThanOrEqual(32);
+    await page.viewport(1024, 600);
+    expect(boxOf(line).top).toBeGreaterThanOrEqual(0);
+    expect(boxOf(dialog.getByRole('group', { name: '287389' })).bottom).toBeLessThanOrEqual(window.innerHeight);
+    expectNoSideScroll();
   });
 });

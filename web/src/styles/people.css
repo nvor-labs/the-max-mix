@@ -120,10 +120,6 @@
   color: var(--accent-ink);
   stroke-width: 3;
 }
-.pair-phone-confirm {
-  color: var(--muted);
-  font-size: 18px;
-}
 .pair-phone-nearby {
   flex: 1;
   align-content: start;
@@ -146,7 +142,6 @@
   text-align: center;
 }
 .pair-phone-pairing-name {
-  font-size: 22px;
   font-weight: 650;
 }
 .pair-phone-code {

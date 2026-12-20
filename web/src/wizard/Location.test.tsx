@@ -170,6 +170,29 @@ describe('Location', () => {
     expect(findPostcode).toHaveBeenCalledExactlyOnceWith(DEVICE, 'SE17 2PT', PHONE_POSITION);
   });
 
+  it('says it is finding the stops near a postcode, tapped or typed, until the server answers', async () => {
+    vi.mocked(postcodesNear).mockResolvedValue({ kind: 'postcodes', postcodes: POSTCODES_NEAR });
+    const tapped = deferred<Found>();
+    vi.mocked(findPostcode).mockReturnValue(tapped.promise);
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Use my location' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'SE17 2PT' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Finding stops near SE17 2PT…');
+    // Nothing is left to tap twice.
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    tapped.resolve({ kind: 'problem', problem: 'unavailable' });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong there. Try again?');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+    const typed = deferred<Found>();
+    vi.mocked(findPostcode).mockReturnValue(typed.promise);
+    send(' se17 2pu ');
+    expect(screen.getByRole('status')).toHaveTextContent('Finding stops near SE17 2PU…');
+    typed.resolve({ kind: 'stops', stops: LONDON_STOPS });
+    expect(await screen.findByText('Tap the stops you use most.')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
   it('sends where the phone found itself, without its accuracy, with the best guess and its save', async () => {
     await pickAndSave('Our best guess SE17 2PU');
     expect(findPostcode).toHaveBeenCalledExactlyOnceWith(DEVICE, 'SE17 2PU', PHONE_POSITION);
@@ -356,6 +379,8 @@ describe('Location', () => {
     await waitFor(() => {
       expect(onMoved).toHaveBeenCalledTimes(2);
     });
+    // Back on the box it was sent from, not waiting for an answer that has come.
+    expect(screen.getByRole('textbox')).toBeInTheDocument();
   });
 
   it('says what was wrong with a typed postcode, in the words for where it seems to be, and keeps it in the box', async () => {

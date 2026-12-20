@@ -14,14 +14,17 @@ export function Tick() {
   );
 }
 
-/** The wait for the touchscreen, which is a step behind the phone: it takes each answer every couple of seconds. */
-export function Waiting() {
+/**
+ * A wait, under a spinner: for the touchscreen, which is a step behind the phone (it takes each answer every couple of
+ * seconds), or for what `children` says.
+ */
+export function Waiting({ children }: Readonly<{ children?: ReactNode }>) {
   const t = useT();
   return (
     <>
       <div className="spinner" aria-hidden="true" />
       <h2 className="lead" role="status">
-        {t('wizard.wait')}
+        {children ?? t('wizard.wait')}
       </h2>
     </>
   );
