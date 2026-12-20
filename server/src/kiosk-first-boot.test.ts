@@ -731,3 +731,14 @@ describe('cardFolder', () => {
     expect(await cardFolder(missing, recording().run, [])).toBeUndefined();
   });
 });
+
+describe('kiosk-first-boot.service', () => {
+  it('is done with the data partition before its disk check and its mount, which each want it to themselves', async () => {
+    const systemd = new URL('../../image/rootfs/etc/systemd/system/', import.meta.url);
+    const unit = await readFile(new URL('kiosk-first-boot.service', systemd), 'utf8');
+    const before = /^Before=(.*)$/m.exec(unit)?.[1]?.split(' ');
+    // systemd's own unit for the check of fstab's PARTLABEL=data.
+    expect(before).toContain(String.raw`systemd-fsck@dev-disk-by\x2dpartlabel-data.service`);
+    expect(before).toContain('data.mount');
+  });
+});
