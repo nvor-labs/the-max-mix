@@ -172,6 +172,17 @@
   /* Centred on the letter itself (its cap height), not on the font's line box, whatever the font's metrics. */
   text-box: trim-both cap alphabetic;
 }
+/* A New York station's lines, as the MTA signs them. */
+.stop-lines {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+  font-family: 'TeX Gyre Heros', Helvetica, Arial, sans-serif;
+}
+.stop-lines .dashboard-status-bullet {
+  width: 24px;
+  height: 24px;
+}
 .countdown-stop {
   display: flex;
   align-items: center;
