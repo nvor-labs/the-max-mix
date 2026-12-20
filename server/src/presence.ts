@@ -11,6 +11,7 @@
 // (classic-ping.ts) all day, one phone at a time: every 30 seconds while it answers, and after three misses in a row
 // less and less often (1, 2, 4, then every 5 minutes) until it answers again. A phone LE heard in the last 30 seconds
 // is not pinged. A watch pings every phone not heard yet at once. A phone that answered in the last two minutes is here.
+// While the kiosk looks for or connects a Bluetooth speaker (bluetooth.ts) no phone is pinged: both need the one radio.
 //
 // A phone is known by the fixed address it paired under (phone-pairing.ts) and keeps the name it was picked by: BlueZ's
 // own name for it changes with whatever its adverts carry, so it is never read here.
@@ -102,6 +103,7 @@ export class Presence {
   private isPinging = false;
   private isPingAgain = false;
   private hasPingFailed = false;
+  private isPaused = false;
 
   constructor(options: PresenceOptions) {
     this.options = options;
@@ -197,7 +199,7 @@ export class Presence {
           state.nextAt = at + pingMs;
           continue;
         }
-        if (at < state.nextAt) continue;
+        if (this.isPaused || at < state.nextAt) continue;
         // eslint-disable-next-line no-await-in-loop -- one phone at a time, on purpose
         const isAnswered = await this.pingOne(phone.address);
         if (isAnswered) {
@@ -238,6 +240,12 @@ export class Presence {
     this.isStarted = false;
     clearTimeout(this.pingTimer);
     this.pingTimer = undefined;
+  }
+
+  /** Holds the pings back while something else needs the radio; a ping under way finishes. Those due go out after it. */
+  pause(isPaused: boolean): void {
+    this.isPaused = isPaused;
+    if (!isPaused && this.isStarted) this.pingSoon();
   }
 
   /** Scans (when a phone is saved) for two minutes, or until `unwatch`. Asking again restarts the two minutes. */

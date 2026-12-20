@@ -293,7 +293,7 @@ kiosk) and every 15 minutes (`web/src/countdown/health.ts`). This service makes 
 | `POST /health/report/ack`              | `{"at"}`: the report carrying the failure of that time was taken, so it is not sent again                    |
 | `GET /lyrics?title=&artist=&duration=` | Lyrics: `{"source"}` with `"lrc"`, `"plain"` or `"instrumental"` (404, 502)                                  |
 | `GET /bluetooth/devices`               | `{"devices": [{"address", "name", "paired", "connected"}]}`                                                  |
-| `POST /bluetooth/scan`                 | Looks for speakers for 8 seconds; the same answer                                                            |
+| `POST /bluetooth/scan`                 | Looks for speakers for 30 seconds, or until one is connected; the same answer                                |
 | `POST /bluetooth/connect`              | Pairs, trusts and connects `{"address"}`                                                                     |
 | `POST /bluetooth/remove`               | Forgets `{"address"}`                                                                                        |
 | `POST /wifi/hotspot`                   | Starts the setup hotspot: name, password, address, QR codes                                                  |

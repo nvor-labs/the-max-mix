@@ -19,6 +19,8 @@ import { useT } from '../i18n/translate';
 
 /** How long a volume set here wins over the Pi's answer, so a list read during the drag does not move the slider back. */
 const HOLD_MS = 5000;
+/** How often the list is read during a search, so a speaker shows soon after it is found. */
+const SEARCH_READ_MS = 2000;
 /** How long the amber emphasis lasts when AirPlay is tapped before this tablet plays. */
 const FLASH_MS = 1200;
 
@@ -54,27 +56,54 @@ function useHeldVolumes() {
   return { volumeOf, change };
 }
 
-/** The Bluetooth speakers the Pi knows, and its Find, Pair, Connect and Forget. */
+/**
+ * The Bluetooth speakers the Pi knows, and its Find, Pair, Connect and Forget. A search shows each speaker as it is
+ * found, and pairing, connecting or forgetting one ends it.
+ */
 function useBluetooth(enabled: boolean, onChange: () => void) {
   const [speakers, setSpeakers] = useState<BluetoothSpeaker[] | null>(null);
   // What the Pi is doing: 'scan', or the address it is connecting or forgetting.
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The newest task: a search that one of the buttons ended says nothing more.
+  const taskRef = useRef(0);
   const run = useCallback(
     async (task: string, work: () => Promise<BluetoothSpeaker[]>) => {
+      taskRef.current += 1;
+      const id = taskRef.current;
       setBusy(task);
       setError(null);
       try {
-        setSpeakers(await work());
+        const found = await work();
+        if (id !== taskRef.current) return;
+        setSpeakers(found);
         onChange();
       } catch (caught) {
-        setError(errorMessage(caught));
+        if (id === taskRef.current) setError(errorMessage(caught));
       } finally {
-        setBusy(null);
+        if (id === taskRef.current) setBusy(null);
       }
     },
     [onChange]
   );
+  const searching = enabled && busy === 'scan';
+  useEffect(() => {
+    if (!searching) return;
+    let isOver = false;
+    const timer = setInterval(() => {
+      listBluetoothSpeakers()
+        .then(found => {
+          if (!isOver) setSpeakers(found);
+        })
+        .catch(() => {
+          // The search itself says what went wrong.
+        });
+    }, SEARCH_READ_MS);
+    return () => {
+      isOver = true;
+      clearInterval(timer);
+    };
+  }, [searching]);
   useEffect(() => {
     if (enabled) void run('list', () => listBluetoothSpeakers());
   }, [enabled, run]);
@@ -86,6 +115,8 @@ function useBluetooth(enabled: boolean, onChange: () => void) {
   return {
     speakers: speakers ?? [],
     busy,
+    /** Whether a speaker's buttons wait: not for a search, which they end. */
+    locked: busy !== null && busy !== 'scan',
     error,
     scan: () => void run('scan', () => scanBluetoothSpeakers()),
     connect: (address: string) => void then(address, connectBluetoothSpeaker),
@@ -166,7 +197,7 @@ export default function SpeakersView({
                 <button
                   type="button"
                   onClick={() => bluetooth.connect(speaker.address)}
-                  disabled={bluetooth.busy !== null}
+                  disabled={bluetooth.locked}
                   aria-label={t(speaker.paired ? 'speakers.connect_name' : 'speakers.pair_name', {
                     name: speaker.name
                   })}
@@ -179,7 +210,7 @@ export default function SpeakersView({
                 <button
                   type="button"
                   onClick={() => bluetooth.forget(speaker.address)}
-                  disabled={bluetooth.busy !== null}
+                  disabled={bluetooth.locked}
                   aria-label={t('speakers.forget_name', { name: speaker.name })}
                   className="button-secondary speaker-row-action"
                 >

@@ -3,14 +3,17 @@
 // speaker is connected, PipeWire (libspa-0.2-bluetooth) makes an output for it, which speakers.ts lists and routes to
 // like an AirPlay speaker. The service runs as the kiosk user, which is in the bluetooth group (BlueZ's D-Bus policy).
 import { runCommand } from './run-command.ts';
-import type { Run } from './run-command.ts';
+import type { Result, Run } from './run-command.ts';
 
 const ADDRESS_BYTE = /^[\dA-F]{2}$/;
-const SCAN_SECONDS = 8;
+/** How long a search lasts; pairing a speaker it found, or another search, ends it sooner. */
+const SCAN_SECONDS = 30;
 const PAIR_TIMEOUT_MS = 30_000;
 const CONNECT_TIMEOUT_MS = 20_000;
 const QUICK_TIMEOUT_MS = 5000;
-const MAX_DEVICES = 30;
+const MAX_SPEAKERS = 30;
+/** How many devices are asked about at once, each by a bluetoothctl of its own. */
+const INFO_BATCH = 10;
 
 export interface BluetoothDevice {
   address: string;
@@ -72,24 +75,39 @@ export function parseInfo(text: string): { name: string; paired: boolean; connec
 
 export class Bluetooth {
   private readonly run: Run;
+  private readonly onBusy: ((isBusy: boolean) => void) | undefined;
   private isBusy = false;
+  /** The search under way: how to stop it, and when it has made way for the next job. */
+  private search: { controller: AbortController; ended: Promise<undefined> } | null = null;
 
-  constructor(run: Run = runCommand) {
+  /** `onBusy` hears when a job starts and stops using the radio, so nothing else uses it meanwhile. */
+  constructor(run: Run = runCommand, onBusy?: (isBusy: boolean) => void) {
     this.run = run;
+    this.onBusy = onBusy;
   }
 
   private async ctl(args: string[], timeoutMs = QUICK_TIMEOUT_MS) {
     return this.run(['bluetoothctl', ...args], '', timeoutMs);
   }
 
-  /** One job at a time: a scan and a pairing at once confuse BlueZ. */
-  private async exclusive<T>(job: () => Promise<T>): Promise<T> {
+  /** One job at a time: a scan and a pairing at once confuse BlueZ. A search gives way to the next job. */
+  private async exclusive<T>(job: () => Promise<T>, controller?: AbortController): Promise<T> {
+    if (this.search) {
+      this.search.controller.abort();
+      await this.search.ended;
+    }
     if (this.isBusy) throw new BluetoothError(ERRORS.busy);
+    const ended = Promise.withResolvers<undefined>();
     this.isBusy = true;
+    this.search = controller ? { controller, ended: ended.promise } : null;
+    this.onBusy?.(true);
     try {
       return await job();
     } finally {
       this.isBusy = false;
+      this.search = null;
+      this.onBusy?.(false);
+      ended.resolve(undefined);
     }
   }
 
@@ -97,8 +115,13 @@ export class Bluetooth {
   async list(): Promise<BluetoothDevice[]> {
     const { code, stdout } = await this.ctl(['devices']);
     if (code !== 0) throw new BluetoothError(ERRORS.unavailable);
-    const known = parseDeviceList(stdout).slice(0, MAX_DEVICES);
-    const infos = await Promise.all(known.map(device => this.ctl(['info', device.address])));
+    const known = parseDeviceList(stdout);
+    const infos: Result[] = [];
+    for (let start = 0; start < known.length; start += INFO_BATCH) {
+      const batch = known.slice(start, start + INFO_BATCH);
+      // eslint-disable-next-line no-await-in-loop -- a few at a time, on purpose
+      infos.push(...(await Promise.all(batch.map(device => this.ctl(['info', device.address])))));
+    }
     const devices: BluetoothDevice[] = [];
     for (const [index, device] of known.entries()) {
       const info = parseInfo(infos[index]?.stdout ?? '');
@@ -111,10 +134,15 @@ export class Bluetooth {
         });
       }
     }
-    return devices.toSorted(
-      (a, b) =>
-        Number(b.connected) - Number(a.connected) || Number(b.paired) - Number(a.paired) || a.name.localeCompare(b.name)
-    );
+    // Cut to the limit last: a home's other Bluetooth devices must not push a speaker off the list.
+    return devices
+      .toSorted(
+        (a, b) =>
+          Number(b.connected) - Number(a.connected) ||
+          Number(b.paired) - Number(a.paired) ||
+          a.name.localeCompare(b.name)
+      )
+      .slice(0, MAX_SPEAKERS);
   }
 
   /**
@@ -126,14 +154,24 @@ export class Bluetooth {
     return (await this.ctl(['power', 'on'])).code === 0;
   }
 
-  /** Looks for speakers for a few seconds, then lists what BlueZ knows. */
+  /**
+   * Looks for speakers for SCAN_SECONDS, or until the next job, then lists what BlueZ knows; `list` has each speaker as
+   * soon as it is found. It looks for classic Bluetooth alone (bredr), which speakers play over: with Low Energy too,
+   * BlueZ spends half the time on that, and starts with it.
+   */
   async scan(): Promise<BluetoothDevice[]> {
-    return this.exclusive(async () => {
+    const controller = new AbortController();
+    await this.exclusive(async () => {
       await this.run(['rfkill', 'unblock', 'bluetooth'], '', QUICK_TIMEOUT_MS);
-      const scan = await this.ctl(['--timeout', String(SCAN_SECONDS), 'scan', 'on'], (SCAN_SECONDS + 5) * 1000);
-      if (scan.code === 127) throw new BluetoothError(ERRORS.unavailable);
-      return this.list();
-    });
+      const { code } = await this.run(
+        ['bluetoothctl', '--timeout', String(SCAN_SECONDS), 'scan', 'bredr'],
+        '',
+        (SCAN_SECONDS + 5) * 1000,
+        controller.signal
+      );
+      if (code === 127) throw new BluetoothError(ERRORS.unavailable);
+    }, controller);
+    return this.list();
   }
 
   /** Pairs (unless it is paired already), trusts so it reconnects by itself, and connects. */

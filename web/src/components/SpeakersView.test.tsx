@@ -1,6 +1,7 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { AudioOutput } from '../audio/airplay';
+import type { BluetoothSpeaker } from '../audio/bluetooth';
 import { tabletChoice } from '../speakers/selection';
 import type { SpeakerSelection } from '../speakers/useSpeakerSelection';
 import SpeakersView from './SpeakersView';
@@ -74,6 +75,8 @@ beforeEach(() => {
   setSpeakerVolume.mockReset();
 });
 
+afterEach(() => vi.useRealTimers());
+
 describe('SpeakersView', () => {
   it('lists this tablet, Connect devices and Sonos rooms, greying out the ones that cannot be picked', () => {
     const given = selection();
@@ -145,6 +148,35 @@ describe('SpeakersView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Find speakers' }));
     await flush();
     expect(bluetooth.scanBluetoothSpeakers).toHaveBeenCalled();
+  });
+
+  it('shows a speaker as soon as a search finds it, and pairs it without waiting for the search to end', async () => {
+    vi.useFakeTimers();
+    let endSearch!: (found: BluetoothSpeaker[]) => void;
+    let endPairing!: () => void;
+    bluetooth.listBluetoothSpeakers.mockResolvedValue([]);
+    bluetooth.scanBluetoothSpeakers.mockReturnValue(new Promise<BluetoothSpeaker[]>(resolve => (endSearch = resolve)));
+    render(<SpeakersView selection={selection()} onKiosk browserDeviceId="web-1" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Bluetooth' }));
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'Find speakers' }));
+    const found = { address: '22:33:44:55:66:77', name: 'New', paired: false, connected: false };
+    bluetooth.listBluetoothSpeakers.mockResolvedValue([found]);
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(screen.getByRole('button', { name: 'Looking for speakers…' })).toBeDisabled();
+    bluetooth.connectBluetoothSpeaker.mockReturnValue(new Promise<void>(resolve => (endPairing = resolve)));
+    fireEvent.click(screen.getByRole('button', { name: 'Pair New' }));
+    expect(bluetooth.connectBluetoothSpeaker).toHaveBeenCalledWith(found.address);
+    // The search the pairing ended answers while the pairing still runs: its answer changes nothing.
+    endSearch([]);
+    await flush();
+    expect(screen.getByRole('button', { name: 'Pair New' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Pair New' })).toHaveTextContent('Connecting…');
+    bluetooth.listBluetoothSpeakers.mockResolvedValue([{ ...found, paired: true, connected: true }]);
+    endPairing();
+    await flush();
+    expect(screen.getByRole('button', { name: 'Find speakers' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Pair New' })).not.toBeInTheDocument();
   });
 
   it('shows a failed Save in the list, and Connecting… on ticked speakers while it saves', () => {

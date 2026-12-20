@@ -232,6 +232,20 @@ describe('Presence', () => {
     presence.stop();
   });
 
+  it('holds its pings back while something else needs the radio, then sends those that are due', async () => {
+    const { presence, isAnswering } = setUp();
+    presence.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const count = isAnswering.mock.calls.length;
+    presence.pause(true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(isAnswering).toHaveBeenCalledTimes(count);
+    presence.pause(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(isAnswering).toHaveBeenCalledTimes(count + 1);
+    presence.stop();
+  });
+
   it('logs a ping that cannot be sent once', async () => {
     const { presence, isAnswering, log } = setUp();
     isAnswering.mockImplementation(() => Promise.reject(new Error('connect ENOENT /run/kiosk-bt-ping.sock')));

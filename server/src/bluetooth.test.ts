@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Bluetooth, BluetoothError, ERRORS, parseAddress, parseDeviceList, parseInfo } from './bluetooth.ts';
 import type { Run } from './run-command.ts';
 
@@ -79,11 +79,11 @@ describe('server/bluetooth', () => {
     await expect(new Bluetooth(failing.run).switchOn()).resolves.toBe(false);
   });
 
-  it('scans for a few seconds, then lists', async () => {
+  it('looks for classic Bluetooth devices for half a minute, then lists', async () => {
     const { run, calls } = fake({ devices: ok(`Device ${SPEAKER} Kitchen\n`), info: ok(info({ Paired: 'no' })) });
     const devices = await new Bluetooth(run).scan();
     expect(devices).toEqual([{ address: SPEAKER, name: 'Kitchen', paired: false, connected: false }]);
-    expect(calls).toContainEqual(['bluetoothctl', '--timeout', '8', 'scan', 'on']);
+    expect(calls).toContainEqual(['bluetoothctl', '--timeout', '30', 'scan', 'bredr']);
   });
 
   it('pairs, trusts and connects a speaker it has seen', async () => {
@@ -113,6 +113,54 @@ describe('server/bluetooth', () => {
       ok: false,
       error: ERRORS.connectFailed
     });
+  });
+
+  it('finds a speaker behind a home full of other Bluetooth devices', async () => {
+    const others = Array.from({ length: 45 }, (_, index) => `11:22:33:44:55:${String(index + 10)}`);
+    const run: Run = ([, command, address]) => {
+      if (command === 'devices') {
+        return Promise.resolve(ok([...others, SPEAKER].map(known => `Device ${known} Thing\n`).join('')));
+      }
+      return Promise.resolve(
+        ok(address === SPEAKER ? info({ Alias: 'Kitchen' }) : info({ Icon: 'phone' }, 'Handsfree (0000111e-0000)'))
+      );
+    };
+    expect((await new Bluetooth(run).list()).map(device => device.name)).toEqual(['Kitchen']);
+  });
+
+  it('ends a search to pair a speaker it found, or to search again, and says when the radio is in use', async () => {
+    const calls: string[] = [];
+    const run: Run = ([, ...args], _stdin, _timeoutMs, signal) => {
+      calls.push(args.join(' '));
+      if (args.includes('scan')) {
+        return new Promise(resolve => {
+          signal?.addEventListener('abort', () => {
+            calls.push('search stopped');
+            resolve(fail(143));
+          });
+        });
+      }
+      if (args[0] === 'devices') return Promise.resolve(ok(`Device ${SPEAKER} Kitchen\n`));
+      return Promise.resolve(ok(args[0] === 'info' ? info({ Paired: 'no' }) : ''));
+    };
+    const busy: boolean[] = [];
+    const bluetooth = new Bluetooth(run, isBusy => {
+      busy.push(isBusy);
+    });
+    const first = bluetooth.scan();
+    await vi.waitFor(() => {
+      expect(calls).toContain('--timeout 30 scan bredr');
+    });
+    const second = bluetooth.scan();
+    await expect(first).resolves.toHaveLength(1);
+    await vi.waitFor(() => {
+      expect(calls.filter(call => call.includes('scan bredr'))).toHaveLength(2);
+    });
+    await expect(bluetooth.connect(SPEAKER)).resolves.toEqual({ ok: true });
+    await expect(second).resolves.toHaveLength(1);
+    expect(calls.filter(call => call === 'search stopped')).toHaveLength(2);
+    expect(calls.lastIndexOf('search stopped')).toBeLessThan(calls.indexOf(`pair ${SPEAKER}`));
+    expect(busy).toEqual([true, false, true, false, true, false]);
   });
 
   it('does one job at a time', async () => {

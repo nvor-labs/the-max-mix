@@ -155,10 +155,6 @@ export function serveSpeakers(
     lastBeat = monotonicNow();
     watchdog.beat();
   };
-  const bluetooth = new Bluetooth();
-  void bluetooth.switchOn().then(isOn => {
-    if (!isOn) console.warn('Bluetooth: could not turn the adapter on');
-  });
   const bluetoothMonitor = new BluetoothMonitor();
   nameKioskOnStart(bluetoothMonitor);
   const presence = new Presence({
@@ -171,6 +167,12 @@ export function serveSpeakers(
     }
   });
   presence.start();
+  const bluetooth = new Bluetooth(undefined, isBusy => {
+    presence.pause(isBusy);
+  });
+  void bluetooth.switchOn().then(isOn => {
+    if (!isOn) console.warn('Bluetooth: could not turn the adapter on');
+  });
   const lights = new Lights({
     store: sessionFile(deps.lightsSessionFile),
     follow: followEntities(),

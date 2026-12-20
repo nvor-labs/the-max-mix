@@ -18,6 +18,15 @@ describe('runCommand', () => {
     expect(Date.now() - started).toBeLessThan(10_000);
   }, 15_000);
 
+  it('stops a command when its signal aborts, before or after it started', async () => {
+    const stopped = { code: 143, stdout: '', stderr: 'stopped' };
+    const controller = new AbortController();
+    const running = runCommand(['sleep', '30'], '', 10_000, controller.signal);
+    controller.abort();
+    await expect(running).resolves.toEqual(stopped);
+    await expect(runCommand(['sleep', '30'], '', 10_000, controller.signal)).resolves.toEqual(stopped);
+  });
+
   it('stops a command that prints more than it may', async () => {
     const result = await runCommand(['yes'], '', 10_000);
     expect(result.code).toBe(1);

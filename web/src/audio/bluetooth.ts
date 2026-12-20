@@ -10,8 +10,9 @@ export interface BluetoothSpeaker {
   connected: boolean;
 }
 
-// A scan takes about 8 s on the Pi, and a pairing up to 30 s.
-const SCAN_TIMEOUT_MS = 30_000;
+// A scan takes about 30 s on the Pi, and a pairing up to 30 s.
+const LIST_TIMEOUT_MS = 30_000;
+const SCAN_TIMEOUT_MS = 50_000;
 const CONNECT_TIMEOUT_MS = 70_000;
 
 function parseSpeakers(body: unknown): BluetoothSpeaker[] {
@@ -54,10 +55,13 @@ const post = (body?: unknown): RequestInit => ({
 
 /** The Bluetooth speakers the Pi knows: paired ones and those seen in the last scan. */
 export async function listBluetoothSpeakers(): Promise<BluetoothSpeaker[]> {
-  return parseSpeakers(await ask('/bluetooth/devices', {}, SCAN_TIMEOUT_MS));
+  return parseSpeakers(await ask('/bluetooth/devices', {}, LIST_TIMEOUT_MS));
 }
 
-/** Looks for speakers for a few seconds (put the speaker in pairing mode first). */
+/**
+ * Looks for speakers for half a minute (put the speaker in pairing mode first), or until one is connected. Meanwhile
+ * `listBluetoothSpeakers` has each one as soon as it is found.
+ */
 export async function scanBluetoothSpeakers(): Promise<BluetoothSpeaker[]> {
   return parseSpeakers(await ask('/bluetooth/scan', post(), SCAN_TIMEOUT_MS));
 }
@@ -73,7 +77,7 @@ export async function connectBluetoothSpeaker(address: string): Promise<void> {
 
 /** Forgets a speaker: disconnects and unpairs it. */
 export async function forgetBluetoothSpeaker(address: string): Promise<void> {
-  await ask('/bluetooth/remove', post({ address }), SCAN_TIMEOUT_MS).catch(() => {
+  await ask('/bluetooth/remove', post({ address }), LIST_TIMEOUT_MS).catch(() => {
     // A 204 has no body to parse; any real failure shows up as the speaker staying in the list.
   });
 }
