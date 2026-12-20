@@ -314,6 +314,16 @@
   grid-column: 3;
   margin: 0;
 }
+/* The player's own volume has a handle a little bigger than the other volume sliders', to catch more easily. */
+.listening-room:not(.is-setup) .volume-control .volume-range::-webkit-slider-thumb {
+  width: 30px;
+  height: 30px;
+  margin-top: -13.5px;
+}
+.listening-room:not(.is-setup) .volume-control .volume-range::-moz-range-thumb {
+  width: 30px;
+  height: 30px;
+}
 .listening-room.is-setup {
   display: flex;
   align-items: center;
