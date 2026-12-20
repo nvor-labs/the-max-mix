@@ -72,7 +72,7 @@ screenshot differs from its baseline, or has none yet, the `visual` job of the T
 `visual-screenshots` artifact: `<name>-actual.png` and `<name>-diff.png` for a difference, and `<name>-reference.png`,
 the new image, for a missing baseline. The pull request comment shows them. To accept a new look, look at the images and
 add the `accept-screenshots` label to the pull request: it commits the new ones as the baselines without running CI
-again. Pull the branch afterwards. A push by hand that only changes baselines skips lint and the unit tests.
+again. Pull the branch afterwards.
 
 ## Finding the tests for a pull request
 
