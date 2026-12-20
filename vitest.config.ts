@@ -30,9 +30,11 @@ const visualBrowser = (viewport: { width: number; height: number }): VisualBrows
   instances: [{ browser: 'chromium' }],
   expect: {
     toMatchScreenshot: {
-      // As much difference as the e2e screenshots allowed.
+      // CI's Chrome draws a screen the same each time, except that blurred parts can come out up to 3 of 255 colour
+      // levels off. `threshold` is just over that (about 4 levels), so a slightly darker panel counts too, which
+      // pixelmatch's own 0.1 missed. The 10 pixels allowed are for strays.
       comparatorName: 'pixelmatch',
-      comparatorOptions: { allowedMismatchedPixelRatio: 0.002 },
+      comparatorOptions: { threshold: 0.015, includeAA: true, allowedMismatchedPixels: 10 },
       // One reference per screenshot in __screenshots__ beside its test, not one per browser and OS: like the
       // e2e baselines they are only compared in CI's Chrome. The actual and diff images of a failed comparison,
       // and the new image of a missing reference, go to .vitest/attachments as <name>-actual.png, -diff.png

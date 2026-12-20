@@ -66,12 +66,13 @@ The phone's half of the setup wizard (`web/src/wizard/`) is not part of the tabl
 project of their own, `visual-phone`: a page the size of a phone, with the wizard's stylesheet alone, as
 countdown-server serves it. `npm run test:visual` runs both.
 
-The baselines are only compared in CI's Chrome, so they are made there too. When a screenshot differs from its
-baseline, or has none yet, the `visual` job of the Tests workflow fails and uploads the `visual-screenshots` artifact:
-`<name>-actual.png` and `<name>-diff.png` for a difference, and `<name>-reference.png`, the new image, for a missing
-baseline. The pull request comment shows them. To accept a new look, look at the images and add the
-`accept-screenshots` label to the pull request: it commits the new ones as the baselines without running CI again. Pull
-the branch afterwards. A push by hand that only changes baselines skips lint and the unit tests.
+The baselines are only compared in CI's Chrome, so they are made there too. CI draws a screen the same each time, so the
+comparison is strict (`vitest.config.ts`): more than 10 pixels changed by more than a hair of colour fail it. When a
+screenshot differs from its baseline, or has none yet, the `visual` job of the Tests workflow fails and uploads the
+`visual-screenshots` artifact: `<name>-actual.png` and `<name>-diff.png` for a difference, and `<name>-reference.png`,
+the new image, for a missing baseline. The pull request comment shows them. To accept a new look, look at the images and
+add the `accept-screenshots` label to the pull request: it commits the new ones as the baselines without running CI
+again. Pull the branch afterwards. A push by hand that only changes baselines skips lint and the unit tests.
 
 ## Finding the tests for a pull request
 
