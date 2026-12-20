@@ -107,7 +107,10 @@
   grid-template-columns: var(--art-size) 40px minmax(0, 1fr);
   background: none;
 }
-/* The two panes of blurred, darkened photo: one behind the title, panel and its pills, one behind the control bar. */
+/*
+  The two panes of blurred, darkened photo: one behind the title, panel and its pills, one behind the control bar. The
+  panel's is darker, so the lyrics read on a bright photo, and so is the artwork's frame, to match it.
+*/
 .app-tab-panel.on-photo .listening-room:not(.is-setup)::before,
 .app-tab-panel.on-photo .listening-room:not(.is-setup)::after {
   content: '';
@@ -121,6 +124,7 @@
 .app-tab-panel.on-photo .listening-room:not(.is-setup)::before {
   grid-area: details-start / details-start / nav-end / details-end;
   margin: -12px -16px -12px -14px;
+  background: rgb(var(--glass) / 82%);
 }
 .app-tab-panel.on-photo .listening-room:not(.is-setup)::after {
   grid-area: bar;
@@ -140,7 +144,7 @@
 .app-tab-panel.on-photo .album-art {
   border-color: rgb(255 255 255 / 10%);
   border-radius: 20px;
-  background: rgb(var(--glass) / 70%);
+  background: rgb(var(--glass) / 82%);
   box-shadow: 0 24px 60px -20px rgb(0 0 0 / 70%);
   backdrop-filter: blur(18px) saturate(1.2);
 }
