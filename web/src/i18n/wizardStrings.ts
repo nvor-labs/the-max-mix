@@ -90,6 +90,10 @@ export const STRINGS = {
   'wizard.best_guess': { en: 'Our best guess', nb: 'Vårt beste forslag' },
   'wizard.or_nearby': { en: 'Or one of these nearby?', nb: 'Eller ett av disse i nærheten?' },
   'wizard.not_here': { en: 'Not here? Type it in', nb: 'Ikke her? Skriv det inn' },
+  'wizard.finding_stops': {
+    en: 'Finding stops near {postcode}…',
+    nb: 'Finner holdeplasser i nærheten av {postcode} …'
+  },
   'wizard.ask_code': {
     en: "What's your {code, select, zip {ZIP code} other {postcode}}?",
     nb: 'Hva er {code, select, zip {ZIP-koden din} other {postnummeret ditt}}?'

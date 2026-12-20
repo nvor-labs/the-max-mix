@@ -5,7 +5,7 @@ import type { StringId } from '../i18n/strings';
 import { useT } from '../i18n/translate';
 import { findPostcode, locationInUs, postcodesNear, saveLocation, skipLocation } from './api';
 import type { Found, Problem } from './api';
-import { Tick } from './parts';
+import { Tick, Waiting } from './parts';
 import {
   busRoutes,
   distanceText,
@@ -26,7 +26,8 @@ export const LOCATE_TIMEOUT_MS = 15_000;
 export const LOCATE_MAXIMUM_AGE_MS = 60_000;
 
 /**
- * The step's pages: the start, the postcodes nearest the phone, the box to type one in, the stops near it, the end.
+ * The step's pages: the start, the postcodes nearest the phone, the box to type one in, the wait while the server finds
+ * the stops near it (a few seconds), those stops, the end.
  * `phone` is where the phone found itself, kept once found, typed postcode or not: the touchscreen's bike map is at
  * the phone, and a postcode typed where none was found near it (Norway's, say) needn't be near it at all.
  */
@@ -34,6 +35,7 @@ type Page =
   | { name: 'start' }
   | { name: 'postcodes'; best: string; others: string[]; phone: BikePosition }
   | { name: 'type'; typed: string; phone: BikePosition | null; note?: StringId; error?: StringId }
+  | { name: 'finding'; postcode: string }
   | { name: 'stops'; stops: SetupPostcodeAnswer; phone: BikePosition | null }
   | { name: 'done'; saved: SetupSaved };
 
@@ -279,9 +281,15 @@ export default function Location({
       }
     }
   };
-  const use = async (typed: string, phone: BikePosition | null) => {
-    const answer = await busy(() => findPostcode(deviceId, typed.trim(), phone));
-    if (!isLeftRef.current) take(typed, answer, phone);
+  const findStops = async (typed: string, phone: BikePosition | null) => {
+    const postcode = typed.trim();
+    const asking = page;
+    setPage({ name: 'finding', postcode: postcode.toUpperCase() });
+    const answer = await findPostcode(deviceId, postcode, phone);
+    if (isLeftRef.current) return;
+    // The step is about to go, or else asks again: never a wait for an answer that has come.
+    if (answer.kind === 'not_at_step') setPage(asking);
+    take(typed, answer, phone);
   };
   const save = async ({ postcode }: SetupPostcodeAnswer, ticked: DepartureStop[], phone: BikePosition | null) => {
     const answer = await busy(() => saveLocation(deviceId, postcode, ticked, phone));
@@ -396,7 +404,7 @@ export default function Location({
               type="button"
               className="postcode is-best"
               disabled={isBusy}
-              onClick={() => void use(page.best, page.phone)}
+              onClick={() => void findStops(page.best, page.phone)}
             >
               <span className="postcode-tag">{t('wizard.best_guess')}</span> {page.best}
             </button>
@@ -410,7 +418,7 @@ export default function Location({
                       type="button"
                       className="postcode"
                       disabled={isBusy}
-                      onClick={() => void use(other, page.phone)}
+                      onClick={() => void findStops(other, page.phone)}
                     >
                       {other}
                     </button>
@@ -435,7 +443,7 @@ export default function Location({
             page={page}
             isUs={isUs}
             isBusy={isBusy}
-            onUse={typed => void use(typed, page.phone)}
+            onUse={typed => void findStops(typed, page.phone)}
           />
           <div className="actions">
             <button type="button" className="button is-quiet" onClick={() => setPage({ name: 'start' })}>
@@ -445,6 +453,9 @@ export default function Location({
           </div>
         </>
       );
+    }
+    case 'finding': {
+      return <Waiting>{t('wizard.finding_stops', { postcode: page.postcode })}</Waiting>;
     }
     case 'stops': {
       return <Stops stops={page.stops} isBusy={isBusy} onSave={ticked => void save(page.stops, ticked, page.phone)} />;
