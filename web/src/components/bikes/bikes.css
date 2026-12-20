@@ -278,12 +278,6 @@
   border-radius: 999px;
   background: #efe5cd;
 }
-/* The tabs a little shorter, so their track sits inside the capsule with a margin. The small screen keeps its own sizes. */
-@media (height > 640px) {
-  .floating-bar.on-map .dashboard-tab {
-    height: 48px;
-  }
-}
 .floating-bar.on-map .shadowed {
   text-shadow: none;
 }

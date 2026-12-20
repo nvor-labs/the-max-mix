@@ -177,6 +177,12 @@
   font-weight: 500;
   color: var(--text);
 }
+/* Shorter than the bar, so the pill keeps clear of its edges. The small screen, drawn at 0.75, keeps the taller tabs. */
+@media (height > 640px) {
+  .dashboard-tab {
+    height: 48px;
+  }
+}
 .dashboard-tab-badge {
   display: grid;
   place-items: center;
