@@ -818,8 +818,9 @@ button.dashboard-notice {
   font-weight: 400;
 }
 /*
-  New York's subway status in Helvetica, as the MTA signs it: each status a row of its lines' bullets, eight across,
-  wrapping onto as many of the panel's rows as it takes, its status beside the first.
+  New York's subway status in Helvetica, as the MTA signs it, in two columns: each status's lines' bullets, six across
+  (BULLETS_PER_ROW) and wrapping onto as many of the panel's rows as it takes, then the status beside the first of them.
+  A thin line parts one status from the next.
 */
 .dashboard-subway-status {
   font-family: 'TeX Gyre Heros', Helvetica, Arial, sans-serif;
@@ -827,7 +828,12 @@ button.dashboard-notice {
 }
 .dashboard-subway-status .dashboard-line {
   align-items: start;
+  /* As wide as leaves room for the longest status, severe delays in Norwegian. */
+  gap: 16px;
   padding-top: 6px;
+}
+.dashboard-subway-status .dashboard-line + .dashboard-line {
+  box-shadow: inset 0 1px 0 var(--faint);
 }
 .dashboard-subway-status .dashboard-line-status {
   line-height: 22px;
@@ -839,10 +845,9 @@ button.dashboard-notice {
   font-weight: 400;
 }
 .dashboard-status-bullets {
-  flex: 1;
-  min-width: 0;
+  flex-shrink: 0;
   display: grid;
-  grid-template-columns: repeat(8, 22px);
+  grid-template-columns: repeat(6, 22px);
   gap: 12px 3px;
 }
 .dashboard-status-bullet {
