@@ -134,7 +134,7 @@ export default function BluetoothDebug() {
               Log unpaired devices
             </label>
             <button type="button" className="debug-bluetooth-button" onClick={scan} disabled={isScanning}>
-              {isScanning ? 'Scanning…' : 'Scan for 8 s'}
+              {isScanning ? 'Scanning…' : 'Scan for 30 s'}
             </button>
             <button type="button" className="debug-bluetooth-button" onClick={() => pair(true)}>
               Pair my phone

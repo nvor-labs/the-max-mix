@@ -1,6 +1,7 @@
 // The Bluetooth requests:
 //   GET  /bluetooth/devices   {"devices": [{"address", "name", "paired", "connected"}, …]}   the Bluetooth speakers BlueZ knows
-//   POST /bluetooth/scan      look for speakers for a few seconds: the same answer      503 {"error"}: a safe message
+//   POST /bluetooth/scan      look for speakers for 30 seconds, or until the next connect, remove or scan: the same answer,
+//                             which GET /bluetooth/devices gives meanwhile as they are found, or 503 {"error"}: a safe message
 //   POST /bluetooth/connect   {"address"}   pair (if needed), trust and connect: {"ok": true} or {"ok": false, "error"}
 //   POST /bluetooth/remove    {"address"}   forget a speaker, or a phone "Pair my phone" paired
 //   GET  /bluetooth/monitor   for the debug console (bluetooth-monitor.ts): {"adapter", "devices": the paired ones,

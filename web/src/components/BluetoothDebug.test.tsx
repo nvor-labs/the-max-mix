@@ -89,7 +89,7 @@ describe('BluetoothDebug', () => {
         expect.objectContaining({ method: 'POST', body: JSON.stringify({ verbose: true }) })
       )
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Scan for 8 s' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Scan for 30 s' }));
     expect(audio.scanBluetoothSpeakers).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Forget Nikolai’s iPhone' }));
     expect(audio.forgetBluetoothSpeaker).toHaveBeenCalledWith('AA:BB:CC:DD:EE:01');
@@ -116,7 +116,7 @@ describe('BluetoothDebug', () => {
     audio.scanBluetoothSpeakers.mockImplementationOnce(() => Promise.reject(new Error('Scan failed.')));
     render(<BluetoothDebug />);
     expect(await screen.findByText('Paired iPhone (4F:00)')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Scan for 8 s' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Scan for 30 s' }));
     expect(await screen.findByText('Scan failed.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Pair my phone' }));
     expect(await screen.findByText('Bluetooth is not available, so no phone can pair.')).toBeInTheDocument();

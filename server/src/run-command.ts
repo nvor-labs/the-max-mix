@@ -12,17 +12,17 @@ const KILL_AFTER_MS = 2000;
  */
 export const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 
-/** How a command ended: 124 means it timed out, 127 that it could not start. */
+/** How a command ended: 124 means it timed out, 127 that it could not start, 143 that its signal stopped it. */
 export interface Result {
   code: number;
   stdout: string;
   stderr: string;
 }
 
-export type Run = (argv: string[], stdin?: string, timeoutMs?: number) => Promise<Result>;
+export type Run = (argv: string[], stdin?: string, timeoutMs?: number, signal?: AbortSignal) => Promise<Result>;
 
-/** Runs a command without a shell, writing `stdin` to it. Never rejects. */
-export const runCommand: Run = ([file = '', ...args], stdin = '', timeoutMs = COMMAND_TIMEOUT_MS) =>
+/** Runs a command without a shell, writing `stdin` to it, until it ends or `signal` aborts. Never rejects. */
+export const runCommand: Run = ([file = '', ...args], stdin = '', timeoutMs = COMMAND_TIMEOUT_MS, signal) =>
   new Promise(resolve => {
     // The commands are fixed calls (nmcli, bluetoothctl and the like), found on COMMAND_ENV's PATH.
     // eslint-disable-next-line sonarjs/no-os-command-from-path -- see above
@@ -30,7 +30,7 @@ export const runCommand: Run = ([file = '', ...args], stdin = '', timeoutMs = CO
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
     let size = { stdout: 0, stderr: 0 };
-    let ended: 'timed out' | 'printed too much' | null = null;
+    let ended: 'timed out' | 'printed too much' | 'stopped' | null = null;
     let killer: ReturnType<typeof setTimeout> | undefined;
     const stop = (why: NonNullable<typeof ended>) => {
       if (ended) return;
@@ -41,6 +41,11 @@ export const runCommand: Run = ([file = '', ...args], stdin = '', timeoutMs = CO
     const timer = setTimeout(() => {
       stop('timed out');
     }, timeoutMs);
+    const onAbort = () => {
+      stop('stopped');
+    };
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener('abort', onAbort, { once: true });
     const collect = (stream: 'stdout' | 'stderr', into: Buffer[]) => (chunk: Buffer) => {
       if (ended) return;
       size = { ...size, [stream]: size[stream] + chunk.byteLength };
@@ -53,6 +58,7 @@ export const runCommand: Run = ([file = '', ...args], stdin = '', timeoutMs = CO
     const finish = (result: Result) => {
       clearTimeout(timer);
       clearTimeout(killer);
+      signal?.removeEventListener('abort', onAbort);
       resolve(result);
     };
     child.on('error', error => {
@@ -60,6 +66,7 @@ export const runCommand: Run = ([file = '', ...args], stdin = '', timeoutMs = CO
     });
     child.on('close', code => {
       if (ended === 'timed out') finish({ code: 124, stdout: text(stdout), stderr: ended });
+      else if (ended === 'stopped') finish({ code: 143, stdout: text(stdout), stderr: ended });
       else if (ended) finish({ code: 1, stdout: text(stdout), stderr: ended });
       else finish({ code: code ?? 1, stdout: text(stdout), stderr: text(stderr) });
     });
