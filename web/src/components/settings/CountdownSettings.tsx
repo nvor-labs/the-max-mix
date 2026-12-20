@@ -13,6 +13,7 @@ import ArrivalsTransitionSettings from './ArrivalsTransitionSettings';
 import SettingsSection from './SettingsSection';
 import SettingsToggle from './SettingsToggle';
 import StopLetter from './StopLetter';
+import StopLines from './StopLines';
 import StopSearch from './StopSearch';
 
 /**
@@ -72,7 +73,9 @@ export default function CountdownSettings({
             aria-labelledby="saved-stops-label"
           >
             {stops.map((stop, index) => {
-              const { name, detail, letter } = described[index] ?? describeStop(stop);
+              const { name, detail, letter, lines } = described[index] ?? describeStop(stop);
+              // New York has several stations of the same name, told apart by their lines.
+              const label = lines ? `${name} (${lines.join(', ')})` : name;
               const { style, isDragged } = reorder.rowStyle(index);
               return (
                 <li
@@ -83,7 +86,7 @@ export default function CountdownSettings({
                   <button
                     type="button"
                     className="countdown-stop-handle"
-                    aria-label={t('countdown.move', { name })}
+                    aria-label={t('countdown.move', { name: label })}
                     aria-keyshortcuts="ArrowUp ArrowDown"
                     disabled={stops.length < 2}
                     {...reorder.handleProps(index)}
@@ -94,13 +97,14 @@ export default function CountdownSettings({
                     <span className="settings-box-title stop-name">
                       <span className="truncate">{name}</span>
                       {letter && <StopLetter letter={letter} />}
+                      {lines && <StopLines lines={lines} />}
                     </span>
                     {detail && <span className="block text-muted truncate">{detail}</span>}
                   </span>
                   <button
                     type="button"
                     className="countdown-stop-remove"
-                    aria-label={t('countdown.remove', { name })}
+                    aria-label={t('countdown.remove', { name: label })}
                     onClick={() => removeStop(stop)}
                   >
                     <X className="w-5 h-5" aria-hidden="true" />

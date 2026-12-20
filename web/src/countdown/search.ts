@@ -9,7 +9,7 @@ import type { Client, Result } from '../../../vendor/countdown-api/src/countdown
 import { placeName } from '../dashboard/arrivals';
 import { serverClient } from './config';
 
-// Each stop's name, line under it and (a London bus stop's) letter. A new key, not maxmix.stopNames: those were kept
+// Each stop's name, line under it, (a London bus stop's) letter and (a New York station's) lines. A new key, not maxmix.stopNames: those were kept
 // before the letter was, with "Stop K" written in the line instead, so the kiosk learns its stops again.
 const STOP_NAMES_KEY = 'maxmix.savedStops';
 
@@ -22,6 +22,8 @@ export interface SearchResult<V = unknown> {
   detail: string;
   /** A London bus stop's letter ("K"), shown in a red disc by its name as on the stop's flag. */
   letter?: string;
+  /** A New York subway station's lines ("1", "2", "3"), shown as bullets by its name in the saved stops. */
+  lines?: string[];
   /** A platform of the station before it, listed under it. */
   indent: boolean;
   value: V;
@@ -58,6 +60,7 @@ function fromStop(result: StopSearchResult): StopResult {
     name: result.name,
     detail: detailOf(result, letter),
     ...(letter && { letter }),
+    ...(result.source === 'mta' && result.lines.length > 0 && { lines: result.lines }),
     indent: result.indent,
     value: result.value
   };
@@ -89,7 +92,7 @@ export async function searchStops(query: string): Promise<StopResult[]> {
   return found.map(result => fromStop(result));
 }
 
-type StopNames = Record<string, { name: string; detail: string; letter?: string }>;
+type StopNames = Record<string, { name: string; detail: string; letter?: string; lines?: string[] }>;
 
 function storedStopNames(): StopNames {
   try {
@@ -100,11 +103,16 @@ function storedStopNames(): StopNames {
   }
 }
 
-/** Keeps a stop's name and the line under it, as the search found it, for the departures list. */
+/** Keeps a stop's name, the line under it and its letter or lines, as the search found it, for the departures list. */
 export function rememberStop(result: StopResult): void {
   try {
     const names = storedStopNames();
-    names[result.key] = { name: result.name, detail: result.detail, ...(result.letter && { letter: result.letter }) };
+    names[result.key] = {
+      name: result.name,
+      detail: result.detail,
+      ...(result.letter && { letter: result.letter }),
+      ...(result.lines && { lines: result.lines })
+    };
     localStorage.setItem(STOP_NAMES_KEY, JSON.stringify(names));
   } catch {
     // Storage is unavailable: the stop shows its id instead.
@@ -120,14 +128,21 @@ const SOURCE_NAMES: Record<DepartureStop['source'], string> = {
 };
 
 /**
- * A saved stop's name, the line under it and (a London bus stop's) letter, when this kiosk added it or learnt its name;
- * otherwise its id stands in for the name. The name is without the kind of station ("Kennington", not "Kennington
- * Underground Station"), as the search lists it.
+ * A saved stop's name, the line under it, (a London bus stop's) letter and (a New York station's) lines, when this kiosk
+ * added it or learnt its name; otherwise its id stands in for the name. The name is without the kind of station
+ * ("Kennington", not "Kennington Underground Station"), as the search lists it.
  */
-export function describeStop(stop: DepartureStop): { name: string; detail: string; letter?: string } {
+export function describeStop(stop: DepartureStop): {
+  name: string;
+  detail: string;
+  letter?: string;
+  lines?: string[];
+} {
   const source = SOURCE_NAMES[stop.source];
   const known = storedStopNames()[stopKey(stop)];
   if (!known) return { name: stop.id, detail: source };
+  // The bullets say what the line under a New York station would ("Subway • 1, 2, 3").
+  if (known.lines) return { name: placeName(known.name), detail: source, lines: known.lines };
   return {
     name: placeName(known.name),
     detail: known.detail ? `${known.detail} · ${source}` : source,
@@ -136,9 +151,28 @@ export function describeStop(stop: DepartureStop): { name: string; detail: strin
 }
 
 /**
+ * Keeps the lines of the New York stations among `stops` that this kiosk has only a name for, as the stop search by that
+ * name has them (their departures name only the trains due). Answers whether it learnt any.
+ */
+async function learnStationLines(stops: readonly DepartureStop[]): Promise<boolean> {
+  const known = storedStopNames();
+  const lacking = new Map<string, string>();
+  for (const stop of stops) {
+    const kept = known[stopKey(stop)];
+    if (kept && !kept.lines && stop.source === 'mta') lacking.set(stopKey(stop), kept.name);
+  }
+  // Stations that share a name come from one search.
+  const names = [...new Set(lacking.values())];
+  const answers = await Promise.all(names.map(name => searchStops(name).catch(() => [])));
+  const found = answers.flat().filter(result => result.lines && lacking.has(result.key));
+  for (const result of found) rememberStop(result);
+  return found.length > 0;
+}
+
+/**
  * Keeps the names of the device's stops that this kiosk has no name for (ones added on the settings site), as their
- * departures on countdown-server name them. Answers whether it learnt any. Nothing is asked in a mock build, or when the
- * kiosk isn't registered; a failed ask learns nothing.
+ * departures on countdown-server name them, and the lines of its New York stations. Answers whether it learnt any.
+ * Nothing is asked in a mock build, or when the kiosk isn't registered; a failed ask learns nothing.
  */
 export async function learnStopNames(): Promise<boolean> {
   if (import.meta.env.VITE_COUNTDOWN_CONFIG === 'mock') return false;
@@ -162,5 +196,5 @@ export async function learnStopNames(): Promise<boolean> {
     });
     learnt = true;
   }
-  return learnt;
+  return (await learnStationLines(answer.data.stops)) || learnt;
 }

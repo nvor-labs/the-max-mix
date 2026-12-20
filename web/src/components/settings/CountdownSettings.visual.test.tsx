@@ -36,4 +36,28 @@ describe('CountdownSettings', () => {
     await expect.element(screen.getByText('Oslo S')).toBeVisible();
     await expect(screen.container).toMatchScreenshot('settings-countdown');
   });
+
+  it("tells New York's stations of the same name apart by their lines", async () => {
+    const stations = [
+      ['MTA:A27', '42 St-Port Authority Bus Terminal', ['A', 'C', 'E']],
+      ['MTA:725', 'Times Sq-42 St', ['7']],
+      ['MTA:127', 'Times Sq-42 St', ['1', '2', '3']],
+      ['MTA:902', 'Times Sq-42 St', ['S']]
+    ] as const;
+    const config = {
+      ...DEVICE_CONFIGS.owned,
+      arrivals: { stops: stations.map(([id]) => ({ source: 'mta', id })) }
+    } as TouchscreenConfig;
+    const kept = stations.map(([id, name, lines]) => [`mta:${id}`, { name, detail: '', lines }] as const);
+    localStorage.setItem('maxmix.savedStops', JSON.stringify(Object.fromEntries(kept)));
+    const screen = await render(
+      <Tab colour={toThemeColour(config.style.colour)}>
+        <SettingsPanel initialSection="countdown" deviceConfig={config} onDeviceConfigSave={() => {}} />
+      </Tab>
+    );
+    const list = screen.getByRole('list', { name: 'Saved stops' });
+    await expect.element(list.getByRole('button', { name: 'Remove Times Sq-42 St (1, 2, 3)' })).toBeVisible();
+    expect(list.getByRole('img', { name: 'A, C, E' }).query()).not.toBeNull();
+    await expect.element(list).toMatchScreenshot('saved-stops-new-york');
+  });
 });

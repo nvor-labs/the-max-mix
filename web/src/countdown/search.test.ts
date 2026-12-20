@@ -201,6 +201,56 @@ describe('learnStopNames', () => {
     await expect(learnStopNames()).resolves.toBe(false);
   });
 
+  it("learns the lines of New York's stations from one search by the name they share", async () => {
+    register();
+    const station = (id: string, lines: string[]) => ({
+      source: 'mta',
+      id,
+      name: 'Times Sq-42 St',
+      value: { source: 'mta', id },
+      area: 'New York',
+      mode: 'subway',
+      letter: '',
+      subtitle: `Subway • ${lines.join(', ')}`,
+      lines,
+      indent: false
+    });
+    const found = [
+      station('MTA:127', ['1', '2', '3']),
+      station('MTA:902', ['S']),
+      // Not saved on this kiosk.
+      station('MTA:R16', ['N', 'Q', 'R', 'W'])
+    ];
+    const departures = { ...panels.arrivals.stops[0]?.departures, name: 'Times Sq-42 St', mode: 'subway' };
+    const stops = ['MTA:127', 'MTA:902'].map(id => ({ source: 'mta', id, departures }));
+    const asked: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: string | URL | Request, init?: RequestInit) => {
+        const { url } = new Request(input, init);
+        asked.push(url);
+        return Promise.resolve(Response.json(url.includes('/stops/search') ? found : { stops }));
+      })
+    );
+
+    await expect(learnStopNames()).resolves.toBe(true);
+
+    expect(describeStop({ source: 'mta', id: 'MTA:127' })).toEqual({
+      name: 'Times Sq-42 St',
+      detail: 'MTA',
+      lines: ['1', '2', '3']
+    });
+    expect(describeStop({ source: 'mta', id: 'MTA:902' }).lines).toEqual(['S']);
+    expect(describeStop({ source: 'mta', id: 'MTA:R16' }).name).toBe('MTA:R16');
+    expect(asked).toEqual([
+      'https://api.countdown.build/api/devices/arrivals',
+      'https://api.countdown.build/api/stops/search?q=Times+Sq-42+St'
+    ]);
+    // Known now, so not searched for again.
+    await expect(learnStopNames()).resolves.toBe(false);
+    expect(asked).toHaveLength(3);
+  });
+
   it('learns nothing when the kiosk is not registered or the server refuses', async () => {
     const fetch = answer(500);
     await expect(learnStopNames()).resolves.toBe(false);
