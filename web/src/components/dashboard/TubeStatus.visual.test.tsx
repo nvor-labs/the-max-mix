@@ -5,7 +5,8 @@ import { DASHBOARD_NOW } from '../../../../e2e/fake-countdown';
 import { OwnedDashboard } from '../../test/visualDashboard';
 
 // A kiosk with New York subway stops has the subway's status where a London one has the Tube's: each status a row of its
-// lines' MTA bullets, in Helvetica (the bundled TeX Gyre Heros), the quiet lines wrapping onto rows of eight.
+// lines' MTA bullets, in Helvetica (the bundled TeX Gyre Heros), the quiet lines wrapping onto rows of six, with the
+// statuses in a column of their own beside them.
 
 const at = (minutes: number) => new Date(DASHBOARD_NOW.getTime() + minutes * 60_000).toISOString();
 
@@ -82,7 +83,7 @@ describe('TubeStatus on the subway', () => {
     ]);
     expect(panel.getByRole('img', { name: '6, A, C, E' }).query()).not.toBeNull();
     expect(panel.getByRole('img', { name: 'F' }).query()).not.toBeNull();
-    // The L's suspension hasn't started: it's one of the 17 quiet lines, which wrap onto three rows of eight.
+    // The L's suspension hasn't started: it's one of the 17 quiet lines, which wrap onto three rows of six.
     const quiet = rows.at(-1);
     expect(quiet?.querySelectorAll('.dashboard-status-bullet')).toHaveLength(17);
     expect(quiet?.getBoundingClientRect().height).toBeCloseTo(3 * 34, 0);
@@ -103,11 +104,26 @@ describe('TubeStatus on the subway', () => {
         expect(box.right).toBeLessThanOrEqual(edge + 1);
       }
     }
+
+    // The statuses line up in a column of their own, clear of every bullet and whole inside the panel.
+    const statuses = rows.map(row => {
+      const range = document.createRange();
+      range.selectNodeContents(row.querySelector('.dashboard-line-status') ?? row);
+      return range.getBoundingClientRect();
+    });
+    const column = statuses[0]?.left ?? 0;
+    for (const status of statuses) {
+      expect(status.left).toBeCloseTo(column, 0);
+      expect(status.right).toBeLessThanOrEqual(edge + 1);
+    }
+    const bullets = rows.flatMap(row => [...row.querySelectorAll('.dashboard-status-bullet')]);
+    const clear = column - Math.max(...bullets.map(bullet => bullet.getBoundingClientRect().right));
+    expect(clear).toBeGreaterThanOrEqual(15);
     await expect.element(panel).toMatchScreenshot('subway-status');
   });
 
   it("shows the subway's status under the Tube's on a kiosk with stops in both cities", async () => {
-    // A quiet subway (three rows of bullets) fits under the Tube's status on the one page.
+    // A quiet subway (four rows of bullets) fits under the Tube's status on the one page.
     const quietSubway = () => ({ fetched_at: DASHBOARD_NOW.toISOString(), alerts: [] });
     const screen = await render(
       <OwnedDashboard feed={{ none: true, arrivals: timesSquare, mtaNetwork: quietSubway, london: true }} />

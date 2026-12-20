@@ -156,8 +156,8 @@ describe('groupLines and statusRowCount on the subway', () => {
     health
   });
 
-  it('shares a row between the lines with the same status, worst first, and gives the quiet ones a row per eight', () => {
-    const quiet = ['1', '2', '3', '4', '5', '6', '7', 'B', 'D', 'M'].map(id => item(id));
+  it('shares a row between the lines with the same status, worst first, and gives the quiet ones a row per six', () => {
+    const quiet = ['1', '2', '3', '4', '5', '6', '7', 'B', 'D', 'M', 'G', 'J', 'Z'].map(id => item(id));
     const lines = [
       item('A', 'Delays', 'disruption'),
       item('C', 'Delays', 'disruption'),
@@ -170,9 +170,9 @@ describe('groupLines and statusRowCount on the subway', () => {
     expect(groups.map(group => [group.status, group.lines.map(each => each.id).join(',')])).toEqual([
       ['Part suspended', 'F'],
       ['Delays', 'A,C'],
-      ['Good service', '1,2,3,4,5,6,7,B,D,M']
+      ['Good service', '1,2,3,4,5,6,7,B,D,M,G,J,Z']
     ]);
-    expect(statusRowCount({ network: 'subway', lines })).toBe(4);
+    expect(statusRowCount({ network: 'subway', lines })).toBe(5);
     expect(statusRowCount({ network: 'tube', lines })).toBe(groupLines(lines).length);
   });
 });

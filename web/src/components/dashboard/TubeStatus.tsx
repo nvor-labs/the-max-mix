@@ -21,7 +21,8 @@ export const LINE_ROW_HEIGHT = 34;
 /**
  * Every line's status, at the bottom of the rail under the notices. On the Tube, in TfL's colours and Johnston: a line
  * with something wrong is named on its own row; quiet lines sharing a status are one row of their colours, at the
- * bottom. On New York's subway, in Helvetica: each status is a row of its lines' bullets, wrapping onto more rows.
+ * bottom. On New York's subway, in Helvetica: a column of each status's lines' bullets, wrapping onto more rows, and a
+ * column of the statuses.
  */
 export default function TubeStatus({ network, lines }: Readonly<TubeStatusProps>) {
   const t = useT();

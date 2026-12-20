@@ -143,8 +143,8 @@ export function groupLines(
   );
 }
 
-/** How many subway bullets fit across one of the panel's rows, beside its status. */
-export const BULLETS_PER_ROW = 8;
+/** How many subway bullets the panel puts across one of its rows, leaving the statuses a column of their own. */
+export const BULLETS_PER_ROW = 6;
 
 /** How many of the panel's rows its groups take: one each on the Tube; on the subway, a row per BULLETS_PER_ROW lines. */
 export function statusRowCount({ network, lines }: TubeStatusProps): number {
