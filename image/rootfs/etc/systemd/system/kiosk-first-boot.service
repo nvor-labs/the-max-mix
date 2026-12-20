@@ -7,7 +7,9 @@ Description=THE MAX MIX data partition and first boot
 DefaultDependencies=no
 Requires=dev-disk-by\x2dpartlabel-data.device
 After=dev-disk-by\x2dpartlabel-data.device dev-disk-by\x2dpartlabel-autoboot.device systemd-remount-fs.service
-Before=data.mount local-fs.target shutdown.target
+# Before the disk check too, not only the mount after it: run together, whichever opens the partition second can fail,
+# and a reset would then leave the old owner's /data in place until a later boot.
+Before=systemd-fsck@dev-disk-by\x2dpartlabel-data.service data.mount local-fs.target shutdown.target
 Conflicts=shutdown.target
 
 [Service]
