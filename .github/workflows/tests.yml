@@ -16,19 +16,7 @@ permissions:
   contents: read
 
 jobs:
-  # A push that only changes screenshot baselines reruns just the e2e and visual tests, once the unit tests passed on
-  # the previous commit (see baseline-only.yml).
-  baseline-only:
-    uses: ./.github/workflows/baseline-only.yml
-    permissions:
-      actions: read
-      contents: read
-    with:
-      ignore: '^(e2e /|visual$|screenshots$)'
-
   tests:
-    needs: baseline-only
-    if: ${{ !cancelled() && needs.baseline-only.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -69,8 +57,7 @@ jobs:
           if-no-files-found: ignore
 
   # The visual tests: one component at a time in Chrome, each compared with its screenshot in __screenshots__ beside its
-  # test (vitest.config.ts). A push that only changes those screenshots runs this again, so it does not wait for
-  # baseline-only.
+  # test (vitest.config.ts).
   visual:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -134,8 +121,6 @@ jobs:
   # The phone's half of the setup wizard, built and packed as a release publishes it (release.yml's wizard job), so a
   # broken build or archive is caught here and not at a release.
   wizard:
-    needs: baseline-only
-    if: ${{ !cancelled() && needs.baseline-only.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

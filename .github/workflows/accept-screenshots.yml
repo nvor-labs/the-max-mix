@@ -2,8 +2,8 @@ name: Accept screenshots
 
 # Commits a pull request's new screenshots, as the Tests workflow's visual job drew them, as its baselines when someone
 # adds the accept-screenshots label, without running CI again. The logic is shared: see
-# nvorkinn/.github/.github/workflows/accept-screenshots.yml. `paths` is the pattern baseline-only.yml uses, and
-# `approve` is as in all-checks.yml.
+# nvorkinn/.github/.github/workflows/accept-screenshots.yml. `paths` matches the visual tests' baselines, and `approve`
+# is as in all-checks.yml.
 on:
   pull_request:
     # cspell:ignore labeled (GitHub's name for the event)

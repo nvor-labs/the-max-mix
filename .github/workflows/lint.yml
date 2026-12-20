@@ -16,21 +16,11 @@ permissions:
   contents: read
 
 jobs:
-  # A push that only changes e2e screenshot baselines skips Lint, once it passed on the previous commit (see
-  # baseline-only.yml).
-  baseline-only:
-    uses: ./.github/workflows/baseline-only.yml
-    permissions:
-      actions: read
-      contents: read
-
   # The pre-commit hook's checks (lint-staged.config.ts) over every file, apart from ESLint, plus the whole-project checks
   # a hook on staged files can't do (knip, unused CSS, the image lists, actionlint). Each check is its own step and runs
   # even when an earlier one failed, so one run shows every failure.
   lint:
     name: Lint
-    needs: baseline-only
-    if: ${{ !cancelled() && needs.baseline-only.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # A new version also needs its SHA-256 in the install step below.
@@ -119,8 +109,6 @@ jobs:
   # The slow, type-aware checks: ESLint (its rules read TypeScript's types) and the TypeScript build.
   type-aware:
     name: Type-aware lint
-    needs: baseline-only
-    if: ${{ !cancelled() && needs.baseline-only.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
