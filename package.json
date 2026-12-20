@@ -70,7 +70,7 @@
     "html-entities": "2.6.0",
     "husky": "^9.1.7",
     "jsdom": "^31.0.1",
-    "knip": "6.56.2",
+    "knip": "6.57.0",
     "lint-staged": "^17.6.3",
     "lockfile-lint": "5.1.1",
     "markdownlint-cli2": "0.25.0",
