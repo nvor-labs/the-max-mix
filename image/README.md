@@ -57,6 +57,26 @@ Mac's clipboard and `it2dl` downloads a file or folder to the Mac. To move to a 
 copies a command, its prompt and its output with `it2copy` (`some command |& cpc`), and `cpm`, the same as a Markdown
 code block.
 
+## The screen over VNC
+
+`sudo kiosk-vnc` shows what the touchscreen shows over VNC, and takes clicks and keys, for as long as the command runs.
+It has [wayvnc](https://github.com/any1/wayvnc) ask Cage for the screen as the `kiosk` user, on the Pi's own
+127.0.0.1:5900 and with no password, so it is reached through the SSH session that started it:
+
+```sh
+npm run kiosk-vnc -- the-max-mix-2   # or: ssh -L 5901:127.0.0.1:5900 admin@the-max-mix-2 sudo kiosk-vnc
+```
+
+Then open `vnc://localhost:5901` in a VNC viewer. Ctrl-C ends it, and so does losing the SSH session: the command stops
+wayvnc when its input closes. Nothing else starts wayvnc. Its package enables a server of its own, which listens on
+every network, and [units.txt](units.txt) masks it.
+
+- It turns the screen on first. A DSI screen that goes to sleep again is no screen to Cage, so wayvnc ends and the
+  command with it: run it again.
+- It costs nothing while it does not run. While it does, wayvnc copies and compresses the screen each time it changes.
+- Not tried on a Pi yet: wayvnc with Cage (Cage has the protocols it needs), the forwarded port through Tailscale SSH,
+  and macOS's own Screen Sharing, which may want a password. TigerVNC and RealVNC's viewers take a server without one.
+
 ## The Pi's own settings
 
 `/data/the-max-mix/kiosk.env` holds what differs from one Pi to the next, as `KEY=value` lines (a systemd

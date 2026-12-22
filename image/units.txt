@@ -43,6 +43,13 @@ enable ssh.service
 enable tailscaled.service
 enable kiosk-ssh-keys.timer
 
+# wayvnc's package enables a VNC server of its own, which listens on every network and signs in with an account's
+# password. The kiosk has neither use for it nor a password: kiosk-vnc runs wayvnc itself, on 127.0.0.1, for as long as
+# an SSH session wants it. The other two units belong to that service: one makes its keys, in /etc, which is read-only.
+mask wayvnc.service
+mask wayvnc-control.service
+mask wayvnc-generate-keys.service
+
 # Spotify Soloist, fetched onto /data: its terms keep it out of the image, and each build expires after 90 days
 enable kiosk-soloist-update.timer
 

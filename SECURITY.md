@@ -44,7 +44,11 @@ THE MAX MIX is a client-only app: static files that run in the browser. The kios
   rules. The Release workflow refuses a tag that is not on `main`. The `kiosk` user has no password, no `sudo` and no
   SSH; Chromium keeps its sandbox enabled. The `admin` account has no password either: SSH lets it in by key only (the
   keys of the GitHub account `kiosk-ssh-keys.service` names, fetched by its timer), and it has `sudo`. Whoever can add a
-  key to that GitHub account can log in to the Pi.
+  key to that GitHub account can log in to the Pi. wayvnc is in the image, and nothing
+  starts it but `sudo kiosk-vnc`: its package's own service, which listens on every network, is masked. That command
+  shows the screen over VNC and takes clicks and keys, on 127.0.0.1:5900 with no password, until the SSH session that
+  started it ends. So whoever can sign in with `sudo` can watch and use the kiosk, as they could already, and while
+  it runs so can any program on the Pi.
 - **The app is public static code.** Anyone who runs it can sign in with their own Spotify account, and each browser
   keeps its own login; a shared browser profile is a shared login. Only addresses registered as redirect URIs in the
   Spotify dashboard can sign in.
