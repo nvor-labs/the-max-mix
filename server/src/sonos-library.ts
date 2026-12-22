@@ -5,6 +5,7 @@
 // (sonos-events.ts) come in through sonos-listener.ts on SONOS_LISTENER_PORT, which hands them to the library.
 import { MetaDataHelper, ServiceEvents, SonosDevice, SonosDeviceDiscovery, SonosEventListener } from '@svrooij/sonos';
 import { KIOSK_NAME } from './kiosk-name.ts';
+import { canSearchNetwork } from './multicast.ts';
 import type { SonosEventSource, SonosService, SonosSpeaker } from './sonos-events.ts';
 import { DEFAULT_LISTENER_PORT, SonosEventServer } from './sonos-listener.ts';
 import { fetchArt, formatTime, NOW_NEXT, parseTime, SonosError, spotifyTrackUri } from './sonos-shared.ts';
@@ -36,6 +37,8 @@ async function readZoneGroups(): Promise<ZoneGroups> {
       known.speaker = null;
     }
   }
+  // Without a network the library's search would throw where nothing catches it, and end the service.
+  if (!(await canSearchNetwork())) throw new SonosError('The Pi is not on the home network.');
   const found = await new SonosDeviceDiscovery().SearchOne(DISCOVERY_SECONDS);
   const groups = await new SonosDevice(found.host, found.port).GetZoneGroupState();
   known.speaker = { host: found.host, port: found.port };

@@ -8,6 +8,8 @@ const fake = vi.hoisted(() => {
   return {
     calls: [] as string[],
     searches: 0,
+    // Whether the Pi is on a network a search can go out on.
+    isOnline: true,
     // Hosts that do not answer, to make the library search the network again.
     down: new Set<string>(),
     meta,
@@ -37,6 +39,7 @@ const fake = vi.hoisted(() => {
     }
   };
 });
+vi.mock('./multicast.ts', () => ({ canSearchNetwork: () => Promise.resolve(fake.isOnline) }));
 vi.mock('./sonos-listener.ts', () => ({
   DEFAULT_LISTENER_PORT: 6329,
   SonosEventServer: class {
@@ -232,6 +235,7 @@ describe('sonos-library', () => {
     fake.batches.length = 0;
     fake.isQueueFailing = false;
     fake.searches = 0;
+    fake.isOnline = true;
     fake.down.clear();
     fake.meta = { Title: 'Song', Artist: 'Band', TrackUri: `x-sonos-spotify:${URI}`, AlbumArtUri: '/getaa?s=1' };
     fake.state = 'PLAYING';
@@ -315,6 +319,15 @@ describe('sonos-library', () => {
     fake.down.add('lounge.lan');
     await library.groups();
     expect(fake.searches).toBe(2);
+  });
+
+  it('starts no search without a network, where the library’s would end the service, and one once it is back', async () => {
+    fake.isOnline = false;
+    await expect(library.groups()).rejects.toThrow('The Pi is not on the home network.');
+    expect(fake.searches).toBe(0);
+    fake.isOnline = true;
+    await expect(library.groups()).resolves.toHaveLength(2);
+    expect(fake.searches).toBe(1);
   });
 
   it('says what the room’s group plays', async () => {
