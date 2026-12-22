@@ -24,8 +24,28 @@ const MAX_MESSAGE = 2000;
 const JOURNALCTL = '/usr/bin/journalctl';
 /** The root services that update and check the Pi, whose lines a failure carries. */
 const UPDATE_UNITS = ['kiosk-update.service', 'kiosk-update-nightly.service', 'kiosk-health.service'];
-/** The kiosk's own services, whose warnings and errors a report carries: the system's, and the kiosk user's. */
-const KIOSK_UNITS = 'kiosk*';
+/**
+ * The kiosk's own services, whose warnings and errors a report carries: the system's, and the kiosk user's. They are named
+ * one by one, as journalctl looks a pattern up among every unit in the journal, and there are thousands: each Bluetooth
+ * ping (kiosk-bt-ping@.service, the one left out) is a unit of its own. `kiosk*` took it over 45 seconds on a Pi.
+ */
+const KIOSK_UNITS = [
+  'kiosk.service',
+  'kiosk-app.service',
+  'kiosk-boot-firmware.service',
+  'kiosk-first-boot.service',
+  'kiosk-health.service',
+  'kiosk-health-fallback.service',
+  'kiosk-persist.service',
+  'kiosk-reset.service',
+  'kiosk-restart.service',
+  'kiosk-soloist-update.service',
+  'kiosk-ssh-keys.service',
+  'kiosk-tailscale-join.service',
+  'kiosk-update.service',
+  'kiosk-update-nightly.service',
+  'kiosk-var-lib.service'
+];
 const KIOSK_USER_UNIT = 'kiosk-server.service';
 /** How long before a failure's time its run's lines start: the run, or the rollback, takes less than this. */
 const BEFORE_MS = 30 * 60_000;
@@ -97,6 +117,8 @@ function levelOf(priority: number): LogLine['level'] {
 interface Entry {
   line: LogLine;
   cursor: string | null;
+  /** When it was logged, in microseconds since the epoch, as its cursor has it too. */
+  micros: number;
 }
 
 function parseEntries(text: string): Entry[] {
@@ -122,7 +144,7 @@ function parseEntries(text: string): Entry[] {
     const unit = entry['_SYSTEMD_USER_UNIT'] ?? entry['_SYSTEMD_UNIT'];
     if (typeof unit === 'string') parsed.unit = unit;
     const cursor = entry['__CURSOR'];
-    entries.push({ line: parsed, cursor: typeof cursor === 'string' ? cursor : null });
+    entries.push({ line: parsed, cursor: typeof cursor === 'string' ? cursor : null, micros });
   }
   return entries;
 }
@@ -173,7 +195,7 @@ export function errorJournalArgs(since: number | null): string[] {
     '--quiet',
     '--priority=warning',
     `--lines=${MAX_ERRORS}`,
-    `--unit=${KIOSK_UNITS}`,
+    ...KIOSK_UNITS.map(unit => `--unit=${unit}`),
     `--user-unit=${KIOSK_USER_UNIT}`,
     ...(since === null ? [] : [`--since=${journalTime(since)}`])
   ];
@@ -221,10 +243,18 @@ export interface HealthSources {
   tailscale: () => Promise<TailscaleState>;
 }
 
+/** The entries after the one with the cursor `sent`; when it isn't among them, those logged after its time. */
+function entriesAfter(entries: Entry[], sent: string): Entry[] {
+  const index = entries.findIndex(entry => entry.cursor === sent);
+  if (index !== -1) return entries.slice(index + 1);
+  const time = /;t=([\da-f]+)/.exec(sent)?.[1];
+  return time === undefined ? entries : entries.filter(entry => entry.micros > Number.parseInt(time, 16));
+}
+
 /**
  * The errors since the last one sent. Before any was, only those since this service started: not the whole journal, and
- * nothing from a version that didn't know its errors would leave the Pi. When the last one sent is not among the newest
- * MAX_ERRORS, all of those are newer than it.
+ * nothing from a version that didn't know its errors would leave the Pi. The last one sent may be gone from the journal,
+ * or in the folder of another machine ID (machine-id.ts), with only older lines than it in the one in use.
  */
 async function newErrors(sources: HealthSources): Promise<Pick<HealthReport, 'errors' | 'errors_cursor'>> {
   const sent = await sources.errorsSent();
@@ -235,7 +265,7 @@ async function newErrors(sources: HealthSources): Promise<Pick<HealthReport, 'er
     // The report is still worth sending without them.
     return { errors_cursor: null };
   }
-  const fresh = sent === null ? entries : entries.slice(entries.findIndex(entry => entry.cursor === sent) + 1);
+  const fresh = sent === null ? entries : entriesAfter(entries, sent);
   return { errors: fresh.map(entry => entry.line), errors_cursor: fresh.at(-1)?.cursor ?? null };
 }
 
