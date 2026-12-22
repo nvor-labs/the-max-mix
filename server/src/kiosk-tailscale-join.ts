@@ -68,7 +68,7 @@ export function keyFile(folder: string): { write: (key: string) => Promise<strin
  */
 export async function tailscaleUp(file: string, run: Run): Promise<number> {
   const result = await run(
-    ['/usr/bin/tailscale', 'up', `--auth-key=file:${file}`, '--ssh', '--timeout=30s'],
+    ['/usr/bin/tailscale', 'up', `--auth-key=file:${file}`, '--ssh=true', '--timeout=30s'],
     '',
     UP_TIMEOUT_MS
   );

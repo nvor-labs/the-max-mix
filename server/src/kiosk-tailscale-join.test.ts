@@ -233,7 +233,7 @@ describe('tailscaleUp', () => {
           '/usr/bin/tailscale',
           'up',
           '--auth-key=file:/run/kiosk-tailscale-join/auth-key',
-          '--ssh',
+          '--ssh=true',
           '--timeout=30s'
         ],
         stdin: '',
