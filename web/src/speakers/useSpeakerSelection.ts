@@ -29,7 +29,7 @@ import {
 } from '../sonos/kiosk';
 import type { PiSonosGroup } from '../sonos/kiosk';
 import { getDevices } from '../spotify/api';
-import { getSpotifyRetryDelay, recordSpotifyRetryAfter, SpotifyApiError } from '../spotify/http';
+import { getSpotifyRetryDelay, recordSpotifyRetryAfter, screenMessage, SpotifyApiError } from '../spotify/http';
 import { getKnownSpeakers } from '../spotify/knownDevices';
 import type { SpotifyDevice } from '../types';
 import { debugLog } from '../utils/debugLog';
@@ -426,7 +426,7 @@ export function useSpeakerSelection({
       return true;
     } catch (caught) {
       if (caught instanceof SpotifyApiError) recordSpotifyRetryAfter(caught);
-      setError(errorMessage(caught));
+      setError(screenMessage(caught));
       return false;
     } finally {
       setSaving(false);

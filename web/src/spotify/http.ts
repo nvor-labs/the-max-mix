@@ -5,10 +5,10 @@ import { errorMessage } from '../utils/errorMessage';
 /** Error with the HTTP status of the failing Spotify call; `retryAfter` is in seconds (0 when none was given). */
 export class SpotifyApiError extends Error {
   /**
-   * The message without Spotify's own explanation, which this app can't vouch for: it could name a song or a search. It is
-   * for what leaves the tablet, the health report and the errors copied to the Pi's journal, which go in it too.
+   * Spotify's own explanation, or ''. It isn't in the message, which is logged, and the log leaves the tablet in its health
+   * report: this app can't vouch that it names no song or search. screenMessage puts it on the screen.
    */
-  ownWords: string;
+  spotifySays: string;
   status: number;
   retryAfter: number;
   retryAt: number;
@@ -20,18 +20,20 @@ export class SpotifyApiError extends Error {
     retryAt = Date.now() + retryAfter * 1000,
     spotifySays = ''
   ) {
-    super(spotifySays ? `${message} Spotify says: ${spotifySays}` : message);
+    super(message);
     this.name = 'SpotifyApiError';
-    this.ownWords = message;
+    this.spotifySays = spotifySays;
     this.status = status;
     this.retryAfter = retryAfter;
     this.retryAt = retryAt;
   }
 }
 
-/** What went wrong, for what leaves the tablet: errorMessage, without Spotify's own explanation (SpotifyApiError). */
-export const ownWords = (thrown: unknown): string =>
-  thrown instanceof SpotifyApiError ? thrown.ownWords : errorMessage(thrown);
+/** What went wrong, for the screen only: errorMessage, with Spotify's own explanation when it gave one. */
+export const screenMessage = (thrown: unknown): string =>
+  thrown instanceof SpotifyApiError && thrown.spotifySays
+    ? `${thrown.message} Spotify says: ${thrown.spotifySays}`
+    : errorMessage(thrown);
 
 const MAX_TIMER_DELAY = 2_147_483_647;
 

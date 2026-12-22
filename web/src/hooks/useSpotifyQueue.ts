@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getQueue } from '../spotify/api';
-import { getSpotifyRetryDelay, recordSpotifyRetryAfter, SpotifyApiError } from '../spotify/http';
+import { getSpotifyRetryDelay, recordSpotifyRetryAfter, screenMessage, SpotifyApiError } from '../spotify/http';
 import type { Track } from '../types';
 import { errorMessage } from '../utils/errorMessage';
 import { useLogChanges } from './useLogChanges';
@@ -66,8 +66,9 @@ export function useSpotifyQueue({
     document.addEventListener('visibilitychange', follow);
     return () => document.removeEventListener('visibilitychange', follow);
   }, []);
-  const [queueError, setQueueError] = useState<string | null>(null);
-  useLogChanges(queueError, 'queue');
+  // The screen says all of it; the log, which leaves the tablet, only what the app itself says (SpotifyApiError).
+  const [queueError, setQueueError] = useState<{ shown: string; logged: string } | null>(null);
+  useLogChanges(queueError?.logged, 'queue');
   // Opening the queue reads it at once, as the timer behind it is slow while another device plays (adjusted during
   // render, not in an effect).
   const [wasShown, setWasShown] = useState(shown);
@@ -115,7 +116,7 @@ export function useSpotifyQueue({
         failures = 0;
       } catch (caught) {
         if (isCancelled()) return;
-        setQueueError(errorMessage(caught));
+        setQueueError({ shown: screenMessage(caught), logged: errorMessage(caught) });
         setQueueStatus('error');
         if (caught instanceof SpotifyApiError) recordSpotifyRetryAfter(caught);
         delay = Math.max(Math.min(60_000, base * 2 ** ++failures), getSpotifyRetryDelay());
@@ -148,7 +149,7 @@ export function useSpotifyQueue({
   return {
     tracks: kioskQueue ?? queue,
     status: kioskQueue ? ('ready' as const) : status,
-    error: kioskQueue ? null : queueError,
+    error: kioskQueue ? null : (queueError?.shown ?? null),
     /** Reads the queue again at once. */
     reload: () => setQueueRequestVersion(request => request + 1),
     /** The queue as it is now: the kiosk player's, or else a fresh read of Spotify's (the last one, if that fails). */
