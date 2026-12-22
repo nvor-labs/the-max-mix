@@ -121,7 +121,14 @@ export const getJson: GetJson = async (url, headers = {}, signal) => {
     throw new HttpError(host, response.status, wait);
   }
   // Some of these services answer JSON as text/html or text/plain, so the body is parsed by hand.
-  return JSON.parse(await cappedText(response, host)) as unknown;
+  const body = await cappedText(response, host);
+  try {
+    return JSON.parse(body) as unknown;
+  } catch {
+    // The parser's own error quotes the answer, which names the song, and the failure is logged (lyrics.ts): the log's
+    // warnings leave the Pi in the health report.
+    throw new Error(`${host} answered something that is not JSON`);
+  }
 };
 
 export const record = (value: unknown): Record<string, unknown> =>

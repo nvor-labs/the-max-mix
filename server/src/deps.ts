@@ -7,7 +7,7 @@ import type { MonitorSnapshot } from './bluetooth-monitor.ts';
 import type { BluetoothDevice, ConnectResult as BluetoothConnectResult } from './bluetooth.ts';
 import type { CameraMode, Viewer } from './camera.ts';
 import type { HandoverStore } from './handover.ts';
-import type { HealthReport } from './health-report.ts';
+import type { HealthReport, HealthTaken } from './health-report.ts';
 import type { HotspotInfo, HotspotStatus } from './hotspot.ts';
 import type { UpdateStatus } from './image-update.ts';
 import type { ConfigRequest, LightsStatus, SetRequest, SetResult } from './lights.ts';
@@ -47,10 +47,10 @@ export interface Deps {
   heartbeatAge: () => number | null;
   /** The updater (image-update.ts). */
   updates: { status: () => Promise<UpdateStatus> };
-  /** The health report, and keeping the time of the failure a taken report carried (health-report.ts). */
+  /** The health report, and keeping what a taken one carried: a failure, and how far its errors went (health-report.ts). */
   healthReport: {
     read: () => Promise<HealthReport>;
-    ack: (at: string) => Promise<void>;
+    ack: (taken: HealthTaken) => Promise<void>;
   };
   log: (entry: AppLog) => void;
   /** Writes a Content-Security-Policy violation to the journal (POST /csp-report). */

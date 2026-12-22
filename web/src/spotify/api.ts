@@ -72,12 +72,9 @@ async function spotifyFetch(endpoint: string, options: { method?: string; body?:
     const message = MESSAGES[response.status] || `Spotify request failed (${response.status}).`;
     // A 403 has several causes (Premium, app access, a command the player refuses); Spotify says which.
     const reason = response.status === 403 ? await spotifyReason(response) : '';
-    throw new SpotifyApiError(
-      reason ? `${message} Spotify says: ${reason}` : message,
-      response.status,
-      retryAfter,
-      retryAt
-    );
+    // For the debug console, where the player's problem has only the app's own words (ownWords).
+    if (reason) debugLog('warn', 'spotify', `Spotify says: ${reason}`);
+    throw new SpotifyApiError(message, response.status, retryAfter, retryAt, reason);
   }
   // A player command (anything but a read) answers 204, or 200 with an opaque id as plain text: its body is not
   // data, and parsing it as JSON would turn a command that worked into an error.

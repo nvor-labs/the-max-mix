@@ -27,13 +27,15 @@ export function startKioskWatch(): () => void {
   }, HEARTBEAT_MS);
 
   // Errors and Content-Security-Policy violations only (from the start of the page), each once: a repeat of the last
-  // entry bumps its counter, not its id. The kiosk service writes at most 30 lines a minute.
+  // entry bumps its counter, not its id. The kiosk service writes at most 30 lines a minute. What is copied leaves the
+  // tablet in its health report (countdown/health.ts), so it must never name what plays or was searched for: the HTTP
+  // log's failed calls stay here, with their URLs.
   let lastId = 0;
   const copyErrors = () => {
     for (const entry of getDebugEntries()) {
       if (entry.id <= lastId) continue;
       lastId = entry.id;
-      if (entry.level === 'error' || entry.source === 'csp') {
+      if ((entry.level === 'error' && entry.source !== 'http') || entry.source === 'csp') {
         send('/log', { level: entry.level, source: entry.source, message: entry.message });
       }
     }

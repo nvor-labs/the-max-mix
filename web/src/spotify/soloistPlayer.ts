@@ -8,6 +8,7 @@
 // take playback away from the phone; the app sends those through the Web API to the active device instead.
 
 import type { RepeatMode, Track } from '../types';
+import { debugLog } from '../utils/debugLog';
 import { KIOSK_SERVICE } from '../utils/kioskService';
 import { getDevices } from './api';
 import { getSpotifyRetryDelay, isSpotifyQuotaExceeded } from './http';
@@ -582,7 +583,10 @@ export class SoloistPlayer {
         return;
       }
       case 'error': {
-        this.#reject(text(message['message']) ?? 'The kiosk player refused that.');
+        // Its own words stay in the debug console: they could name what plays, and the message goes in the health report.
+        const said = text(message['message']);
+        if (said) debugLog('warn', 'soloist', `The kiosk player says: ${said}`);
+        this.#reject('The kiosk player refused that.');
         return;
       }
       default: {

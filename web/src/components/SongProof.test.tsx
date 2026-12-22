@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
+import { SpotifyApiError } from '../spotify/http';
 import { deferred } from '../test/deferred';
+import { getDebugEntries } from '../utils/debugLog';
 import SongProof from './SongProof';
 
 const proof = vi.hoisted(() => ({ findRandomTrack: vi.fn(), playingTrackIdOf: vi.fn(), pauseFor: vi.fn() }));
@@ -10,6 +12,14 @@ vi.mock('../spotify/songProof', () => ({ playingTrackIdOf: proof.playingTrackIdO
 describe('SongProof', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('logs a failed search in the app’s own words, as the log goes in the health report', async () => {
+    proof.findRandomTrack.mockRejectedValue(new SpotifyApiError('Refused.', 403, 0, 0, 'Bad query: dancing queen'));
+    const onGiveUp = vi.fn();
+    render(<SongProof spotifyId="olav" onProven={vi.fn()} onGiveUp={onGiveUp} />);
+    await waitFor(() => expect(onGiveUp).toHaveBeenCalledOnce());
+    expect(getDebugEntries().at(-1)?.message).toBe('Could not pick a random song: Refused.');
   });
 
   it('shows a song without artists by its title alone', async () => {

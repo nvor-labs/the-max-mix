@@ -431,7 +431,14 @@ describe('spotify/api', () => {
       await expect(api.play()).rejects.toMatchObject({
         status: 403,
         message:
-          'Spotify denied this action. Check Premium, app access, and device restrictions. Spotify says: Player command failed: Premium required'
+          'Spotify denied this action. Check Premium, app access, and device restrictions. Spotify says: Player command failed: Premium required',
+        // What leaves the tablet (the health report, the Pi's journal) has none of Spotify's words.
+        ownWords: 'Spotify denied this action. Check Premium, app access, and device restrictions.'
+      });
+      // On the tablet, the debug console has them. Only errors are copied to the Pi's journal.
+      expect(getDebugEntries().at(-1)).toMatchObject({
+        level: 'warn',
+        message: 'Spotify says: Player command failed: Premium required'
       });
     });
 

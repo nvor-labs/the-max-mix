@@ -16,7 +16,7 @@ import { Camera } from './camera.ts';
 import { isAnsweringPing } from './classic-ping.ts';
 import type { Deps } from './deps.ts';
 import { handoverFile } from './handover.ts';
-import { readHealthReport, reportedFile, updateJournal } from './health-report.ts';
+import { errorJournal, readHealthReport, reportedFile, updateJournal } from './health-report.ts';
 import { callService, followEntities, sessionFile } from './home-assistant.ts';
 import { listenForHotspot } from './hotspot-portal.ts';
 import { Hotspot } from './hotspot.ts';
@@ -47,6 +47,7 @@ import { setTimezone } from './timezone.ts';
 import { attachUpdateSocket } from './update-socket.ts';
 import type { Update } from './update-socket.ts';
 import { runUpdate } from './update.ts';
+import { readVitals } from './vitals.ts';
 import { CHECK_MS, chromiumPid, monotonicNow, stopChromium, Watchdog } from './watchdog.ts';
 
 /** How long after a new time zone the session restarts, so the app hears its answer first. */
@@ -121,6 +122,8 @@ export function serveSpeakers(
     lightsSessionFile: string;
     /** Where the time of the last failure reported is kept (health-report.ts). */
     healthReportedFile: string;
+    /** Where the journal cursor of the last error reported is kept (health-report.ts). */
+    healthErrorsFile: string;
     /** Where the device that finished its setup is kept (setup-done.ts). */
     setupDoneFile: string;
     /** Gets what to stop before the service ends: the setup hotspot and the tablet's stream. */
@@ -140,6 +143,8 @@ export function serveSpeakers(
   };
   const runAnUpdate: Update = update ?? ((send, signal) => runUpdate(send, signal, installedUpdate));
   const reported = reportedFile(deps.healthReportedFile);
+  const errorsSent = reportedFile(deps.healthErrorsFile);
+  const startedAt = Date.now();
   const setupDone = setupDoneFile(deps.setupDoneFile);
   let lastBeat: number | null = null;
   const watchdog = new Watchdog({
@@ -219,9 +224,17 @@ export function serveSpeakers(
         readHealthReport({
           history: () => updateHistory({ readText }),
           journal: updateJournal,
-          reported: reported.read
+          reported: reported.read,
+          errors: errorJournal,
+          errorsSent: errorsSent.read,
+          startedAt,
+          vitals: () => readVitals(),
+          tailscale: () => tailscaleState(runCommand)
         }),
-      ack: reported.write
+      ack: async ({ at, cursor }) => {
+        if (at !== undefined) await reported.write(at);
+        if (cursor !== undefined) await errorsSent.write(cursor);
+      }
     },
     app: appFiles(deps.appFolder, deps.kioskName),
     handover: handoverFile(deps.handoverFile),

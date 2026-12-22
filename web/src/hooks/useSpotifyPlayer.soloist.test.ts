@@ -706,7 +706,7 @@ describe('useSpotifyPlayer drives the kiosk player', () => {
     await act(async () => {
       expect(await result.current.togglePlay()).toBe(false);
     });
-    expect(result.current.error).toBe('Player not ready');
+    expect(result.current.error).toBe('The kiosk player refused that.');
     expect(result.current.playbackState?.is_playing).toBe(true);
     expect(socket.sent.slice(asked)).toEqual([
       { type: 'command', command: 'pause' },

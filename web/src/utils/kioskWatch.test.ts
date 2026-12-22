@@ -54,6 +54,14 @@ describe('startKioskWatch', () => {
     ]);
   });
 
+  it('keeps the failed calls of the HTTP log to itself, as their URLs hold what was searched for', () => {
+    stop = startKioskWatch();
+    debugLog('error', 'http', '✕ GET https://api.spotify.com/v1/search?q=abba failed after 12 ms: Failed to fetch');
+    debugLog('error', 'player', 'Could not reach Spotify.');
+    const bodies = fetchMock.mock.calls.map(([, init]) => JSON.parse((init as RequestInit).body as string) as unknown);
+    expect(bodies).toEqual([{ level: 'error', source: 'player', message: 'Could not reach Spotify.' }]);
+  });
+
   it('stays quiet when the kiosk service does not answer', async () => {
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
     const warn = vi.spyOn(console, 'warn');

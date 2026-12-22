@@ -18,6 +18,8 @@ import { useWifiAtStart } from '../hooks/useWifiAtStart';
 import { reloadApp } from '../utils/reloadApp';
 import { useLyrics } from '../hooks/useLyrics';
 import { useIsOffline } from '../hooks/useOnlineStatus';
+import { useShareStatus } from '../countdown/status';
+import type { AppStatus } from '../countdown/status';
 import { peopleOnKiosk, switchPerson } from '../spotify/auth';
 import { reloadSettings } from '../spotify/settings';
 import { getKioskSonosLeader, playOnSonosRoom } from '../sonos/kiosk';
@@ -75,6 +77,9 @@ import SpotifyTab from './SpotifyTab';
 
 /** The minute it is now; the tab bar's clock changes only when this does. */
 const currentMinute = () => Math.floor(Date.now() / 60_000);
+
+/** The screen's states as the debug console's status says them. */
+const SCREEN_STATES: Record<AppStatus['screen'], string> = { awake: 'Awake', dimmed: 'Dimmed', asleep: 'Asleep' };
 
 /** The problems of the kiosk's player itself: until it is ready, they are what the player says. */
 const SOLOIST_RECOVERIES = new Set<PlaybackProblem['recovery']>(['soloist-key', 'pick-on-phone', 'reconnect']);
@@ -327,10 +332,23 @@ export default function TabletView() {
     const tiles = bikes ? bikeMapTiles() : bikeTiles;
     if (!sameTiles(tiles, bikeTiles)) setBikeTiles(tiles);
   }
-  let screenState = 'Awake';
-  if (sleep.asleep) screenState = 'Asleep';
-  else if (sleep.dimmed) screenState = 'Dimmed';
-  const screenStatus = `${screenState}, wake lock ${sleep.wakeLock}`;
+  let screenState: AppStatus['screen'] = 'awake';
+  if (sleep.asleep) screenState = 'asleep';
+  else if (sleep.dimmed) screenState = 'dimmed';
+  // What the kiosk is doing: the debug console's status below says it, and the health report sends it
+  // (countdown/health.ts), so it says whether something plays and never what.
+  const status: AppStatus = {
+    spotify_signed_in: isAuthenticated,
+    player_ready: soloistReady,
+    player_active: isPlayerActive,
+    active_device: playbackState?.device?.name || null,
+    playing: isPlaying || podcastPlayer.isPlaying,
+    // Until the group was read, it goes by the room that leads it.
+    sonos_group: followingSonos ? (sonos.name ?? getKioskSonosLeader()) : null,
+    screen: screenState,
+    problem: error
+  };
+  useShareStatus(status);
 
   // Problems go to the debug console.
   useLogChanges(playerError, 'player');
@@ -843,18 +861,18 @@ export default function TabletView() {
             status={[
               ['Connection', isOffline ? 'Offline' : 'Online'],
               ['Kiosk', onKiosk ? 'Yes' : 'No'],
-              ['Signed in', isAuthenticated ? 'Yes' : 'No'],
+              ['Signed in', status.spotify_signed_in ? 'Yes' : 'No'],
               ['Playing on', speakers.playingLabel ?? playbackState?.device?.name ?? 'Nothing'],
-              ['Kiosk player', browserDeviceId ? `Ready (${browserDeviceId})` : 'Not connected'],
-              ['Kiosk player active', isPlayerActive ? 'Yes' : 'No'],
-              ['Active device', playbackState?.device?.name ?? 'None'],
-              ['Sonos', followingSonos ? `Following ${sonos.name ?? 'a group'}` : 'Not following'],
+              ['Kiosk player', status.player_ready ? `Ready (${browserDeviceId})` : 'Not connected'],
+              ['Kiosk player active', status.player_active ? 'Yes' : 'No'],
+              ['Active device', status.active_device ?? 'None'],
+              ['Sonos', status.sonos_group === null ? 'Not following' : `Following ${status.sonos_group}`],
               [
                 'Now playing',
                 currentTrack ? (currentTrack.name ?? currentTrack.title ?? currentTrack.id ?? '?') : 'Nothing'
               ],
-              ['Screen', onKiosk ? screenStatus : 'Not managed'],
-              ['Current problem', error ?? 'None']
+              ['Screen', onKiosk ? `${SCREEN_STATES[status.screen]}, wake lock ${sleep.wakeLock}` : 'Not managed'],
+              ['Current problem', status.problem ?? 'None']
             ]}
           />
         </ErrorBoundary>

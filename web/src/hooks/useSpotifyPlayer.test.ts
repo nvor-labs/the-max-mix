@@ -283,6 +283,17 @@ describe('useSpotifyPlayer', () => {
     expect(result.current.problem).toEqual({ message: 'Playback rejected', recovery });
   });
 
+  it('says what is wrong in its own words, as they go in the health report and Spotify’s could name the song', async () => {
+    mocks.api.getPlaybackState.mockResolvedValue(playing);
+    mocks.api.next.mockRejectedValue(new SpotifyApiError('Refused.', 403, 0, 0, 'Cannot skip Dancing Queen'));
+    const { result } = renderHook(() => useSpotifyPlayer());
+    await load(result);
+    await act(async () => {
+      await result.current.nextTrack();
+    });
+    expect(result.current.error).toBe('Refused.');
+  });
+
   it('refreshes without resending a skip whose reply was uncertain', async () => {
     mocks.api.getPlaybackState.mockResolvedValue(playing);
     mocks.api.next.mockRejectedValueOnce(new Error('Reply lost'));

@@ -61,8 +61,8 @@ describe('debugLog', () => {
     const violation = Object.assign(new Event('securitypolicyviolation'), {
       disposition: 'report',
       effectiveDirective: 'connect-src',
-      blockedURI: 'https://example.com/x',
-      sourceFile: 'http://127.0.0.1:7341/assets/index-1a2b3c.js',
+      blockedURI: 'https://example.com/episodes/dancing-queen.mp3?key=1',
+      sourceFile: 'http://127.0.0.1:7341/assets/index-1a2b3c.js?q=abba',
       lineNumber: 12
     });
     document.dispatchEvent(violation);
@@ -84,7 +84,7 @@ describe('debugLog', () => {
       [
         'warn',
         'csp',
-        'report: connect-src would block https://example.com/x at http://127.0.0.1:7341/assets/index-1a2b3c.js:12'
+        'report: connect-src would block https://example.com at http://127.0.0.1:7341/assets/index-1a2b3c.js:12'
       ],
       ['warn', 'csp', 'enforce: style-src-elem blocked inline code']
     ]);

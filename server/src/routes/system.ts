@@ -30,9 +30,11 @@
 //                           line each, at most 30 a minute (204; 415 for another media type; 403 from another origin)
 //   GET  /health            {"heartbeatAgeMs"}: how long ago the app last sent a heartbeat, or null; for kiosk-health
 //   GET  /health/report     the kiosk's health report (health-report.ts; countdown-api's KioskHealthReport):
-//                           {"version", "update_failure"}, with a failure until a taken report carried it
-//                           (the app's origin only)
-//   POST /health/report/ack {"at"}   countdown-server took the report carrying the failure of that time (204)
+//                           {"version", "update_failure", "vitals", "errors"}, with a failure until a taken report
+//                           carried it, and the errors since the last taken one; and for the app, "errors_cursor" (how
+//                           far the errors go, or null) and "tailscale" (as /tailscale/status) (the app's origin only)
+//   POST /health/report/ack {"at"?, "errors_cursor"?}   countdown-server took the report carrying the failure of that
+//                           time, the errors as far as that cursor, or both (204; 400 for neither)
 //   POST /registry          {"api", "deviceId", "secret"}   the app's identity on countdown-server, kept for the updater
 //                           when that is the production registry (registry.ts): 204, or 409 for another server; the
 //                           copy of the app this service serves only. A kept identity also starts
@@ -44,6 +46,7 @@ import { describeViolation, isReportType, parseCspReport } from '../csp-report.t
 import type { Deps } from '../deps.ts';
 import { MAX_HANDOVER, parseHandover } from '../handover.ts';
 import type { HandoverStore } from '../handover.ts';
+import { parseTaken } from '../health-report.ts';
 import { describeError, isFromApp, LOCAL_ORIGIN, MAX_BODY, parseJsonBody, sendJson } from '../http.ts';
 import { parseLyricsQuery } from '../lyrics.ts';
 import { parseHandedIdentity, REGISTRY_API } from '../registry.ts';
@@ -81,11 +84,11 @@ export async function postCspReport(
   response.writeHead(204).end();
 }
 
-/** POST /health/report/ack: keeps the time of the failure countdown-server took; the status to answer with. */
+/** POST /health/report/ack: keeps what countdown-server took with a report; the status to answer with. */
 export async function ackStatus(request: IncomingMessage, deps: Deps): Promise<number> {
-  const at = ((await parseJsonBody(request)) as { at?: unknown } | null)?.at;
-  if (typeof at !== 'string' || Number.isNaN(Date.parse(at))) return 400;
-  await deps.healthReport.ack(at);
+  const taken = parseTaken(await parseJsonBody(request));
+  if (taken === null) return 400;
+  await deps.healthReport.ack(taken);
   return 204;
 }
 

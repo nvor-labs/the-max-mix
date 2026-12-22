@@ -11,7 +11,7 @@ import { BluetoothError } from './bluetooth.ts';
 import type { Viewer } from './camera.ts';
 import type { Deps } from './deps.ts';
 import { dump, exchange } from './fixtures.ts';
-import type { HealthReport } from './health-report.ts';
+import type { HealthReport, HealthTaken } from './health-report.ts';
 import { HotspotError } from './hotspot.ts';
 import { isFromApp, LOCAL_ORIGIN } from './http.ts';
 import type { UpdateStatus } from './image-update.ts';
@@ -107,7 +107,19 @@ const HEALTH_REPORT: HealthReport = {
         unit: 'kiosk-update-nightly.service'
       }
     ]
-  }
+  },
+  vitals: {
+    cpu_temp_c: 61.3,
+    throttled: false,
+    under_voltage: true,
+    uptime_s: 432_010,
+    disk_free_mb: 20_480,
+    memory_available_mb: 5120,
+    wifi_rssi_dbm: -58
+  },
+  errors: [],
+  errors_cursor: null,
+  tailscale: 'joined'
 };
 
 function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFailing = false) {
@@ -132,7 +144,7 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
   const played: SonosRequest[] = [];
   const logged: AppLog[] = [];
   const cspLogged: string[] = [];
-  const taken: string[] = [];
+  const taken: HealthTaken[] = [];
   const joined: ConnectRequest[] = [];
   const forgotten: string[] = [];
   const kept: RegistryIdentity[] = [];
@@ -175,8 +187,8 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
     updates: { status: () => Promise.reject(new Error('no status expected')) },
     healthReport: {
       read: () => Promise.resolve(HEALTH_REPORT),
-      ack: at => {
-        taken.push(at);
+      ack: report => {
+        taken.push(report);
         return Promise.resolve();
       }
     },
@@ -1169,6 +1181,9 @@ describe('GET /health', () => {
 });
 
 describe('GET /health/report and POST /health/report/ack', () => {
+  const at = '2026-12-05T04:31:02.000Z';
+  const cursor = 's=a6d65bbdc4b4469dacdf64422a4cfa48;i=7;b=bbbb;m=7a1200;t=64685b8e6ebc0;x=491a06c428a77cc1';
+
   it('answers the health report to the app only, and keeps the failure the app says was taken', async () => {
     const { deps, taken } = fakes();
     const base = await start(deps);
@@ -1176,12 +1191,26 @@ describe('GET /health/report and POST /health/report/ack', () => {
     await expect(answer.json()).resolves.toEqual(HEALTH_REPORT);
     expect((await fetch(`${base}/health/report`)).status).toBe(403);
     expect((await fetch(`${base}/health/report`, { headers: { Origin: 'https://evil.example' } })).status).toBe(403);
-    const at = '2026-12-05T04:31:02.000Z';
     expect((await post(base, '/health/report/ack', { body: { at } })).status).toBe(204);
     expect((await post(base, '/health/report/ack', { body: { at: 7 } })).status).toBe(400);
     expect((await post(base, '/health/report/ack', { body: { at: 'yesterday' } })).status).toBe(400);
     expect((await post(base, '/health/report/ack', { body: { at }, origin: 'https://evil.example' })).status).toBe(403);
-    expect(taken).toEqual([at]);
+    expect(taken).toEqual([{ at }]);
+  });
+
+  it('keeps how far the errors went, with a failure or without', async () => {
+    const { deps, taken } = fakes();
+    const base = await start(deps);
+    const ack = async (body: unknown) => (await post(base, '/health/report/ack', { body })).status;
+    await expect(ack({ errors_cursor: cursor })).resolves.toBe(204);
+    await expect(ack({ at, errors_cursor: cursor })).resolves.toBe(204);
+    expect(taken).toEqual([{ cursor }, { at, cursor }]);
+    // Nothing taken, or half of it nonsense: nothing is kept.
+    const nonsense = [{}, null, { errors_cursor: 7 }, { errors_cursor: '' }, { errors_cursor: 'two\nlines' }];
+    await expect(Promise.all(nonsense.map(body => ack(body)))).resolves.toEqual([400, 400, 400, 400, 400]);
+    await expect(ack({ at: 'yesterday', errors_cursor: cursor })).resolves.toBe(400);
+    await expect(ack({ at, errors_cursor: 'x'.repeat(501) })).resolves.toBe(400);
+    expect(taken).toHaveLength(2);
   });
 });
 
