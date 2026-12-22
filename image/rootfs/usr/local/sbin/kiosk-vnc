@@ -27,7 +27,21 @@ if [[ -z $socket ]]; then
   echo "kiosk-vnc: no Wayland socket in $runtime; is the kiosk running?" >&2
   exit 1
 fi
-session=(runuser -u "$kiosk_user" -- env XDG_RUNTIME_DIR="$runtime" WAYLAND_DISPLAY="$socket")
+# As the kiosk user, through setpriv, which becomes the program it starts: the process this script holds is then wayvnc
+# itself. runuser would stay as wayvnc's parent, and a signal in the moment before it can pass one on leaves wayvnc
+# running.
+session=(setpriv --reuid "$kiosk_user" --regid "$kiosk_user" --init-groups --reset-env --
+  env XDG_RUNTIME_DIR="$runtime" WAYLAND_DISPLAY="$socket")
+
+# A wayvnc that an earlier kiosk-vnc left holds the port (that script was killed, or its SSH session died and the Pi has
+# not noticed yet): end it first, and give it up to three seconds to go.
+if pkill -u "$uid" -x wayvnc 2> /dev/null; then
+  echo 'kiosk-vnc: ended a wayvnc that was still running.' >&2
+  for ((i = 0; i < 30; i++)); do
+    pgrep -u "$uid" -x wayvnc > /dev/null 2>&1 || break
+    sleep 0.1
+  done
+fi
 
 # A DSI screen that sleeps is no output at all (kiosk-display), and wayvnc has nothing to show: turn it on first, turned
 # and scaled as the kiosk has it (screen-setup.ts writes the file as the kiosk starts). Only those two settings are
@@ -41,14 +55,17 @@ if [[ -r $screen_env ]]; then
     fi
   done < "$screen_env"
 fi
-"${session[@]}" "${screen[@]}" /usr/local/bin/kiosk-display on \
+"${session[@]}" ${screen[@]+"${screen[@]}"} /usr/local/bin/kiosk-display on \
   || echo 'kiosk-vnc: could not turn the screen on; going on with it as it is' >&2
 
+# However this script ends, wayvnc ends with it: the traps are set before it starts, and go by the shell's own list of
+# what it started.
+# shellcheck disable=SC2046 # one PID per word
+trap 'kill $(jobs -p) 2> /dev/null || true; wait 2> /dev/null || true' EXIT
+trap 'exit 0' INT TERM HUP
 # wayvnc reads no input of ours, and what it says goes to standard error, beside this script's own lines.
 "${session[@]}" wayvnc 127.0.0.1 5900 < /dev/null >&2 &
 wayvnc=$!
-trap 'kill "$wayvnc" 2> /dev/null || true; wait "$wayvnc" 2> /dev/null || true' EXIT
-trap 'exit 0' INT TERM HUP
 echo 'kiosk-vnc: showing the screen on 127.0.0.1:5900 until this session ends (Ctrl-C).' >&2
 
 # Wait for the end of the input, looking each second whether wayvnc still runs. read's status is over 128 when the
@@ -56,11 +73,12 @@ echo 'kiosk-vnc: showing the screen on 127.0.0.1:5900 until this session ends (C
 while kill -0 "$wayvnc" 2> /dev/null; do
   read -r -t 1 _ && continue
   if (($? <= 128)); then
+    echo 'kiosk-vnc: its input closed, so the session has gone; ending.' >&2
     exit 0
   fi
 done
 
 status=0
 wait "$wayvnc" || status=$?
-echo "kiosk-vnc: wayvnc ended by itself (exit $status). The screen may have gone to sleep, or another kiosk-vnc runs." >&2
+echo "kiosk-vnc: wayvnc ended by itself (exit $status). The screen may have gone to sleep, or another kiosk-vnc took over." >&2
 exit 1

@@ -68,11 +68,14 @@ npm run kiosk-vnc -- the-max-mix-2   # or: ssh -L 5901:127.0.0.1:5900 nikolai@th
 ```
 
 Then open `vnc://localhost:5901` in a VNC viewer. Ctrl-C ends it, and so does losing the SSH session: the command stops
-wayvnc when its input closes. Nothing else starts wayvnc. Its package enables a server of its own, which listens on
+wayvnc when its input closes. A session that dies without closing, as when a laptop's lid shuts, is ended by sshd after
+45 seconds (`ClientAliveInterval`); over Tailscale SSH, which is not sshd, it can take longer. The next `kiosk-vnc` ends
+a wayvnc that is still there. Nothing else starts wayvnc. Its package enables a server of its own, which listens on
 every network, and [units.txt](units.txt) masks it.
 
-- It turns the screen on first. A DSI screen that goes to sleep again is no screen to Cage, so wayvnc ends and the
-  command with it: run it again.
+- It turns the screen on first, and does not turn it off again: a screen that slept stays lit until someone touches it
+  and leaves it. A DSI screen that goes to sleep again is no screen to Cage, so wayvnc ends and the command with it:
+  run it again.
 - It costs nothing while it does not run. While it does, wayvnc copies and compresses the screen each time it changes.
 - Not tried on a Pi yet: wayvnc with Cage (Cage has the protocols it needs), the forwarded port through Tailscale SSH,
   and macOS's own Screen Sharing, which may want a password. TigerVNC and RealVNC's viewers take a server without one.
@@ -95,6 +98,7 @@ the production countdown-server for a short-lived auth key and joins the owner's
 approval in the admin console (`sudo kiosk-status` shows its state). A Pi that is not paired does not join.
 It joins with [Tailscale SSH](https://tailscale.com/kb/1193/tailscale-ssh) on, so the tailnet's access rules, not the
 Pi's SSH keys, say who signs in over the tailnet. A Pi that joined before this needs `sudo tailscale set --ssh` once.
+Those rules name the account as well: `nikolai` signs in over the tailnet only when a rule's `users` has it.
 
 Every kiosk's name is picked once, by its first boot, from the host name set in Raspberry Pi Imager, and kept in
 `/data/the-max-mix/kiosk-name` (`kioskNameFor` in [shared/src/brand.ts](../shared/src/brand.ts)): `the-max-mix-4` is
