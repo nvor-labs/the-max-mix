@@ -15,21 +15,19 @@ const KIOSK_PORT = 5900;
  */
 async function show(host: string, port: number): Promise<number> {
   const forward = `${port}:127.0.0.1:${KIOSK_PORT}`;
-  const command = [
-    '-o',
-    'ExitOnForwardFailure=yes',
-    '-L',
-    forward,
-    `nikolai@${host}`,
-    'sudo',
-    '/usr/local/sbin/kiosk-vnc'
-  ];
+  // ControlPath=none: a connection shared through ControlMaster would keep the forwarded port after this one ended.
+  const options = ['-o', 'ExitOnForwardFailure=yes', '-o', 'ControlPath=none', '-L', forward];
+  const command = [...options, `nikolai@${host}`, 'sudo', '/usr/local/sbin/kiosk-vnc'];
   // eslint-disable-next-line sonarjs/no-os-command-from-path
   const ssh = spawn('ssh', command, { stdio: 'inherit' });
   // Ctrl-C reaches ssh too, as it is in this terminal: wait for it to end rather than end before it.
   process.on('SIGINT', () => {
     console.log('Ending the session.');
   });
+  // Any other way this is told to end reaches only this process: pass it on, so that the session ends with it.
+  for (const signal of ['SIGTERM', 'SIGHUP'] as const) {
+    process.on(signal, () => ssh.kill(signal));
+  }
   return new Promise((resolve, reject) => {
     ssh.once('error', reject);
     ssh.once('close', (code, signal) => {

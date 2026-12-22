@@ -48,7 +48,9 @@ THE MAX MIX is a client-only app: static files that run in the browser. The kios
   starts it but `sudo kiosk-vnc`: its package's own service, which listens on every network, is masked. That command
   shows the screen over VNC and takes clicks and keys, on 127.0.0.1:5900 with no password, until the SSH session that
   started it ends. So whoever can sign in with `sudo` can watch and use the kiosk, as they could already, and while
-  it runs so can any program on the Pi.
+  it runs so can any program on the Pi. The package also adds a system account, `vnc`, in the groups `shadow`, `render`
+  and `video`, for that masked service: it has no password or shell of its own to sign in with, and nothing runs as
+  it.
 - **The app is public static code.** Anyone who runs it can sign in with their own Spotify account, and each browser
   keeps its own login; a shared browser profile is a shared login. Only addresses registered as redirect URIs in the
   Spotify dashboard can sign in.
