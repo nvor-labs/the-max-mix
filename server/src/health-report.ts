@@ -27,7 +27,8 @@ const UPDATE_UNITS = ['kiosk-update.service', 'kiosk-update-nightly.service', 'k
 /**
  * The kiosk's own services, whose warnings and errors a report carries: the system's, and the kiosk user's. They are named
  * one by one, as journalctl looks a pattern up among every unit in the journal, and there are thousands: each Bluetooth
- * ping (kiosk-bt-ping@.service, the one left out) is a unit of its own. `kiosk*` took it over 45 seconds on a Pi.
+ * ping (kiosk-bt-ping@.service) is a unit of its own, and so is each VNC connection (kiosk-vnc@.service). Those two are
+ * the ones left out. `kiosk*` took it over 45 seconds on a Pi.
  */
 const KIOSK_UNITS = [
   'kiosk.service',
@@ -44,7 +45,8 @@ const KIOSK_UNITS = [
   'kiosk-tailscale-join.service',
   'kiosk-update.service',
   'kiosk-update-nightly.service',
-  'kiosk-var-lib.service'
+  'kiosk-var-lib.service',
+  'kiosk-wayvnc.service'
 ];
 const KIOSK_USER_UNIT = 'kiosk-server.service';
 /** How long before a failure's time its run's lines start: the run, or the rollback, takes less than this. */
