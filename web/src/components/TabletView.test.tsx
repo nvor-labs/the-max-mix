@@ -14,6 +14,7 @@ import * as deviceConfig from '../countdown/config';
 import { getAppStatus } from '../countdown/status';
 import * as kioskLights from '../lights/kiosk';
 import { QUIET_DIM_MS } from '../hooks/useScreenSleep';
+import { clearDebugLog, getDebugEntries } from '../utils/debugLog';
 import { DEFAULT_LYRICS_STYLE, getLyricsStyle, setLyricsStyle } from '../utils/lyricsStyle';
 import { renderOnSpotifyTab } from '../test/onSpotifyTab';
 import { createPositionStore } from '../hooks/positionStore';
@@ -1060,6 +1061,15 @@ describe('TabletView', () => {
       expect(screen.getByRole('dialog', { name: 'Debug console' })).toBeInTheDocument();
     }
   );
+
+  it('shows why Spotify refused the queue, and logs it in the app’s own words, as the log leaves the tablet', async () => {
+    clearDebugLog();
+    api.getQueue.mockRejectedValue(new SpotifyApiError('Refused.', 403, 0, 0, 'Dancing Queen is not for you'));
+    renderOnSpotifyTab(<TabletView />);
+    expect(await screen.findByText('Refused. Spotify says: Dancing Queen is not for you')).toBeInTheDocument();
+    const logged = getDebugEntries().filter(entry => entry.source === 'queue');
+    expect(logged.map(entry => [entry.level, entry.message])).toEqual([['error', 'Refused.']]);
+  });
 
   it('shares the status its debug console shows, for the health report, and never what plays', () => {
     const problem = 'Spotify isn’t answering';

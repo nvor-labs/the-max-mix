@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Heart, Library, X } from 'lucide-react';
 import { getLikedSongs, getPlaylists, getRecentlyPlayed, searchMusic } from '../spotify/api';
-import { recordSpotifyRetryAfter, SpotifyApiError } from '../spotify/http';
-import { errorMessage } from '../utils/errorMessage';
+import { recordSpotifyRetryAfter, screenMessage, SpotifyApiError } from '../spotify/http';
 import { useOnScreenKeyboard } from '../hooks/useOnScreenKeyboard';
 import type { MusicChoice } from '../types';
 import { useT } from '../i18n/translate';
@@ -106,7 +105,7 @@ function SearchPanel({ disabled, onPick }: Readonly<{ disabled: boolean; onPick:
         .then(choices => ({ query: wanted, choices }))
         .catch((caught: unknown) => {
           if (caught instanceof SpotifyApiError) recordSpotifyRetryAfter(caught);
-          return { query: wanted, error: errorMessage(caught) };
+          return { query: wanted, error: screenMessage(caught) };
         })
         .then(found => {
           if (!cancelled) setResult(found);
@@ -180,7 +179,7 @@ function MusicPickerContent({
     } catch (caught) {
       if (isCancelled()) return;
       if (caught instanceof SpotifyApiError) recordSpotifyRetryAfter(caught);
-      setError(errorMessage(caught));
+      setError(screenMessage(caught));
     }
   }, []);
 

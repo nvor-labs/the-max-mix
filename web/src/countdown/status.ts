@@ -7,7 +7,7 @@ import type { KioskStatus } from 'countdown-api';
 
 /**
  * The app's half of countdown-api's KioskStatus; the Pi's service knows the rest, its Tailscale state. It leaves the
- * tablet, so it never names what plays: `problem` is in the app's own words (spotify/http.ts's ownWords).
+ * tablet, so it never names what plays: `problem` is in the app's own words (spotify/http.ts's SpotifyApiError).
  */
 export type AppStatus = Omit<KioskStatus, 'tailscale'>;
 

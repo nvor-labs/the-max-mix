@@ -76,11 +76,11 @@ describe('MusicPicker', () => {
   });
 
   it('says when a search finds nothing, and searches again after a failure', async () => {
-    api.searchMusic.mockRejectedValueOnce(new SpotifyApiError('Spotify is down.', 503));
+    api.searchMusic.mockRejectedValueOnce(new SpotifyApiError('Spotify is down.', 503, 0, 0, 'Try later'));
     open();
     await userEvent.click(screen.getByRole('button', { name: 'Search' }));
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search Spotify' }), 'x');
-    expect(await screen.findByRole('alert')).toHaveTextContent('Spotify is down.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Spotify is down. Spotify says: Try later');
     api.searchMusic.mockResolvedValueOnce([]);
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Nothing found.')).toBeInTheDocument();
@@ -105,9 +105,9 @@ describe('MusicPicker', () => {
   });
 
   it('reports a failed read and reads again on Try again', async () => {
-    api.getPlaylists.mockRejectedValueOnce(new SpotifyApiError('Spotify request failed (500).', 500));
+    api.getPlaylists.mockRejectedValueOnce(new SpotifyApiError('Refused.', 403, 0, 0, 'Insufficient client scope'));
     open();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Spotify request failed (500).');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Refused. Spotify says: Insufficient client scope');
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('list', { name: 'Playlists' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();

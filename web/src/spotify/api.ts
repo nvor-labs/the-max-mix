@@ -72,7 +72,7 @@ async function spotifyFetch(endpoint: string, options: { method?: string; body?:
     const message = MESSAGES[response.status] || `Spotify request failed (${response.status}).`;
     // A 403 has several causes (Premium, app access, a command the player refuses); Spotify says which.
     const reason = response.status === 403 ? await spotifyReason(response) : '';
-    // For the debug console, where the player's problem has only the app's own words (ownWords).
+    // For the debug console: the error's message, which is logged elsewhere, has only the app's own words.
     if (reason) debugLog('warn', 'spotify', `Spotify says: ${reason}`);
     throw new SpotifyApiError(message, response.status, retryAfter, retryAt, reason);
   }

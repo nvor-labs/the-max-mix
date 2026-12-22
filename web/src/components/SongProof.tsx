@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { findRandomTrack } from '../spotify/api';
-import { ownWords } from '../spotify/http';
 import { debugLog } from '../utils/debugLog';
+import { errorMessage } from '../utils/errorMessage';
 import { pauseFor, playingTrackIdOf } from '../spotify/songProof';
 import type { Track } from '../types';
 import { Artwork } from './TrackImages';
@@ -41,7 +41,7 @@ export default function SongProof({
       })
       .catch((error: unknown) => {
         if (!isCurrent) return;
-        debugLog('error', 'switcher', `Could not pick a random song: ${ownWords(error)}`);
+        debugLog('error', 'switcher', `Could not pick a random song: ${errorMessage(error)}`);
         handlersRef.current.onGiveUp();
       });
     return () => {
