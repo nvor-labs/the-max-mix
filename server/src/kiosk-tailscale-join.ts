@@ -62,9 +62,16 @@ export function keyFile(folder: string): { write: (key: string) => Promise<strin
   };
 }
 
-/** `tailscale up` with the key in `file`; its exit code. Its output is dropped, since an error could quote the key. */
+/**
+ * `tailscale up` with the key in `file` and Tailscale SSH on, which Devi takes its screenshots over; its exit code. Its
+ * output is dropped, since an error could quote the key.
+ */
 export async function tailscaleUp(file: string, run: Run): Promise<number> {
-  const result = await run(['/usr/bin/tailscale', 'up', `--auth-key=file:${file}`, '--timeout=30s'], '', UP_TIMEOUT_MS);
+  const result = await run(
+    ['/usr/bin/tailscale', 'up', `--auth-key=file:${file}`, '--ssh=true', '--timeout=30s'],
+    '',
+    UP_TIMEOUT_MS
+  );
   return result.code;
 }
 

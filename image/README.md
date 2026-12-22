@@ -73,6 +73,8 @@ code block.
 Tailscale needs no `sudo tailscale up` by hand: once the setup has paired the Pi, `kiosk-tailscale-join.service` asks
 the production countdown-server for a short-lived auth key and joins the owner's tailnet, where the node waits for
 approval in the admin console (`sudo kiosk-status` shows its state). A Pi that is not paired does not join.
+It joins with [Tailscale SSH](https://tailscale.com/kb/1193/tailscale-ssh) on, so the tailnet's access rules, not the
+Pi's SSH keys, say who signs in over the tailnet. A Pi that joined before this needs `sudo tailscale set --ssh` once.
 
 Every kiosk's name is picked once, by its first boot, from the host name set in Raspberry Pi Imager, and kept in
 `/data/the-max-mix/kiosk-name` (`kioskNameFor` in [shared/src/brand.ts](../shared/src/brand.ts)): `the-max-mix-4` is

@@ -229,7 +229,13 @@ describe('tailscaleUp', () => {
     await expect(tailscaleUp('/run/kiosk-tailscale-join/auth-key', run)).resolves.toBe(1);
     expect(calls).toEqual([
       {
-        argv: ['/usr/bin/tailscale', 'up', '--auth-key=file:/run/kiosk-tailscale-join/auth-key', '--timeout=30s'],
+        argv: [
+          '/usr/bin/tailscale',
+          'up',
+          '--auth-key=file:/run/kiosk-tailscale-join/auth-key',
+          '--ssh=true',
+          '--timeout=30s'
+        ],
         stdin: '',
         timeoutMs: 45_000
       }
