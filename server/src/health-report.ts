@@ -27,8 +27,7 @@ const UPDATE_UNITS = ['kiosk-update.service', 'kiosk-update-nightly.service', 'k
 /**
  * The kiosk's own services, whose warnings and errors a report carries: the system's, and the kiosk user's. They are named
  * one by one, as journalctl looks a pattern up among every unit in the journal, and there are thousands: each Bluetooth
- * ping (kiosk-bt-ping@.service, the one left out) is a unit of its own. `kiosk*` took it over 45 seconds on a Pi. The
- * key sync runs once for each account which signs in over SSH (kiosk-ssh-keys@.service), and those two are named.
+ * ping (kiosk-bt-ping@.service, the one left out) is a unit of its own. `kiosk*` took it over 45 seconds on a Pi.
  */
 const KIOSK_UNITS = [
   'kiosk.service',
@@ -42,8 +41,6 @@ const KIOSK_UNITS = [
   'kiosk-restart.service',
   'kiosk-soloist-update.service',
   'kiosk-ssh-keys.service',
-  'kiosk-ssh-keys@admin.service',
-  'kiosk-ssh-keys@nikolai.service',
   'kiosk-tailscale-join.service',
   'kiosk-update.service',
   'kiosk-update-nightly.service',

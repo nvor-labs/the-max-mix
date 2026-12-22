@@ -86,20 +86,17 @@ describe('errorJournalArgs', () => {
     expect(errorJournalArgs(AT)).toEqual([...args, '--since=@1796445600']);
   });
 
-  it('names every system unit of the image but the Bluetooth pings, and the key sync for each account', async () => {
+  it('names every system unit of the image but the Bluetooth pings', async () => {
     const folder = path.join(import.meta.dirname, '../../image/rootfs/etc/systemd/system');
     const units = (await readdir(folder)).filter(name => /^kiosk.*\.service$/.test(name));
     const asked = errorJournalArgs(null)
       .filter(arg => arg.startsWith('--unit='))
       .map(arg => arg.slice('--unit='.length));
     // Each ping is an instance with a name of its own, thousands in a journal: journalctl takes minutes over a pattern
-    // that matches them. The key sync has two instances, one for each account, which are named.
-    const named = [
-      ...units.filter(name => !name.includes('@')),
-      'kiosk-ssh-keys@admin.service',
-      'kiosk-ssh-keys@nikolai.service'
-    ];
-    expect(asked.toSorted((a, b) => a.localeCompare(b))).toEqual(named.toSorted((a, b) => a.localeCompare(b)));
+    // that matches them.
+    expect(asked.toSorted((a, b) => a.localeCompare(b))).toEqual(
+      units.filter(name => !name.includes('@')).toSorted((a, b) => a.localeCompare(b))
+    );
     expect(asked.join('')).not.toContain('*');
   });
 });

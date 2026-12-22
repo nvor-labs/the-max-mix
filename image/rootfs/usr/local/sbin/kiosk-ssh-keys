@@ -1,11 +1,11 @@
 #!/bin/bash
 # Usage: kiosk-ssh-keys GITHUB_USER ADMIN_USER
-# Puts the public keys of GITHUB_USER (https://github.com/<name>.keys) in ADMIN_USER's authorized_keys, as that
-# account: admin or nikolai (kiosk-ssh-keys@.service). Run by kiosk-ssh-keys.timer, so a key added or removed on GitHub
-# reaches the Pi within the timer's interval whether or not any release came out. GitHub's keys go in a block of their
-# own, which each run replaces; any other key in the file (the ones the first boot took in from Raspberry Pi Imager, or
-# one added by hand) stays. A failed download (no network, GitHub down) or an answer without a single key in it leaves
-# the keys that are there: the file is replaced only when GitHub's answer holds at least one key.
+# Puts the public keys of GITHUB_USER (https://github.com/<name>.keys) in ADMIN_USER's authorized_keys. Run by
+# kiosk-ssh-keys.timer, so a key added or removed on GitHub reaches the Pi within the timer's interval whether or not any
+# release came out. GitHub's keys go in a block of their own, which each run replaces; any other key in the file (the
+# ones the first boot took in from Raspberry Pi Imager, or one added by hand) stays. A failed download (no network,
+# GitHub down) or an answer without a single key in it leaves the keys that are there: the file is replaced only when
+# GitHub's answer holds at least one key.
 set -euo pipefail
 
 if (($# != 2)); then

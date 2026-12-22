@@ -42,9 +42,9 @@ THE MAX MIX is a client-only app: static files that run in the browser. The kios
   signed with a throwaway key and published nowhere. Whoever can push a `v*` tag or run the Promote workflow can have a
   signed bundle built and so change what runs on the Pis that follow that channel, so protect the repository and its tag
   rules. The Release workflow refuses a tag that is not on `main`. The `kiosk` user has no password, no `sudo` and no
-  SSH; Chromium keeps its sandbox enabled. The `admin` and `nikolai` accounts have no password either: SSH lets
-  them in by key only (the keys of the GitHub account `kiosk-ssh-keys@.service` names, fetched by its timer), and they
-  have `sudo`. Whoever can add a key to that GitHub account can log in to the Pi. wayvnc is in the image, and nothing
+  SSH; Chromium keeps its sandbox enabled. The `admin` account has no password either: SSH lets it in by key only (the
+  keys of the GitHub account `kiosk-ssh-keys.service` names, fetched by its timer), and it has `sudo`. Whoever can add a
+  key to that GitHub account can log in to the Pi. wayvnc is in the image, and nothing
   starts it but `sudo kiosk-vnc`: its package's own service, which listens on every network, is masked. That command
   shows the screen over VNC and takes clicks and keys, on 127.0.0.1:5900 with no password, until the SSH session that
   started it ends. So whoever can sign in with `sudo` can watch and use the kiosk, as they could already, and while
@@ -84,4 +84,4 @@ THE MAX MIX is a client-only app: static files that run in the browser. The kios
   user manage NetworkManager connections. Joining a network (`POST /wifi/connect`), and starting the phone setups,
   answers only the app's origin, not any other web page's. The password reaches `nmcli` on stdin, never in argv, and
   is not logged; every call is an argument list with no shell. A kiosk
-  has no password for any account, and SSH only by key for `admin` and `nikolai`. See [`server/README.md`](server/README.md).
+  has no password for any account, and SSH only by key for `admin`. See [`server/README.md`](server/README.md).

@@ -1,2 +1,1 @@
 admin ALL=(ALL:ALL) NOPASSWD: ALL
-nikolai ALL=(ALL:ALL) NOPASSWD: ALL

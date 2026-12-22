@@ -50,10 +50,6 @@ was put over this slot's release. The units and wrappers run kiosk-server's prog
 
 ## The admin shell
 
-Two accounts sign in over SSH, both by key only and with `sudo`: `admin`, which Devi and the scripts here use, and
-`nikolai`, the owner's own. `kiosk-ssh-keys.timer` fetches the keys of the GitHub account `nvorkinn` for both;
-Raspberry Pi Imager's keys go to `admin` alone.
-
 iTerm2's [`it2copy`](https://iterm2.com/utilities/it2copy) and [`it2dl`](https://iterm2.com/utilities/it2dl) are in
 `/usr/local/bin` as iTerm2 publishes them (not linted here): over SSH from iTerm2, `it2copy` puts its input on the
 Mac's clipboard and `it2dl` downloads a file or folder to the Mac. To move to a newer copy, download it over the old one.
@@ -99,7 +95,6 @@ the production countdown-server for a short-lived auth key and joins the owner's
 approval in the admin console (`sudo kiosk-status` shows its state). A Pi that is not paired does not join.
 It joins with [Tailscale SSH](https://tailscale.com/kb/1193/tailscale-ssh) on, so the tailnet's access rules, not the
 Pi's SSH keys, say who signs in over the tailnet. A Pi that joined before this needs `sudo tailscale set --ssh` once.
-Those rules name the accounts as well: `nikolai` signs in over the tailnet once a rule's `users` has it beside `admin`.
 
 Every kiosk's name is picked once, by its first boot, from the host name set in Raspberry Pi Imager, and kept in
 `/data/the-max-mix/kiosk-name` (`kioskNameFor` in [shared/src/brand.ts](../shared/src/brand.ts)): `the-max-mix-4` is
@@ -135,8 +130,7 @@ Where each part of the Ansible role that set up the first Pis went:
 
 - Values from `defaults/main.yml` are written into the files (the kiosk and admin accounts, ports, timer intervals,
   the journal cap, the AirPlay latency), except the ones above, which each Pi reads from `kiosk.env`.
-- The accounts are `sysusers.d` with fixed IDs (admin 1000, kiosk 1001, and nikolai 1002, which the role did not
-  have), as their homes on `/data` outlive images.
+- The accounts are `sysusers.d` with fixed IDs (admin 1000, kiosk 1001), as their homes on `/data` outlive images.
 - `/etc/hosts` no longer gets the host name: `libnss-myhostname` resolves it, so the file is the same on every Pi.
 - The kernel command line and `config.txt` are whole files in `boot/` instead of edits to Pi OS's. `video=` is written
   at kiosk start by `screen-setup.ts`.
