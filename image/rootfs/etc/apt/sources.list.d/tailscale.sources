@@ -1,4 +1,4 @@
-# Tailscale, so the admin account can SSH in from anywhere once the Pi lives on someone else's network. The signing key
+# Tailscale, so the nikolai account can SSH in from anywhere once the Pi lives on someone else's network. The signing key
 # it names (keyrings/tailscale.gpg) was checked against the checksum Ansible pinned.
 Types: deb
 URIs: https://pkgs.tailscale.com/stable/debian

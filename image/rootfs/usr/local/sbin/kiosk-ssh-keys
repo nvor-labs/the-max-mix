@@ -1,6 +1,6 @@
 #!/bin/bash
-# Usage: kiosk-ssh-keys GITHUB_USER ADMIN_USER
-# Puts the public keys of GITHUB_USER (https://github.com/<name>.keys) in ADMIN_USER's authorized_keys. Run by
+# Usage: kiosk-ssh-keys GITHUB_USER ACCOUNT
+# Puts the public keys of GITHUB_USER (https://github.com/<name>.keys) in ACCOUNT's authorized_keys. Run by
 # kiosk-ssh-keys.timer, so a key added or removed on GitHub reaches the Pi within the timer's interval whether or not any
 # release came out. GitHub's keys go in a block of their own, which each run replaces; any other key in the file (the
 # ones the first boot took in from Raspberry Pi Imager, or one added by hand) stays. A failed download (no network,
@@ -9,19 +9,19 @@
 set -euo pipefail
 
 if (($# != 2)); then
-  echo "usage: $0 GITHUB_USER ADMIN_USER" >&2
+  echo "usage: $0 GITHUB_USER ACCOUNT" >&2
   exit 2
 fi
 github=$1
-admin=$2
+account=$2
 if [[ ! $github =~ ^[A-Za-z0-9-]+$ ]]; then
   echo "kiosk-ssh-keys: not a GitHub user name: $github" >&2
   exit 2
 fi
 
-home=$(getent passwd "$admin" | cut -d: -f6)
+home=$(getent passwd "$account" | cut -d: -f6)
 if [[ -z $home || ! -d $home/.ssh ]]; then
-  echo "kiosk-ssh-keys: $admin has no ~/.ssh yet; nothing to do" >&2
+  echo "kiosk-ssh-keys: $account has no ~/.ssh yet; nothing to do" >&2
   exit 0
 fi
 keys=$home/.ssh/authorized_keys
@@ -47,7 +47,7 @@ fi
   awk 1 "$download"
   echo "$end"
 } > "$temporary"
-chown "$admin:$admin" "$temporary"
+chown "$account:$account" "$temporary"
 chmod 0600 "$temporary"
 mv -f "$temporary" "$keys"
-echo "kiosk-ssh-keys: $admin now has the $(grep -c . "$download" || true) key(s) of $github"
+echo "kiosk-ssh-keys: $account now has the $(grep -c . "$download" || true) key(s) of $github"

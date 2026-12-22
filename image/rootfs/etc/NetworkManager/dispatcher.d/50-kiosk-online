@@ -1,7 +1,7 @@
 #!/bin/sh
 # NetworkManager runs this as root whenever a connection comes up (NetworkManager-dispatcher, image/units.txt). A Pi
 # flashed with no Wi-Fi is offline when its timers first fire, and would otherwise wait for their next turn: hours for
-# the admin's SSH keys, a week for Soloist. So the first network it joins (in the app's Wi-Fi setup) fetches both at once.
+# nikolai's SSH keys, a week for Soloist. So the first network it joins (in the app's Wi-Fi setup) fetches both at once.
 # Each connection also has a paired Pi join the owner's tailnet, if it has not yet.
 # Arguments: INTERFACE ACTION.
 case $2 in

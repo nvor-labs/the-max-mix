@@ -1,7 +1,7 @@
 # Independent of the updates: a key added or removed on GitHub reaches the Pi within this time even when no release
 # comes out.
 [Unit]
-Description=Fetch the admin user's SSH keys regularly
+Description=Fetch the nikolai user's SSH keys regularly
 
 [Timer]
 OnBootSec=2min

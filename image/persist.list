@@ -18,8 +18,9 @@ dir  /var/lib/bluetooth                      bluetooth
 # The kiosk user's home: Chromium's profile (people, Spotify sign-ins, the countdown device), PipeWire's and
 # WirePlumber's state, and ~/.local/state/the-max-mix (the Soloist key, speakers, phones)
 dir  /home/kiosk                             home/kiosk
-# The admin account's SSH keys (from GitHub and Raspberry Pi Imager's wizard)
-dir  /home/admin                             home/admin
+# The nikolai account's SSH keys (from GitHub and Raspberry Pi Imager's wizard). The folder on /data keeps the name the
+# account had, admin, so a Pi that updates keeps its keys, and its previous image still finds them.
+dir  /home/nikolai                           home/admin
 # The Pi's SSH identity (sshd_config.d/10-kiosk.conf)
 dir  /etc/ssh/host-keys                      ssh
 # Tailscale's login

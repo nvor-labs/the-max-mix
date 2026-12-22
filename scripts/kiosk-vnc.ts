@@ -1,5 +1,5 @@
 // Shows a kiosk's touchscreen over VNC on your computer, and takes clicks and keys from it:
-// `npm run kiosk-vnc -- [host] [port]`. The host defaults to the-max-mix.local (the admin account's SSH login, so a
+// `npm run kiosk-vnc -- [host] [port]`. The host defaults to the-max-mix.local (the nikolai account's SSH login, so a
 // Tailscale name works too) and the port on your computer to 5901, as macOS's own Screen Sharing may hold 5900. It runs
 // `sudo kiosk-vnc` on the kiosk over SSH, which has wayvnc show the screen on the kiosk's 127.0.0.1 alone, and forwards
 // the port to it through that SSH session. Ctrl-C ends the session, and wayvnc on the kiosk with it.
@@ -20,7 +20,7 @@ async function show(host: string, port: number): Promise<number> {
     'ExitOnForwardFailure=yes',
     '-L',
     forward,
-    `admin@${host}`,
+    `nikolai@${host}`,
     'sudo',
     '/usr/local/sbin/kiosk-vnc'
   ];

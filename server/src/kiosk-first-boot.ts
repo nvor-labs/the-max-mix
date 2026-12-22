@@ -13,7 +13,7 @@
 //    the next, so a power cut at any point leaves the next boot to finish the job: FRESH_CARD comes off the card only
 //    once the new filesystem is synced, and a reset copies what it keeps onto the card (RESET_STAGE) before it formats.
 // 3. Imager's user-data and network-config (cloud-init's format, which the flash image's Imager list asks for) become
-//    the Pi's own: the host name, the admin account's SSH keys, and the Wi-Fi as a NetworkManager profile. Imager writes
+//    the Pi's own: the host name, the nikolai account's SSH keys, and the Wi-Fi as a NetworkManager profile. Imager writes
 //    them to the card's first partition (rpi-imager's downloadthread.cpp), the autoboot one, which nothing else mounts,
 //    so --card defaults to it. The card's copies are then deleted, as they hold the Wi-Fi password, so the next boot
 //    finds nothing to take in. So do the config.txt lines of the screen chosen in Imager (CARD_CONFIG), which the
@@ -47,8 +47,8 @@ export const DATA_PATHS = {
   machineId: 'identity/machine-id',
   /** /etc/NetworkManager/system-connections */
   connections: 'network/system-connections',
-  /** /home/admin */
-  adminHome: 'home/admin',
+  /** /home/nikolai, in the folder it had on /data while the account was called admin, so its keys stay */
+  nikolaiHome: 'home/admin',
   /** /data/the-max-mix/kiosk.env, the Pi's own settings (KIOSK_VIDEO_MODE and so on) */
   kioskEnv: 'the-max-mix/kiosk.env',
   /** /data/the-max-mix/config.txt, the Pi's own lines for the boot firmware's config.txt (image-update.ts OWN_CONFIG) */
@@ -86,8 +86,8 @@ export const RESET_STAGE = 'the-max-mix-reset';
 /** Written into RESET_STAGE once every kept file is on the card and synced, and taken out first when it goes. */
 const STAGE_DONE = 'complete';
 
-/** The admin account (sysusers.d in the image), whose SSH keys Imager's are. */
-const ADMIN = { uid: 1000, gid: 1000 } as const;
+/** The nikolai account (sysusers.d in the image), whose SSH keys Imager's are. */
+const NIKOLAI = { uid: 1000, gid: 1000 } as const;
 /** The files Imager's customisation writes to the card (cloud-init's NoCloud data). */
 const IMAGER_FILES = ['user-data', 'network-config', 'meta-data'] as const;
 /** The GPT keeps a copy of itself in the last 33 sectors; a partition that ends within this many sectors (1 MiB) of
@@ -102,7 +102,7 @@ const HOSTNAME_PREFIX = 'the-max-mix';
 /** What Imager's user-data asks for. Anything left empty in Imager is missing. */
 interface UserData {
   hostname?: string;
-  /** The account named in Imager; the image's account is always admin, which gets these keys. */
+  /** The account named in Imager; the image's account is always nikolai, which gets these keys. */
   user?: string;
   sshKeys: string[];
 }
@@ -138,7 +138,7 @@ function text(value: unknown): string | undefined {
 
 /**
  * The host name, account and SSH keys in Imager's user-data. Imager 2 writes `user:` (one account); older versions wrote
- * a `users:` list. Passwords are ignored: the admin account has none and SSH takes keys only.
+ * a `users:` list. Passwords are ignored: the nikolai account has none and SSH takes keys only.
  */
 export function parseUserData(document: string): UserData {
   const data: unknown = parse(document);
@@ -283,12 +283,12 @@ function readOr<T>(name: string, document: string | undefined, read: (document: 
 
 /**
  * Takes in Imager's files from the card folder `card` onto the data partition mounted at `data`, then deletes them from
- * the card. Undefined when the card has none. `owner` is the admin account's, for its SSH keys (tests pass their own).
+ * the card. Undefined when the card has none. `owner` is the nikolai account's, for its SSH keys (tests pass their own).
  */
 export async function importImager(
   card: string,
   data: string,
-  { owner = ADMIN, run = runCommand }: { owner?: { uid: number; gid: number }; run?: Run } = {}
+  { owner = NIKOLAI, run = runCommand }: { owner?: { uid: number; gid: number }; run?: Run } = {}
 ): Promise<Imported | undefined> {
   const userData = await readOptional(path.join(card, 'user-data'));
   const networkConfig = await readOptional(path.join(card, 'network-config'));
@@ -298,7 +298,7 @@ export async function importImager(
 
   if (user.hostname) await writeInFolder(path.join(data, DATA_PATHS.hostname), `${user.hostname}\n`, 0o644);
   if (user.sshKeys.length > 0) {
-    const home = path.join(data, DATA_PATHS.adminHome);
+    const home = path.join(data, DATA_PATHS.nikolaiHome);
     const ssh = path.join(home, '.ssh');
     const keys = path.join(ssh, 'authorized_keys');
     await mkdir(ssh, { recursive: true, mode: 0o700 });

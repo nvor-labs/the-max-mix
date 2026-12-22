@@ -29,7 +29,7 @@ async function run(body: string | undefined): Promise<{ status: number | null; s
   const answer = path.join(folder, 'answer');
   if (body === undefined) await rm(answer, { force: true });
   else await writeFile(answer, body);
-  const result = spawnSync('/bin/bash', [SCRIPT, 'someone', 'admin'], {
+  const result = spawnSync('/bin/bash', [SCRIPT, 'someone', 'nikolai'], {
     env: { ...process.env, PATH: `${path.join(folder, 'bin')}:${process.env['PATH'] ?? ''}`, STUB_ANSWER: answer }
   });
   return { status: result.status, stderr: result.stderr.toString() };
@@ -41,7 +41,7 @@ beforeEach(async () => {
   const bin = path.join(folder, 'bin');
   await mkdir(bin, { recursive: true });
   const stubs = {
-    getent: `#!/bin/sh\necho "admin:x:1000:1000::${home}:/bin/bash"\n`,
+    getent: `#!/bin/sh\necho "nikolai:x:1000:1000::${home}:/bin/bash"\n`,
     chown: '#!/bin/sh\nexit 0\n',
     // Writes STUB_ANSWER to --output, or fails as curl --fail does when there is none.
     curl: [
