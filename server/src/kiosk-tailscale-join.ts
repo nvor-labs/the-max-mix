@@ -3,7 +3,9 @@
 // countdown-server for a short-lived auth key with the Pi's identity there (registry.ts) and hands it to `tailscale up`
 // in a root-only file. The key never passes through the browser or kiosk-server, and is never logged: the journal is
 // readable by the kiosk user and its lines are sent in health reports. The key is not pre-approved, so the node then
-// waits for the admin's approval in Tailscale's console.
+// waits for the admin's approval in Tailscale's console. A Pi on the tailnet also gets Tailscale SSH, so the tailnet's
+// access rules say who signs in to it over the tailnet, such as Devi for its screenshots. KIOSK_SSH=off in kiosk.env,
+// which keeps sshd from starting, turns it off too.
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +16,7 @@ import { runCommand } from './run-command.ts';
 import type { Run } from './run-command.ts';
 import { backendState } from './tailscale.ts';
 
+const TAILSCALE = '/usr/bin/tailscale';
 const FETCH_TIMEOUT_MS = 30_000;
 /** `tailscale up` gives up after 30 s by itself (--timeout); this is the limit on the command as a whole. */
 const UP_TIMEOUT_MS = 45_000;
@@ -62,9 +65,22 @@ export function keyFile(folder: string): { write: (key: string) => Promise<strin
   };
 }
 
-/** `tailscale up` with the key in `file`; its exit code. Its output is dropped, since an error could quote the key. */
-export async function tailscaleUp(file: string, run: Run): Promise<number> {
-  const result = await run(['/usr/bin/tailscale', 'up', `--auth-key=file:${file}`, '--timeout=30s'], '', UP_TIMEOUT_MS);
+/**
+ * `tailscale up` with the key in `file`; its exit code. Its output is dropped, since an error could quote the key. It
+ * always says whether Tailscale SSH is on: `up` refuses to run when a setting that was changed before isn't mentioned.
+ */
+export async function tailscaleUp(file: string, isSshOn: boolean, run: Run): Promise<number> {
+  const result = await run(
+    [TAILSCALE, 'up', `--auth-key=file:${file}`, `--ssh=${isSshOn}`, '--timeout=30s'],
+    '',
+    UP_TIMEOUT_MS
+  );
+  return result.code;
+}
+
+/** Turns Tailscale SSH on or off on a node that has joined; the exit code. Nothing changes when it is so already. */
+export async function setSsh(isSshOn: boolean, run: Run): Promise<number> {
+  const result = await run([TAILSCALE, 'set', `--ssh=${isSshOn}`]);
   return result.code;
 }
 
@@ -77,12 +93,14 @@ export interface JoinIO {
   keyFile: { write: (key: string) => Promise<string>; remove: () => Promise<void> };
   /** `tailscale up` with the key's file; its exit code. */
   up: (file: string) => Promise<number>;
+  /** `tailscale set` with whether Tailscale SSH is on; its exit code. */
+  setSsh: () => Promise<number>;
   sleep: (ms: number) => Promise<void>;
   log: (line: string) => void;
   warn: (line: string) => void;
 }
 
-/** The node is on the tailnet, or has joined and waits for the admin's approval: nothing to do. */
+/** The node is on the tailnet, or has joined and waits for the admin's approval: nothing to join. */
 const isJoined = (state: string | null) => state === 'Running' || state === 'NeedsMachineAuth';
 
 /** The state once tailscaled has read its own: Starting and NoState are what it says just after it started. */
@@ -106,7 +124,8 @@ function describeAnswer(answer: Exclude<KeyAnswer, { key: string }>): string {
 /**
  * Joins the tailnet when the Pi is paired and Tailscale is logged out. Returns the exit code: 1 only when
  * `tailscale up` itself failed. No identity, no key now and a node that waits for approval are all 0: the next pairing
- * or network connection tries again.
+ * or network connection tries again. A node that has joined already gets its Tailscale SSH setting, for the Pis that
+ * joined before there was one.
  */
 export async function join(io: JoinIO): Promise<number> {
   const identity = await io.identity();
@@ -116,7 +135,9 @@ export async function join(io: JoinIO): Promise<number> {
   }
   const state = await settledState(io);
   if (isJoined(state)) {
-    io.log(`Tailscale is ${state}: nothing to do.`);
+    io.log(`Tailscale is ${state}: nothing to join.`);
+    const code = await io.setSsh();
+    if (code !== 0) io.warn(`Could not set Tailscale SSH: tailscale set ended with ${code}.`);
     return 0;
   }
   // Only NeedsLogin, a logged-out node, takes a key. Every other state is left alone, since a key spent on a node that
@@ -157,12 +178,14 @@ export async function join(io: JoinIO): Promise<number> {
 /** The real Pi. */
 function joinIO(): JoinIO {
   const run = runCommand;
+  const isSshOn = process.env['KIOSK_SSH'] !== 'off';
   return {
     identity: registryFile(REGISTRY_FILE).read,
     state: () => backendState(run),
     requestKey: secret => requestKey(secret),
     keyFile: keyFile(process.env['RUNTIME_DIRECTORY'] ?? RUNTIME_DIR),
-    up: file => tailscaleUp(file, run),
+    up: file => tailscaleUp(file, isSshOn, run),
+    setSsh: () => setSsh(isSshOn, run),
     sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
     log: line => {
       console.log(line);

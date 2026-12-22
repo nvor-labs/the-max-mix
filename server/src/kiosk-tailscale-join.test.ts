@@ -3,7 +3,7 @@ import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { join, keyFile, requestKey, tailscaleUp } from './kiosk-tailscale-join.ts';
+import { join, keyFile, requestKey, setSsh, tailscaleUp } from './kiosk-tailscale-join.ts';
 import type { JoinIO, KeyAnswer } from './kiosk-tailscale-join.ts';
 import type { Run } from './run-command.ts';
 
@@ -31,18 +31,21 @@ async function pi({
   states,
   identity = IDENTITY,
   answer = { key: KEY },
-  up = () => Promise.resolve(0)
+  up = () => Promise.resolve(0),
+  setSshCode = 0
 }: {
   states: (string | null)[];
   identity?: typeof IDENTITY | null;
   answer?: KeyAnswer;
   up?: (file: string) => Promise<number>;
+  setSshCode?: number;
 }) {
   const folder = path.join(await temporaryFolder(), 'run');
   const lines: string[] = [];
   const asked: string[] = [];
   const ups: { file: string; content: string; mode: number; folderMode: number }[] = [];
   let reads = 0;
+  let sshSets = 0;
   const io: JoinIO = {
     identity: () => Promise.resolve(identity),
     state: () => {
@@ -64,6 +67,10 @@ async function pi({
       });
       return up(file);
     },
+    setSsh: () => {
+      sshSets += 1;
+      return Promise.resolve(setSshCode);
+    },
     sleep: () => Promise.resolve(),
     log: line => {
       lines.push(line);
@@ -79,7 +86,7 @@ async function pi({
       return [];
     }
   };
-  return { io, lines, asked, ups, left, reads: () => reads };
+  return { io, lines, asked, ups, left, reads: () => reads, sshSets: () => sshSets };
 }
 
 describe('join', () => {
@@ -101,6 +108,28 @@ describe('join', () => {
       expect(ups).toEqual([]);
     }
   );
+
+  it.each([['Running'], ['NeedsMachineAuth']])('sets Tailscale SSH on a node that is %s already', async state => {
+    const { io, sshSets, lines } = await pi({ states: ['Starting', state] });
+    await expect(join(io)).resolves.toBe(0);
+    expect(sshSets()).toBe(1);
+    expect(lines).toEqual([`Tailscale is ${state}: nothing to join.`]);
+  });
+
+  it('says so when Tailscale SSH could not be set, which the next connection tries again', async () => {
+    const { io, lines } = await pi({ states: ['Running'], setSshCode: 1 });
+    await expect(join(io)).resolves.toBe(0);
+    expect(lines).toEqual([
+      'Tailscale is Running: nothing to join.',
+      'Could not set Tailscale SSH: tailscale set ended with 1.'
+    ]);
+  });
+
+  it.each([['Stopped'], ['NeedsLogin'], [null]])('leaves Tailscale SSH alone on a node that is %s', async state => {
+    const { io, sshSets } = await pi({ states: [state], answer: { status: 503 } });
+    await expect(join(io)).resolves.toBe(0);
+    expect(sshSets()).toBe(0);
+  });
 
   it.each([['Starting'], ['NoState']])(
     'waits for a tailscaled that says %s, and leaves one that stays so',
@@ -219,21 +248,42 @@ describe('requestKey', () => {
   });
 });
 
+/** Records what is run, and has it fail with the key in its output. */
+function recorder() {
+  const calls: { argv: string[]; stdin: string | undefined; timeoutMs: number | undefined }[] = [];
+  const run: Run = (argv, stdin, timeoutMs) => {
+    calls.push({ argv, stdin, timeoutMs });
+    return Promise.resolve({ code: 1, stdout: '', stderr: `backend error: invalid key ${KEY}` });
+  };
+  return { calls, run };
+}
+
 describe('tailscaleUp', () => {
-  it("gives tailscale the key's file, never the key, and drops its output", async () => {
-    const calls: { argv: string[]; stdin: string | undefined; timeoutMs: number | undefined }[] = [];
-    const run: Run = (argv, stdin, timeoutMs) => {
-      calls.push({ argv, stdin, timeoutMs });
-      return Promise.resolve({ code: 1, stdout: '', stderr: `backend error: invalid key ${KEY}` });
-    };
-    await expect(tailscaleUp('/run/kiosk-tailscale-join/auth-key', run)).resolves.toBe(1);
+  // Always one of the two: `tailscale up` refuses to run on a Pi with Tailscale SSH on when it isn't mentioned.
+  it.each([
+    [true, '--ssh=true'],
+    [false, '--ssh=false']
+  ])("gives tailscale the key's file, never the key, and whether SSH is on: %s", async (isSshOn, flag) => {
+    const { calls, run } = recorder();
+    await expect(tailscaleUp('/run/kiosk-tailscale-join/auth-key', isSshOn, run)).resolves.toBe(1);
     expect(calls).toEqual([
       {
-        argv: ['/usr/bin/tailscale', 'up', '--auth-key=file:/run/kiosk-tailscale-join/auth-key', '--timeout=30s'],
+        argv: ['/usr/bin/tailscale', 'up', '--auth-key=file:/run/kiosk-tailscale-join/auth-key', flag, '--timeout=30s'],
         stdin: '',
         timeoutMs: 45_000
       }
     ]);
+  });
+});
+
+describe('setSsh', () => {
+  it.each([
+    [true, '--ssh=true'],
+    [false, '--ssh=false']
+  ])('sets only SSH: %s', async (isSshOn, flag) => {
+    const { calls, run } = recorder();
+    await expect(setSsh(isSshOn, run)).resolves.toBe(1);
+    expect(calls.map(call => call.argv)).toEqual([['/usr/bin/tailscale', 'set', flag]]);
   });
 });
 

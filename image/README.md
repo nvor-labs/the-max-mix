@@ -64,7 +64,7 @@ code block.
 
 | Key                | Read by                                       | Meaning                                             |
 | ------------------ | --------------------------------------------- | --------------------------------------------------- |
-| `KIOSK_SSH`        | ssh.service (drop-in)                         | `off` keeps sshd from starting                      |
+| `KIOSK_SSH`        | ssh.service, kiosk-tailscale-join.service     | `off` keeps sshd and Tailscale SSH off              |
 | `KIOSK_TAILSCALE`  | tailscaled.service (drop-in)                  | `off` keeps Tailscale from starting                 |
 | `KIOSK_ROTATION`   | kiosk.service, `screen-setup.ts --rotation`   | 0, 90, 180 or 270, for a screen it does not know    |
 | `KIOSK_SCALE`      | kiosk.service, `screen-setup.ts --scale`      | Such as 1.5, for a screen it does not know          |
@@ -73,6 +73,11 @@ code block.
 Tailscale needs no `sudo tailscale up` by hand: once the setup has paired the Pi, `kiosk-tailscale-join.service` asks
 the production countdown-server for a short-lived auth key and joins the owner's tailnet, where the node waits for
 approval in the admin console (`sudo kiosk-status` shows its state). A Pi that is not paired does not join.
+
+The same service turns on [Tailscale SSH](https://tailscale.com/kb/1193/tailscale-ssh), also on a Pi that joined before,
+the next time its network comes up. From then on the tailnet's access rules say who signs in over the tailnet, whatever
+SSH keys the Pi has: they need an `ssh` rule for `tag:kiosk` and the user `admin`. Devi takes its screenshots that way.
+SSH over the local network still goes by the keys.
 
 Every kiosk's name is picked once, by its first boot, from the host name set in Raspberry Pi Imager, and kept in
 `/data/the-max-mix/kiosk-name` (`kioskNameFor` in [shared/src/brand.ts](../shared/src/brand.ts)): `the-max-mix-4` is

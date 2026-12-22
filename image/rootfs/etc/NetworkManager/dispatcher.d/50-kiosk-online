@@ -16,7 +16,8 @@ ip route show default | grep -q . || exit 0
 
 # The keys are a small download, so every time: a key added on GitHub also arrives with the next connection.
 systemctl start --no-block kiosk-ssh-keys.service
-# The tailnet, for a Pi that is paired and not on it yet (it ends at once otherwise, and is skipped with Tailscale off):
+# The tailnet, for a Pi that is paired and not on it yet (one that is only has Tailscale SSH set, one that is not paired
+# ends at once, and it is skipped with Tailscale off):
 # the pairing starts it too, but the countdown-server may not have answered with a key then.
 systemctl start --no-block kiosk-tailscale-join.service
 # Soloist only when the Pi has none yet; its timer keeps it up to date.
