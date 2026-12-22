@@ -11,6 +11,7 @@ import { fetchSpotify, recordSpotifyRetryAfter, resetSpotifyRateLimit, SpotifyAp
 import bikesFixture from '../../../vendor/countdown-api/src/countdown_api/fixtures/bikes.json';
 import fixture from '../../../vendor/countdown-api/src/countdown_api/fixtures/touchscreen.json';
 import * as deviceConfig from '../countdown/config';
+import { getAppStatus } from '../countdown/status';
 import * as kioskLights from '../lights/kiosk';
 import { QUIET_DIM_MS } from '../hooks/useScreenSleep';
 import { DEFAULT_LYRICS_STYLE, getLyricsStyle, setLyricsStyle } from '../utils/lyricsStyle';
@@ -1059,6 +1060,54 @@ describe('TabletView', () => {
       expect(screen.getByRole('dialog', { name: 'Debug console' })).toBeInTheDocument();
     }
   );
+
+  it('shares the status its debug console shows, for the health report, and never what plays', () => {
+    const problem = 'Spotify isn’t answering';
+    setPlayer({ playbackState: playing, isPlayerActive: false, error: problem });
+    setSonos({ active: true, name: 'Living Room', playback: playing });
+    const { unmount } = render(<TabletView />);
+    const shared = getAppStatus();
+    expect(shared).toEqual({
+      spotify_signed_in: true,
+      player_ready: true,
+      player_active: false,
+      active_device: 'Kitchen',
+      playing: true,
+      sonos_group: 'Living Room',
+      screen: 'awake',
+      problem
+    });
+    expect(JSON.stringify(shared)).not.toContain('Now Song');
+
+    fireEvent.keyDown(window, { key: 'd', ctrlKey: true, shiftKey: true });
+    const debug = within(screen.getByRole('dialog', { name: 'Debug console' }));
+    fireEvent.click(debug.getByRole('button', { name: 'Status' }));
+    const row = (label: string) => debug.getByText(label).nextSibling?.textContent;
+    expect(row('Signed in')).toBe('Yes');
+    expect(row('Kiosk player')).toBe('Ready (soloist-1)');
+    expect(row('Kiosk player active')).toBe('No');
+    expect(row('Active device')).toBe('Kitchen');
+    expect(row('Sonos')).toBe('Following Living Room');
+    expect(row('Current problem')).toBe(problem);
+
+    unmount();
+    expect(getAppStatus()).toBeNull();
+  });
+
+  it('shares a status with nothing playing, no player and nobody signed in', () => {
+    setPlayer({ playbackState: null, isAuthenticated: false, browserDeviceId: null, isPlayerActive: false });
+    render(<TabletView />);
+    expect(getAppStatus()).toEqual({
+      spotify_signed_in: false,
+      player_ready: false,
+      player_active: false,
+      active_device: null,
+      playing: false,
+      sonos_group: null,
+      screen: 'awake',
+      problem: null
+    });
+  });
 
   it('toggles the debug console with Ctrl+Shift+D', async () => {
     renderOnSpotifyTab(<TabletView />);

@@ -3,10 +3,13 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { parseJournal, readHealthReport, reportedFile } from './health-report.ts';
+import { errorJournalArgs, parseJournal, readHealthReport, reportedFile } from './health-report.ts';
 import type { HealthSources } from './health-report.ts';
+import type { Vitals } from './vitals.ts';
 
 const AT = Date.parse('2026-12-05T04:40:00Z');
+/** When the service started. */
+const STARTED = Date.parse('2026-12-05T04:41:00Z');
 
 /** One `journalctl --output=json` line. */
 function entry(minutes: number, priority: number, message: unknown, unit = 'kiosk-update-nightly.service'): string {
@@ -59,7 +62,43 @@ describe('parseJournal', () => {
       { at: '2026-12-05T04:34:00.000Z', level: 'fatal', _msg: 'Out of space', unit: 'kiosk-update-nightly.service' }
     ]);
   });
+
+  it('names the user unit that logged a line, not the manager every one of that user’s runs under', () => {
+    const line = JSON.stringify({
+      ...(JSON.parse(entry(0, 3, 'app error (player): boom', 'user@1001.service')) as object),
+      _SYSTEMD_USER_UNIT: 'kiosk-server.service'
+    });
+    expect(parseJournal(line)).toMatchObject([{ _msg: 'app error (player): boom', unit: 'kiosk-server.service' }]);
+  });
 });
+
+describe('errorJournalArgs', () => {
+  it('asks for the kiosk’s system units or its user unit, by the options that journalctl takes either of', () => {
+    const args = errorJournalArgs(null);
+    expect(args).toContain('--priority=warning');
+    expect(args).toContain('--unit=kiosk*');
+    // As _SYSTEMD_USER_UNIT=kiosk-server.service it would have to match as well as --unit, which no line does.
+    expect(args).toContain('--user-unit=kiosk-server.service');
+    expect(args.filter(arg => !arg.startsWith('--'))).toEqual([]);
+    // The newest: with --after-cursor, --lines counts from the cursor and gives the oldest.
+    expect(args).toContain('--lines=100');
+    expect(args.some(arg => arg.includes('cursor'))).toBe(false);
+    expect(args.some(arg => arg.startsWith('--since'))).toBe(false);
+    expect(errorJournalArgs(AT)).toEqual([...args, '--since=@1796445600']);
+  });
+});
+
+const VITALS: Vitals = {
+  cpu_temp_c: 61.3,
+  throttled: false,
+  under_voltage: true,
+  uptime_s: 432_010,
+  disk_free_mb: 20_480,
+  memory_available_mb: 5120,
+  wifi_rssi_dbm: -58
+};
+/** What a report carries besides the failure, from the fakes below when nothing was logged. */
+const REST = { vitals: VITALS, tailscale: 'joined', errors: [], errors_cursor: null } as const;
 
 /** The report's sources, as set, and the journal's time spans asked for. */
 function sources(overrides: Partial<HealthSources> = {}) {
@@ -72,6 +111,11 @@ function sources(overrides: Partial<HealthSources> = {}) {
       return Promise.resolve(entry(9, 4, 'v1.0.1+bbb did not start properly', 'kiosk-health.service'));
     },
     reported: () => Promise.resolve(null),
+    errors: () => Promise.resolve(''),
+    errorsSent: () => Promise.resolve(null),
+    startedAt: STARTED,
+    vitals: () => Promise.resolve(VITALS),
+    tailscale: () => Promise.resolve('joined'),
     ...overrides
   };
   return { all, asked };
@@ -94,22 +138,27 @@ describe('readHealthReport', () => {
             unit: 'kiosk-health.service'
           }
         ]
-      }
+      },
+      ...REST
     });
     // From half an hour before the failure, to a little after it.
     expect(asked).toEqual([[AT - 30 * 60_000, AT + 2 * 60_000]]);
   });
 
-  it('is just the version once the failure was reported, after a run that went well, or before any', async () => {
+  it('has no failure once it was reported, after a run that went well, or before any', async () => {
     const reported = sources({ reported: () => Promise.resolve('2026-12-05T04:40:00.000Z') });
-    await expect(readHealthReport(reported.all)).resolves.toEqual({ version: 'v1.0.0+aaa', update_failure: null });
+    await expect(readHealthReport(reported.all)).resolves.toEqual({
+      version: 'v1.0.0+aaa',
+      update_failure: null,
+      ...REST
+    });
     expect(reported.asked).toEqual([]);
     const fine = sources({
       history: () => Promise.resolve({ running: 'v1.0.1+bbb', nightly: { at: AT, result: 'installed' } })
     });
-    await expect(readHealthReport(fine.all)).resolves.toEqual({ version: 'v1.0.1+bbb', update_failure: null });
+    await expect(readHealthReport(fine.all)).resolves.toEqual({ version: 'v1.0.1+bbb', update_failure: null, ...REST });
     const none = sources({ history: () => Promise.resolve({ running: null, nightly: null }) });
-    await expect(readHealthReport(none.all)).resolves.toEqual({ version: 'unknown', update_failure: null });
+    await expect(readHealthReport(none.all)).resolves.toEqual({ version: 'unknown', update_failure: null, ...REST });
   });
 
   it('reports a failure with no version and no lines when the journal cannot be read', async () => {
@@ -119,7 +168,124 @@ describe('readHealthReport', () => {
     });
     await expect(readHealthReport(all)).resolves.toEqual({
       version: 'v1.0.0+aaa',
-      update_failure: { at: '2026-12-05T04:40:00.000Z', version: null, result: 'failed', logs: [] }
+      update_failure: { at: '2026-12-05T04:40:00.000Z', version: null, result: 'failed', logs: [] },
+      ...REST
+    });
+  });
+});
+
+/** A journal that lines are logged to, read as journalctl reads it: the newest 100, oldest first. */
+function journal() {
+  const lines: { cursor: string; text: string }[] = [];
+  let sent: string | null = null;
+  const spans: (number | null)[] = [];
+  const { all } = sources({
+    history: () => Promise.resolve({ running: 'v1.0.0+aaa', nightly: null }),
+    errors: since => {
+      spans.push(since);
+      return Promise.resolve(
+        lines
+          .slice(-100)
+          .map(line => line.text)
+          .join('\n')
+      );
+    },
+    errorsSent: () => Promise.resolve(sent)
+  });
+  return {
+    spans,
+    log: (...messages: string[]) => {
+      for (const message of messages) {
+        const cursor = `s=a;i=${lines.length + 1}`;
+        const text = JSON.stringify({ ...(JSON.parse(entry(0, 3, message)) as object), __CURSOR: cursor });
+        lines.push({ cursor, text });
+      }
+    },
+    /** The oldest lines go, as journald makes room. */
+    vacuum: (count: number) => lines.splice(0, count),
+    read: async () => {
+      const { errors, errors_cursor: cursor } = await readHealthReport(all);
+      return { messages: errors?.map(line => line._msg), cursor };
+    },
+    ack: (cursor: string | null | undefined) => {
+      if (cursor) sent = cursor;
+    }
+  };
+}
+
+describe('the errors of a health report', () => {
+  it('sends each line once, oldest first', async () => {
+    const pi = journal();
+    pi.log('one', 'two');
+    const first = await pi.read();
+    expect(first.messages).toEqual(['one', 'two']);
+    pi.ack(first.cursor);
+    await expect(pi.read()).resolves.toEqual({ messages: [], cursor: null });
+    pi.log('three');
+    const second = await pi.read();
+    expect(second.messages).toEqual(['three']);
+    pi.ack(second.cursor);
+    await expect(pi.read()).resolves.toEqual({ messages: [], cursor: null });
+  });
+
+  it('keeps a line logged while the report was on its way for the next one', async () => {
+    const pi = journal();
+    pi.log('one');
+    const report = await pi.read();
+    pi.log('meanwhile');
+    pi.ack(report.cursor);
+    await expect(pi.read()).resolves.toMatchObject({ messages: ['meanwhile'] });
+  });
+
+  it('sends the lines again when the report was not taken', async () => {
+    const pi = journal();
+    pi.log('one');
+    await pi.read();
+    pi.log('two');
+    await expect(pi.read()).resolves.toMatchObject({ messages: ['one', 'two'] });
+  });
+
+  it('carries the newest 100, and goes on from there', async () => {
+    const pi = journal();
+    pi.log('sent');
+    pi.ack((await pi.read()).cursor);
+    pi.log(...Array.from({ length: 150 }, (_, index) => `line ${index}`));
+    const report = await pi.read();
+    expect(report.messages).toHaveLength(100);
+    expect(report.messages?.[0]).toBe('line 50');
+    expect(report.messages?.at(-1)).toBe('line 149');
+    pi.ack(report.cursor);
+    await expect(pi.read()).resolves.toMatchObject({ messages: [] });
+  });
+
+  it('carries what is newer when the last line sent has left the journal', async () => {
+    const pi = journal();
+    pi.log('sent');
+    pi.ack((await pi.read()).cursor);
+    pi.log('new');
+    pi.vacuum(1);
+    await expect(pi.read()).resolves.toMatchObject({ messages: ['new'] });
+  });
+
+  it('starts with what was logged since the service started, and then goes on across restarts', async () => {
+    const pi = journal();
+    pi.log('one');
+    pi.ack((await pi.read()).cursor);
+    await pi.read();
+    expect(pi.spans).toEqual([STARTED, null]);
+  });
+
+  it('leaves the errors out, and keeps the rest, when the journal cannot be read', async () => {
+    const { all } = sources({
+      history: () => Promise.resolve({ running: 'v1.0.0+aaa', nightly: null }),
+      errors: () => Promise.reject(new Error('journalctl: not found'))
+    });
+    await expect(readHealthReport(all)).resolves.toEqual({
+      version: 'v1.0.0+aaa',
+      update_failure: null,
+      vitals: VITALS,
+      tailscale: 'joined',
+      errors_cursor: null
     });
   });
 });

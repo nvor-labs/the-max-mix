@@ -84,6 +84,7 @@ if (process.argv[2] === 'watch') {
     soloistStateDir: path.join(stateHome, 'soloist'),
     lightsSessionFile: path.join(stateHome, 'the-max-mix', 'home-assistant.json'),
     healthReportedFile: path.join(stateHome, 'the-max-mix', 'health-reported'),
+    healthErrorsFile: path.join(stateHome, 'the-max-mix', 'health-errors-sent'),
     setupDoneFile: path.join(stateHome, 'the-max-mix', 'setup-done.json'),
     kioskName: KIOSK_NAME,
     onShutdown: stop => {
