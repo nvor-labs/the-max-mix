@@ -1,28 +1,10 @@
-# Fetches the admin user's SSH keys from GitHub (nvorkinn). A failure only shows up in the journal
-# (journalctl -u kiosk-ssh-keys): the keys that are there stay, and the timer tries again.
+# Fetches the SSH keys of the accounts which sign in over SSH, admin and nikolai, from GitHub: each start of this unit
+# starts kiosk-ssh-keys@.service for both, which does the work as the account itself. The timer and the first network
+# (50-kiosk-online) start it under this name. It does nothing itself, so it never fails: an account's own unit does.
 [Unit]
-Description=Fetch the admin user's SSH keys from GitHub
-After=network-online.target
-Wants=network-online.target
+Description=Fetch the SSH keys of admin and nikolai from GitHub
+Wants=kiosk-ssh-keys@admin.service kiosk-ssh-keys@nikolai.service
 
 [Service]
 Type=oneshot
-# On the Pi's own setup hotspot there is no internet (NetworkManager still counts it as up), so the job is skipped
-# cleanly rather than failing; joining a real network starts it again (50-kiosk-online).
-ExecCondition=/bin/sh -c 'ip route show default | grep -q .'
-ExecStart=/usr/local/sbin/kiosk-ssh-keys nvorkinn admin
-TimeoutStartSec=2min
-# As the admin user, whose keys they are: it writes only in that user's ~/.ssh (tmpfiles.d/kiosk.conf makes it). ip
-# above needs AF_NETLINK.
-# cspell:ignore Tunables
-User=admin
-ProtectSystem=strict
-ReadWritePaths=-/home/admin/.ssh
-PrivateTmp=yes
-PrivateDevices=yes
-NoNewPrivileges=yes
-ProtectKernelTunables=yes
-ProtectKernelModules=yes
-ProtectControlGroups=yes
-LockPersonality=yes
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+ExecStart=/bin/true

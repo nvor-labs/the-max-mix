@@ -38,7 +38,8 @@ enable systemd-timesyncd.service
 mask systemd-rfkill.service
 mask systemd-rfkill.socket
 
-# Maintenance over SSH (KIOSK_SSH and KIOSK_TAILSCALE in kiosk.env turn them off), and the admin's keys from GitHub
+# Maintenance over SSH (KIOSK_SSH and KIOSK_TAILSCALE in kiosk.env turn them off), and the keys of admin and nikolai
+# from GitHub
 enable ssh.service
 enable tailscaled.service
 enable kiosk-ssh-keys.timer
