@@ -2,11 +2,12 @@
 // `npm run kiosk-vnc -- [host] [port]`. The host defaults to the-max-mix.local (the nikolai account's SSH login, so a
 // Tailscale name works too) and the port on your computer to 5901, as macOS's own Screen Sharing may hold 5900. It runs
 // `sudo kiosk-vnc` on the kiosk over SSH, which has wayvnc show the screen on the kiosk's 127.0.0.1 alone, and forwards
-// the port to it through that SSH session. Ctrl-C ends the session, and wayvnc on the kiosk with it.
+// the port to it through that SSH session. Ctrl-C ends the session, and wayvnc on the kiosk with it. On the tailnet
+// there is no need for this: a VNC viewer connects to the kiosk's name there (image/README.md).
 import { spawn } from 'node:child_process';
 
-/** Where kiosk-vnc has wayvnc listen, on the kiosk. */
-const KIOSK_PORT = 5900;
+/** Where kiosk-vnc has wayvnc listen, on the kiosk: 5900 there is the tailnet's (kiosk-vnc.socket). */
+const KIOSK_PORT = 5901;
 
 /**
  * Runs kiosk-vnc on the kiosk until ssh ends, with the port forwarded, and gives ssh's exit status. It is the ssh on

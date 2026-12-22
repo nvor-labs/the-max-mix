@@ -1,0 +1,19 @@
+# One VNC connection from the tailnet, for kiosk-vnc.socket: passes it on to wayvnc and back (kiosk-vnc-relay.ts), as
+# the kiosk user, who alone reaches wayvnc's socket. It needs wayvnc, so the first connection starts
+# kiosk-wayvnc.service, and when wayvnc ends, as it does when the screen goes to sleep, its connections end with it.
+[Unit]
+Description=A VNC connection to the kiosk's screen
+BindsTo=kiosk-wayvnc.service
+After=kiosk-wayvnc.service
+# One of these for each connection there ever was: forget each as it ends, a failed one too.
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/local/lib/the-max-mix/app-node kiosk-vnc-relay.ts
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+User=kiosk
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes

@@ -1,12 +1,29 @@
 #!/usr/bin/env bash
-# Shows what the touchscreen shows over VNC, and takes clicks and keys from it, for as long as this command runs: wayvnc
-# asks Cage for the screen as the kiosk user. It listens on this machine alone (127.0.0.1:5900) and asks for no
-# password, so it is reached through the SSH session that started it, and whoever can sign in with sudo can use it:
-#   ssh -L 5901:127.0.0.1:5900 nikolai@<host> sudo kiosk-vnc     and then open vnc://localhost:5901
-# From your computer, `npm run kiosk-vnc -- <host>` does that (scripts/kiosk-vnc.ts).
-# It ends, and wayvnc with it, when its standard input closes, which is when that SSH session goes, and on Ctrl-C. Nothing
-# starts it otherwise: the package's own wayvnc.service, which listens on every network, is masked (image/units.txt).
+# Shows what the touchscreen shows over VNC, and takes clicks and keys from it: wayvnc asks Cage for the screen as the
+# kiosk user, and asks for no password. It runs in one of two ways, and never otherwise: the package's own
+# wayvnc.service, which listens on every network, is masked (image/units.txt).
+#
+# kiosk-vnc            for as long as the SSH session that runs it lasts, on this machine alone (127.0.0.1:5901):
+#   ssh -L 5901:127.0.0.1:5901 nikolai@<host> sudo kiosk-vnc     and then open vnc://localhost:5901
+#   From your computer, `npm run kiosk-vnc -- <host>` does that (scripts/kiosk-vnc.ts). It ends, and wayvnc with it,
+#   when its standard input closes, which is when that SSH session goes, and on Ctrl-C.
+#
+# kiosk-vnc --serve    for kiosk-wayvnc.service, which starts with a VNC connection from the tailnet (kiosk-vnc.socket)
+#   and is stopped after the last has gone. wayvnc listens on a socket in /run/kiosk-vnc, which only the kiosk user
+#   reaches, and kiosk-vnc@.service passes each connection on to it. This becomes wayvnc, for systemd to stop.
+#
+# Port 5900 is the tailnet's on this machine (kiosk-vnc.socket holds it), which is why the SSH session's is 5901.
 set -euo pipefail
+
+mode=session
+case ${1:-} in
+  '') ;;
+  --serve) mode=serve ;;
+  *)
+    echo 'usage: kiosk-vnc [--serve]' >&2
+    exit 2
+    ;;
+esac
 
 kiosk_user=${KIOSK_USER:-kiosk}
 if (($(id -u) != 0)); then
@@ -33,12 +50,14 @@ fi
 session=(setpriv --reuid "$kiosk_user" --regid "$kiosk_user" --init-groups --reset-env --
   env XDG_RUNTIME_DIR="$runtime" WAYLAND_DISPLAY="$socket")
 
-# A wayvnc that an earlier kiosk-vnc left holds the port (that script was killed, or its SSH session died and the Pi has
-# not noticed yet): end it first, and give it up to three seconds to go.
-if pkill -u "$uid" -x wayvnc 2> /dev/null; then
+# A wayvnc that an earlier SSH session left holds the port (that script was killed, or the session died and the Pi has
+# not noticed yet): end it first, and give it up to three seconds to go. The pattern is how this script starts one, so
+# the tailnet's wayvnc, which listens on a socket, is left alone.
+ours='^wayvnc 127\.0\.0\.1 '
+if [[ $mode == session ]] && pkill -u "$uid" -f "$ours" 2> /dev/null; then
   echo 'kiosk-vnc: ended a wayvnc that was still running.' >&2
   for ((i = 0; i < 30; i++)); do
-    pgrep -u "$uid" -x wayvnc > /dev/null 2>&1 || break
+    pgrep -u "$uid" -f "$ours" > /dev/null 2>&1 || break
     sleep 0.1
   done
 fi
@@ -58,15 +77,23 @@ fi
 "${session[@]}" ${screen[@]+"${screen[@]}"} /usr/local/bin/kiosk-display on \
   || echo 'kiosk-vnc: could not turn the screen on; going on with it as it is' >&2
 
+if [[ $mode == serve ]]; then
+  # A wayvnc that was killed leaves its socket file, which would be in the next one's way. The control socket is this
+  # wayvnc's own, as the one in the kiosk user's runtime folder is the SSH session's.
+  folder=${KIOSK_VNC_DIR:-/run/kiosk-vnc}
+  rm -f "$folder/wayvnc.sock"
+  exec "${session[@]}" wayvnc --unix-socket --socket="$folder/control.sock" "$folder/wayvnc.sock" < /dev/null
+fi
+
 # However this script ends, wayvnc ends with it: the traps are set before it starts, and go by the shell's own list of
 # what it started.
 # shellcheck disable=SC2046 # one PID per word
 trap 'kill $(jobs -p) 2> /dev/null || true; wait 2> /dev/null || true' EXIT
 trap 'exit 0' INT TERM HUP
 # wayvnc reads no input of ours, and what it says goes to standard error, beside this script's own lines.
-"${session[@]}" wayvnc 127.0.0.1 5900 < /dev/null >&2 &
+"${session[@]}" wayvnc 127.0.0.1 5901 < /dev/null >&2 &
 wayvnc=$!
-echo 'kiosk-vnc: showing the screen on 127.0.0.1:5900 until this session ends (Ctrl-C).' >&2
+echo 'kiosk-vnc: showing the screen on 127.0.0.1:5901 until this session ends (Ctrl-C).' >&2
 
 # Wait for the end of the input, looking each second whether wayvnc still runs. read's status is over 128 when the
 # second passed, and 1 at the end of the input; a line someone typed is dropped.

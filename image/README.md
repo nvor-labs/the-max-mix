@@ -59,26 +59,43 @@ code block.
 
 ## The screen over VNC
 
-`sudo kiosk-vnc` shows what the touchscreen shows over VNC, and takes clicks and keys, for as long as the command runs.
-It has [wayvnc](https://github.com/any1/wayvnc) ask Cage for the screen as the `kiosk` user, on the Pi's own
-127.0.0.1:5900 and with no password, so it is reached through the SSH session that started it:
+A VNC viewer shows what the touchscreen shows, and takes clicks and keys. [wayvnc](https://github.com/any1/wayvnc) asks
+Cage for the screen as the `kiosk` user, with no password, and runs only while someone looks. There are two ways in.
+
+**Over the tailnet**, with nothing to start: point the viewer at the Pi's name there, `the-max-mix-2` (port 5900, a
+viewer's default). This is the way for a phone.
+
+- `kiosk-vnc.socket` holds port 5900 on Tailscale's interface alone, so the Pi's own network does not reach it. Each
+  connection starts `kiosk-vnc@.service`, which passes it on to wayvnc, and wayvnc starts with the first and is stopped
+  when the last has gone (`kiosk-wayvnc.service`).
+- The tailnet's access rules are the only lock. They have to let your device reach port 5900 of `tag:kiosk`, and they
+  should let nobody else: see [SECURITY.md](../SECURITY.md).
+- The socket is there while Tailscale runs, so not on a Pi with `KIOSK_TAILSCALE=off` or one that is on no tailnet.
+
+**Through SSH**, for a Pi you reach on its own network only:
 
 ```sh
-npm run kiosk-vnc -- the-max-mix-2   # or: ssh -L 5901:127.0.0.1:5900 nikolai@the-max-mix-2 sudo kiosk-vnc
+npm run kiosk-vnc -- the-max-mix.local   # or: ssh -L 5901:127.0.0.1:5901 nikolai@the-max-mix.local sudo kiosk-vnc
 ```
 
-Then open `vnc://localhost:5901` in a VNC viewer. Ctrl-C ends it, and so does losing the SSH session: the command stops
-wayvnc when its input closes. A session that dies without closing, as when a laptop's lid shuts, is ended by sshd after
-45 seconds (`ClientAliveInterval`); over Tailscale SSH, which is not sshd, it can take longer. The next `kiosk-vnc` ends
-a wayvnc that is still there. Nothing else starts wayvnc. Its package enables a server of its own, which listens on
-every network, and [units.txt](units.txt) masks it.
+Then open `vnc://localhost:5901` in a VNC viewer. `sudo kiosk-vnc` has wayvnc listen on the Pi's own 127.0.0.1:5901 for
+as long as that SSH session lasts. Ctrl-C ends it, and so does losing the session: the command stops wayvnc when its
+input closes. A session that dies without closing, as when a laptop's lid shuts, is ended by sshd after 45 seconds
+(`ClientAliveInterval`); over Tailscale SSH, which is not sshd, it can take longer. The next `kiosk-vnc` ends a wayvnc
+that is still there.
 
-- It turns the screen on first, and does not turn it off again: a screen that slept stays lit until someone touches it
-  and leaves it. A DSI screen that goes to sleep again is no screen to Cage, so wayvnc ends and the command with it:
-  run it again.
-- It costs nothing while it does not run. While it does, wayvnc copies and compresses the screen each time it changes.
-- Not tried on a Pi yet: wayvnc with Cage (Cage has the protocols it needs), the forwarded port through Tailscale SSH,
-  and macOS's own Screen Sharing, which may want a password. TigerVNC and RealVNC's viewers take a server without one.
+Nothing else starts wayvnc. Its package enables a server of its own, which listens on every network, and
+[units.txt](units.txt) masks it.
+
+- Either way turns the screen on first, and does not turn it off again: a screen that slept stays lit until someone
+  touches it and leaves it. A DSI screen that goes to sleep again is no screen to Cage, so wayvnc ends and the viewer
+  loses its connection: connect again.
+- It costs nothing while nobody looks. While someone does, wayvnc copies and compresses the screen each time it changes.
+- Not tried on a Pi yet: any of it. wayvnc with Cage (Cage has the protocols it needs), the socket on Tailscale's
+  interface and its start with Tailscale, the forwarded port through Tailscale SSH, and macOS's own Screen Sharing,
+  which may want a password. TigerVNC and RealVNC's viewers take a server without one.
+- When it does not work, `systemctl status kiosk-vnc.socket` and `journalctl -u kiosk-wayvnc -u 'kiosk-vnc@*'` say
+  what happened.
 
 ## The Pi's own settings
 
