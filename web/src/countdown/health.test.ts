@@ -293,6 +293,52 @@ describe('startHealthReports', () => {
     expect(reportsSent(fetch)).toBe(1);
   });
 
+  /** Answers as `server` says at each report, and notes the minute after now that each one came. */
+  function reportMinutes(server: () => Answer) {
+    const start = Date.now();
+    const minutes: number[] = [];
+    answer({
+      pi: { status: 200, body: PING },
+      get server() {
+        minutes.push((Date.now() - start) / 60_000);
+        return server();
+      }
+    });
+    return minutes;
+  }
+
+  it('waits longer after each failure in a row, up to 15 minutes, whatever the status does meanwhile', async () => {
+    vi.useFakeTimers();
+    register();
+    const minutes = reportMinutes(() => ({ status: 503 }));
+    const stop = startHealthReports();
+    // Shared once reporting started, as the app is drawn after it.
+    shareStatus(STATUS);
+    await vi.advanceTimersByTimeAsync(2.5 * 60_000);
+    shareStatus({ ...STATUS, playing: false });
+    await vi.advanceTimersByTimeAsync(17.5 * 60_000);
+    shareStatus({ ...STATUS, screen: 'asleep' });
+    await vi.advanceTimersByTimeAsync(26 * 60_000);
+    expect(minutes).toEqual([1, 2, 4, 8, 16, 31, 46]);
+    stop();
+  });
+
+  it('is back to a minute between reports once one was taken', async () => {
+    vi.useFakeTimers();
+    register();
+    const answers = [503, 503, 204, 503, 204];
+    const minutes = reportMinutes(() => ({ status: answers.shift() ?? 204 }));
+    const stop = startHealthReports();
+    shareStatus(STATUS);
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    expect(minutes).toEqual([1, 2, 4]);
+    // The next change goes after the usual minute, and its failure is the first in a row again.
+    shareStatus({ ...STATUS, playing: false });
+    await vi.advanceTimersByTimeAsync(17 * 60_000);
+    expect(minutes).toEqual([1, 2, 4, 5, 6, 21]);
+    stop();
+  });
+
   it('carries on after a report that failed', async () => {
     vi.useFakeTimers();
     register();

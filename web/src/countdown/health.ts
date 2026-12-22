@@ -23,7 +23,7 @@ export const FIRST_REPORT_MS = 60_000;
 export const REPORT_MS = 15 * 60_000;
 /** How long the status has to stay as it is before a change of it is reported. */
 export const SETTLE_MS = 10_000;
-/** The least time from one report to the next. */
+/** The least time from one report to the next; it doubles with each failure in a row, up to REPORT_MS. */
 export const MIN_GAP_MS = 60_000;
 
 /**
@@ -96,7 +96,9 @@ export async function sendHealthReport(
 /**
  * Reports a minute after the start, 15 minutes after each report, and SETTLE_MS after the last change of the app's status
  * unless it is back to the one countdown-server has. A report rests for MIN_GAP_MS before the next, and they go one at a
- * time. Returns the function that stops it.
+ * time. A status that a failed report carried is tried again after the rest, which grows with each failure in a row, so a
+ * short outage clears quickly and a server that is down or refuses the reports isn't asked every minute. Returns the
+ * function that stops it.
  */
 export function startHealthReports(): () => void {
   let restTimer: ReturnType<typeof setTimeout> | undefined;
@@ -110,6 +112,8 @@ export function startHealthReports(): () => void {
   let hasSettled = false;
   /** The status in the last report taken. */
   let taken: AppStatus | null = null;
+  /** How many reports in a row failed. */
+  let failures = 0;
 
   const isNews = () => getAppStatus() !== null && !isSameStatus(getAppStatus(), taken);
   const rest = (ms: number) => {
@@ -124,10 +128,13 @@ export function startHealthReports(): () => void {
     isDue = false;
     clearTimeout(dueTimer);
     const status = getAppStatus();
-    if (await sendHealthReport(status)) taken = status;
+    if (await sendHealthReport(status)) {
+      taken = status;
+      failures = 0;
+    } else failures += 1;
     isSending = false;
     if (isStopped) return;
-    rest(MIN_GAP_MS);
+    rest(Math.min(REPORT_MS, MIN_GAP_MS * 2 ** Math.max(0, failures - 1)));
     dueTimer = setTimeout(() => {
       isDue = true;
       reportIfWanted();

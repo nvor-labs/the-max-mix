@@ -264,9 +264,9 @@ The kiosk reports to countdown-server (`POST /api/devices/health`, countdown-api
 there, how it and its Pi are, what it logged as a warning or worse, and a failed nightly update's logs. The server keeps
 the latest status and vitals, and forwards the lines to VictoriaLogs. The app sends the report, with the device secret,
 a minute after it starts (so after each nightly run, which restarts the kiosk), every 15 minutes, and 10 seconds after
-its status last changed, at most one a minute (`web/src/countdown/health.ts`). It adds its own half, the `status` its
-debug console shows (`web/src/countdown/status.ts`), and leaves that out while it has none, as in the setup wizard.
-This service makes the Pi's half (`health-report.ts`, `GET /health/report`, the app's origin only):
+its status last changed, at most one a minute and less often while they fail (`web/src/countdown/health.ts`). It adds
+its own half, the `status` its debug console shows (`web/src/countdown/status.ts`), and leaves that out while it has
+none, as in the setup wizard. This service makes the Pi's half (`health-report.ts`, `GET /health/report`, the app's origin only):
 
 - **`version`**: the version running.
 - **`update_failure`**: set when the last nightly run, which `kiosk-update run --nightly` notes in `state.json`,
