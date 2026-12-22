@@ -46,11 +46,14 @@ THE MAX MIX is a client-only app: static files that run in the browser. The kios
   keys of the GitHub account `kiosk-ssh-keys.service` names, fetched by its timer), and it has `sudo`. Whoever can add a
   key to that GitHub account can log in to the Pi. wayvnc is in the image, and nothing
   starts it but `sudo kiosk-vnc`: its package's own service, which listens on every network, is masked. That command
-  shows the screen over VNC and takes clicks and keys, on 127.0.0.1:5900 with no password, until the SSH session that
-  started it ends. So whoever can sign in with `sudo` can watch and use the kiosk, as they could already, and while
-  it runs so can any program on the Pi. The package also adds a system account, `vnc`, in the groups `shadow`, `render`
-  and `video`, for that masked service: it has no password or shell of its own to sign in with, and nothing runs as
-  it.
+  shows the screen over VNC and takes clicks and keys, on port 5900 with no password, until the SSH session that
+  started it ends. It listens on 127.0.0.1 and on the Pi's addresses on the tailnet. So whoever can sign in with
+  `sudo` can watch and use the kiosk, as they could already, and while it runs so can any program on the Pi, and any
+  device the tailnet's access rules let reach that port: VNC itself checks nobody. Linux answers for each of its
+  addresses on every interface, and the image filters nothing, so a machine on the Pi's own network which aims at the
+  Pi's tailnet address may reach the port too while the command runs. That is not tried. The package also adds a
+  system account, `vnc`, in the groups `shadow`, `render` and `video`, for that masked service: it has no password or
+  shell of its own to sign in with, and nothing runs as it.
 - **The app is public static code.** Anyone who runs it can sign in with their own Spotify account, and each browser
   keeps its own login; a shared browser profile is a shared login. Only addresses registered as redirect URIs in the
   Spotify dashboard can sign in.

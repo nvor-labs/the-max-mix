@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Shows what the touchscreen shows over VNC, and takes clicks and keys from it, for as long as this command runs: wayvnc
-# asks Cage for the screen as the kiosk user. It listens on this machine alone (127.0.0.1:5900) and asks for no
-# password, so it is reached through the SSH session that started it, and whoever can sign in with sudo can use it:
-#   ssh -L 5901:127.0.0.1:5900 nikolai@<host> sudo kiosk-vnc     and then open vnc://localhost:5901
-# From your computer, `npm run kiosk-vnc -- <host>` does that (scripts/kiosk-vnc.ts).
+# asks Cage for the screen as the kiosk user. It asks for no password, and listens in two places, on port 5900:
+# - this machine itself (127.0.0.1), reached through the SSH session that started it:
+#     ssh -L 5901:127.0.0.1:5900 nikolai@<host> sudo kiosk-vnc     and then open vnc://localhost:5901
+#   From your computer, `npm run kiosk-vnc -- <host>` does that (scripts/kiosk-vnc.ts).
+# - the Pi's addresses on the tailnet, when it has any, for a viewer that cannot go through SSH, as on a phone: run
+#   `sudo kiosk-vnc` in an SSH session and open vnc://<the Pi's name on the tailnet>. Whoever the tailnet's rules let
+#   reach that port can then watch and use the kiosk while this runs (SECURITY.md).
 # It ends, and wayvnc with it, when its standard input closes, which is when that SSH session goes, and on Ctrl-C. Nothing
 # starts it otherwise: the package's own wayvnc.service, which listens on every network, is masked (image/units.txt).
 set -euo pipefail
@@ -58,15 +61,37 @@ fi
 "${session[@]}" ${screen[@]+"${screen[@]}"} /usr/local/bin/kiosk-display on \
   || echo 'kiosk-vnc: could not turn the screen on; going on with it as it is' >&2
 
+# The Pi's addresses on the tailnet, which are the ones its Tailscale interface has: none while it is on no tailnet, or
+# Tailscale is down. Only what reads as an address is taken, and IPv6 goes in brackets before the port.
+port=5900
+tailnet=()
+ipv4='^([0-9]{1,3}(\.[0-9]{1,3}){3})/'
+ipv6='^([0-9a-f:]+)/'
+while read -r _ _ family address _; do
+  if [[ $family == inet && $address =~ $ipv4 ]]; then
+    tailnet+=("${BASH_REMATCH[1]}:$port")
+  elif [[ $family == inet6 && $address =~ $ipv6 ]]; then
+    tailnet+=("[${BASH_REMATCH[1]}]:$port")
+  fi
+done < <(ip -o addr show dev tailscale0 scope global 2> /dev/null || true)
+# One address and a port as two words is how wayvnc has always taken them; several are each written with their port.
+if ((${#tailnet[@]} == 0)); then
+  listen=(127.0.0.1 "$port")
+  where="on 127.0.0.1:$port alone (this Pi has no address on a tailnet)"
+else
+  listen=("127.0.0.1:$port" "${tailnet[@]}")
+  where="on 127.0.0.1:$port and, for the tailnet, on ${tailnet[*]}"
+fi
+
 # However this script ends, wayvnc ends with it: the traps are set before it starts, and go by the shell's own list of
 # what it started.
 # shellcheck disable=SC2046 # one PID per word
 trap 'kill $(jobs -p) 2> /dev/null || true; wait 2> /dev/null || true' EXIT
 trap 'exit 0' INT TERM HUP
 # wayvnc reads no input of ours, and what it says goes to standard error, beside this script's own lines.
-"${session[@]}" wayvnc 127.0.0.1 5900 < /dev/null >&2 &
+"${session[@]}" wayvnc "${listen[@]}" < /dev/null >&2 &
 wayvnc=$!
-echo 'kiosk-vnc: showing the screen on 127.0.0.1:5900 until this session ends (Ctrl-C).' >&2
+echo "kiosk-vnc: showing the screen $where, until this session ends (Ctrl-C)." >&2
 
 # Wait for the end of the input, looking each second whether wayvnc still runs. read's status is over 128 when the
 # second passed, and 1 at the end of the input; a line someone typed is dropped.

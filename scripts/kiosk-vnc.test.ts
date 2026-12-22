@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Runs image/rootfs/usr/local/sbin/kiosk-vnc with stand-ins for id, setpriv, pkill and pgrep, so that it "is root",
+// Runs image/rootfs/usr/local/sbin/kiosk-vnc with stand-ins for id, setpriv, pkill, pgrep and ip, so that it "is root",
 // finds a Wayland socket in a folder of the test's own, and starts what each test gives it in wayvnc's place.
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
@@ -53,10 +53,12 @@ interface Options {
   isInputClosed?: boolean;
   /** Whether an earlier kiosk-vnc left a wayvnc running. */
   hasLeftover?: boolean;
+  /** What `ip -o addr show dev tailscale0 scope global` prints: nothing on a Pi that is on no tailnet. */
+  tailnet?: string;
 }
 
 /** Starts the script. `closeInput` is what the SSH session does when it goes. */
-function start({ uid = 0, wayvnc = STAYS_UP, isInputClosed = false, hasLeftover = false }: Options = {}) {
+function start({ uid = 0, wayvnc = STAYS_UP, isInputClosed = false, hasLeftover = false, tailnet = '' }: Options = {}) {
   const child = spawn('/bin/bash', [SCRIPT], {
     env: {
       ...process.env,
@@ -66,7 +68,8 @@ function start({ uid = 0, wayvnc = STAYS_UP, isInputClosed = false, hasLeftover 
       STUB_UID: String(uid),
       STUB_LOG: log,
       STUB_WAYVNC: wayvnc,
-      STUB_LEFTOVER: hasLeftover ? '0' : '1'
+      STUB_LEFTOVER: hasLeftover ? '0' : '1',
+      STUB_TAILNET: tailnet
     },
     stdio: [isInputClosed ? 'ignore' : 'pipe', 'ignore', 'pipe']
   });
@@ -115,7 +118,9 @@ beforeEach(async () => {
     ].join('\n'),
     // Whether a wayvnc was left running, which pkill ends: STUB_LEFTOVER is its exit status, 1 for none.
     pkill: '#!/bin/sh\necho "pkill $*" >> "$STUB_LOG"\nexit "$STUB_LEFTOVER"\n',
-    pgrep: '#!/bin/sh\nexit 1\n'
+    pgrep: '#!/bin/sh\nexit 1\n',
+    // The Pi's addresses on the tailnet, as `ip -o` prints them, and its failure when there is no such interface.
+    ip: '#!/bin/sh\n[ -n "$STUB_TAILNET" ] || exit 1\nprintf \'%s\\n\' "$STUB_TAILNET"\n'
   };
   await Promise.all(
     Object.entries(stubs).map(async ([name, content]) => {
@@ -177,6 +182,44 @@ describe('kiosk-vnc', () => {
       `${session} KIOSK_SCREEN_ROTATION=90 KIOSK_SCREEN_SCALE=1.5 /usr/local/bin/kiosk-display on`,
       `${session} wayvnc 127.0.0.1 5900`
     ]);
+  });
+
+  it('says that it shows the screen on this machine alone when the Pi is on no tailnet', async () => {
+    await startKiosk();
+    const vnc = start();
+    await wayvncPid();
+    vnc.closeInput();
+    const { stderr } = await vnc.ended;
+    expect(stderr).toContain('on 127.0.0.1:5900 alone');
+    expect((await ran()).at(-1)).toMatch(/ wayvnc 127\.0\.0\.1 5900$/);
+  });
+
+  it('shows the screen on the tailnet too, on each address the Pi has there', async () => {
+    await startKiosk();
+    const tailnet = [
+      String.raw`3: tailscale0    inet 100.101.102.103/32 scope global tailscale0\       valid_lft forever preferred_lft forever`,
+      String.raw`3: tailscale0    inet6 fd7a:115c:a1e0::1234/128 scope global \       valid_lft forever preferred_lft forever`
+    ].join('\n');
+    const vnc = start({ tailnet });
+    await wayvncPid();
+    vnc.closeInput();
+    const { status, stderr } = await vnc.ended;
+    expect(status).toBe(0);
+    expect(stderr).toContain('100.101.102.103:5900');
+    expect((await ran()).at(-1)).toMatch(
+      / wayvnc 127\.0\.0\.1:5900 100\.101\.102\.103:5900 \[fd7a:115c:a1e0::1234\]:5900$/
+    );
+  });
+
+  it('takes nothing but an address from what the tailnet interface says', async () => {
+    await startKiosk();
+    const vnc = start({
+      tailnet: '3: tailscale0    inet $(reboot)/32 scope global\n3: tailscale0    inet6 ;reboot/128'
+    });
+    await wayvncPid();
+    vnc.closeInput();
+    expect((await vnc.ended).status).toBe(0);
+    expect((await ran()).at(-1)).toMatch(/ wayvnc 127\.0\.0\.1 5900$/);
   });
 
   it('shows the screen as it is when the kiosk wrote no settings for it', async () => {

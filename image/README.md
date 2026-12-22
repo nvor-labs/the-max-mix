@@ -60,14 +60,23 @@ code block.
 ## The screen over VNC
 
 `sudo kiosk-vnc` shows what the touchscreen shows over VNC, and takes clicks and keys, for as long as the command runs.
-It has [wayvnc](https://github.com/any1/wayvnc) ask Cage for the screen as the `kiosk` user, on the Pi's own
-127.0.0.1:5900 and with no password, so it is reached through the SSH session that started it:
+It has [wayvnc](https://github.com/any1/wayvnc) ask Cage for the screen as the `kiosk` user, on port 5900 and with no
+password. There are two ways to it:
 
-```sh
-npm run kiosk-vnc -- the-max-mix-2   # or: ssh -L 5901:127.0.0.1:5900 nikolai@the-max-mix-2 sudo kiosk-vnc
-```
+- **Through the SSH session that started it**, on the Pi's own 127.0.0.1:
 
-Then open `vnc://localhost:5901` in a VNC viewer. Ctrl-C ends it, and so does losing the SSH session: the command stops
+  ```sh
+  npm run kiosk-vnc -- the-max-mix-2   # or: ssh -L 5901:127.0.0.1:5900 nikolai@the-max-mix-2 sudo kiosk-vnc
+  ```
+
+  Then open `vnc://localhost:5901` in a VNC viewer.
+
+- **Over the tailnet**, for a viewer that cannot go through SSH, as on a phone. wayvnc also listens on the addresses the
+  Pi has on the tailnet (those of its `tailscale0`), when it has any. Run `sudo kiosk-vnc` in an SSH session, leave it
+  open, and point the viewer at the Pi's name on the tailnet, `the-max-mix-2`. The tailnet's access rules have to let
+  that device reach port 5900 of `tag:kiosk`, and they are all that decides who can: see [SECURITY.md](../SECURITY.md).
+
+Ctrl-C ends it, and so does losing the SSH session: the command stops
 wayvnc when its input closes. A session that dies without closing, as when a laptop's lid shuts, is ended by sshd after
 45 seconds (`ClientAliveInterval`); over Tailscale SSH, which is not sshd, it can take longer. The next `kiosk-vnc` ends
 a wayvnc that is still there. Nothing else starts wayvnc. Its package enables a server of its own, which listens on
@@ -78,7 +87,7 @@ every network, and [units.txt](units.txt) masks it.
   run it again.
 - It costs nothing while it does not run. While it does, wayvnc copies and compresses the screen each time it changes.
 - Not tried on a Pi yet: wayvnc with Cage (Cage has the protocols it needs), the forwarded port through Tailscale SSH,
-  and macOS's own Screen Sharing, which may want a password. TigerVNC and RealVNC's viewers take a server without one.
+  wayvnc on the tailnet's addresses, and macOS's own Screen Sharing, which may want a password. TigerVNC and RealVNC's viewers take a server without one.
 
 ## The Pi's own settings
 
