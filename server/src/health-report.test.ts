@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -76,7 +76,6 @@ describe('errorJournalArgs', () => {
   it('asks for the kiosk’s system units or its user unit, by the options that journalctl takes either of', () => {
     const args = errorJournalArgs(null);
     expect(args).toContain('--priority=warning');
-    expect(args).toContain('--unit=kiosk*');
     // As _SYSTEMD_USER_UNIT=kiosk-server.service it would have to match as well as --unit, which no line does.
     expect(args).toContain('--user-unit=kiosk-server.service');
     expect(args.filter(arg => !arg.startsWith('--'))).toEqual([]);
@@ -85,6 +84,20 @@ describe('errorJournalArgs', () => {
     expect(args.some(arg => arg.includes('cursor'))).toBe(false);
     expect(args.some(arg => arg.startsWith('--since'))).toBe(false);
     expect(errorJournalArgs(AT)).toEqual([...args, '--since=@1796445600']);
+  });
+
+  it('names every system unit of the image but the Bluetooth pings', async () => {
+    const folder = path.join(import.meta.dirname, '../../image/rootfs/etc/systemd/system');
+    const units = (await readdir(folder)).filter(name => /^kiosk.*\.service$/.test(name));
+    const asked = errorJournalArgs(null)
+      .filter(arg => arg.startsWith('--unit='))
+      .map(arg => arg.slice('--unit='.length));
+    // Each ping is an instance with a name of its own, thousands in a journal: journalctl takes minutes over a pattern
+    // that matches them.
+    expect(asked.toSorted((a, b) => a.localeCompare(b))).toEqual(
+      units.filter(name => !name.includes('@')).toSorted((a, b) => a.localeCompare(b))
+    );
+    expect(asked.join('')).not.toContain('*');
   });
 });
 
@@ -176,19 +189,21 @@ describe('readHealthReport', () => {
 
 /** A journal that lines are logged to, read as journalctl reads it: the newest 100, oldest first. */
 function journal() {
-  const lines: { cursor: string; text: string }[] = [];
+  const lines: string[] = [];
   let sent: string | null = null;
+  let minute = 0;
+  /** A line logged at `at`, in minutes, with the cursor journald gives it: its time is in it, as `t`. */
+  const lineAt = (at: number, message: string) => {
+    const fields = JSON.parse(entry(at, 3, message)) as { __REALTIME_TIMESTAMP: string };
+    const time = Number(fields.__REALTIME_TIMESTAMP).toString(16);
+    return JSON.stringify({ ...fields, __CURSOR: `s=a;i=${lines.length};b=b;m=1;t=${time};x=1` });
+  };
   const spans: (number | null)[] = [];
   const { all } = sources({
     history: () => Promise.resolve({ running: 'v1.0.0+aaa', nightly: null }),
     errors: since => {
       spans.push(since);
-      return Promise.resolve(
-        lines
-          .slice(-100)
-          .map(line => line.text)
-          .join('\n')
-      );
+      return Promise.resolve(lines.slice(-100).join('\n'));
     },
     errorsSent: () => Promise.resolve(sent)
   });
@@ -196,10 +211,13 @@ function journal() {
     spans,
     log: (...messages: string[]) => {
       for (const message of messages) {
-        const cursor = `s=a;i=${lines.length + 1}`;
-        const text = JSON.stringify({ ...(JSON.parse(entry(0, 3, message)) as object), __CURSOR: cursor });
-        lines.push({ cursor, text });
+        minute += 1;
+        lines.push(lineAt(minute, message));
       }
+    },
+    /** Another folder of the journal is the one in use: these lines from before, and none of those logged so far. */
+    switchTo: (...messages: string[]) => {
+      lines.splice(0, lines.length, ...messages.map((message, index) => lineAt(index - messages.length, message)));
     },
     /** The oldest lines go, as journald makes room. */
     vacuum: (count: number) => lines.splice(0, count),
@@ -265,6 +283,19 @@ describe('the errors of a health report', () => {
     pi.log('new');
     pi.vacuum(1);
     await expect(pi.read()).resolves.toMatchObject({ messages: ['new'] });
+  });
+
+  it('leaves out what is older than the last line sent, when an older journal is the one in use', async () => {
+    const pi = journal();
+    pi.log('sent');
+    pi.ack((await pi.read()).cursor);
+    pi.switchTo('from an older version', 'and another');
+    await expect(pi.read()).resolves.toEqual({ messages: [], cursor: null });
+    pi.log('new');
+    const report = await pi.read();
+    expect(report.messages).toEqual(['new']);
+    pi.ack(report.cursor);
+    await expect(pi.read()).resolves.toMatchObject({ messages: [] });
   });
 
   it('starts with what was logged since the service started, and then goes on across restarts', async () => {

@@ -285,8 +285,9 @@ none, as in the setup wizard. This service makes the Pi's half (`health-report.t
   Each is `null` when it can't be read. `throttled` and `under_voltage` are for now, not since the start; the disk is
   `/data`, as the root is a read-only image; a megabyte is 1,000,000 bytes.
 - **`errors`**: the journal's lines at warning or worse from `kiosk-server.service` (a unit of the kiosk user's, so
-  journalctl's `--user-unit`) and the system's `kiosk*` units, oldest first: those since the last report countdown-server
-  took, the newest 100. Until one was, only those since this service started. Left out when the journal can't be read.
+  journalctl's `--user-unit`) and the system's kiosk units but the Bluetooth pings (`KIOSK_UNITS`), oldest first:
+  those since the last report countdown-server took, the newest 100. Until one was, only those since this service
+  started. Left out when the journal can't be read.
 - **`errors_cursor`** and **`tailscale`** are for the app, and not in the report: how far `errors` goes (the journal's
   cursor of its last line, `null` for none), which the app gives back with the failure (`POST /health/report/ack` with
   `errors_cursor`) and which is kept in `~/.local/state/the-max-mix/health-errors-sent`, so each line goes once, across
