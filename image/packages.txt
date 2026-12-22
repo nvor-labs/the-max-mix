@@ -11,6 +11,9 @@ swayidle
 wlr-randr
 # Screenshots over SSH (kiosk-screenshot): grim asks Cage for the screen.
 grim
+# The screen over VNC, while someone runs kiosk-vnc over SSH: wayvnc asks Cage for the screen and gives it clicks and
+# keys. Its package turns a service of its own on, which image/units.txt masks.
+wayvnc
 fonts-dejavu-core
 fonts-noto-color-emoji
 

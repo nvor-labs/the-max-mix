@@ -66,7 +66,7 @@ function start({ uid = 0, wayvnc = STAYS_UP, isInputClosed = false }: Options = 
     stdio: [isInputClosed ? 'ignore' : 'pipe', 'ignore', 'pipe']
   });
   let stderr = '';
-  child.stderr.on('data', (chunk: Buffer) => {
+  child.stderr?.on('data', (chunk: Buffer) => {
     stderr += chunk.toString();
   });
   const ended = new Promise<{ status: number | null; stderr: string }>(resolve => {

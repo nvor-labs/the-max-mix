@@ -35,6 +35,7 @@
     "format:check": "prettier --check .",
     "prepare": "node scripts/install-hooks.ts",
     "kiosk-screenshot": "node scripts/kiosk-screenshot.ts",
+    "kiosk-vnc": "node scripts/kiosk-vnc.ts",
     "check": "npm run lint && npm run typecheck && npm run format:check && npm run lint:shell && npm run knip && npm run lint:spelling && npm run lint:editorconfig && npm run lint:md && npm run lint:css && npm run lint:unused-css && npm run lint:package-json && npm run lint:lockfiles && npm run lint:image"
   },
   "dependencies": {
