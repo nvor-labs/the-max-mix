@@ -10,8 +10,9 @@
 //   node kiosk-update.ts rollback            go back to the other slot's version now, or to the app before this one
 //                                            when the running app came on its own (kiosk-rollback)
 //   node kiosk-update.ts post-install        RAUC's post-install handler: points the new slot's cmdline.txt at its
-//                                            own root partition, and writes the screen's video= and the Pi's own
-//                                            config.txt lines (/data/the-max-mix/config.txt) into the slot
+//                                            own root partition, and writes the screen's video=, the Pi's machine
+//                                            ID (machine-id.ts) and its own config.txt lines
+//                                            (/data/the-max-mix/config.txt) into the slot
 //   node kiosk-update.ts boot-config         write the Pi's own config.txt lines into the slot it runs from, after
 //                                            they changed; they count from the next boot
 import path from 'node:path';
@@ -33,6 +34,7 @@ import {
   run
 } from './image-update.ts';
 import { useJournalPriorities } from './journal.ts';
+import { didWriteMachineId } from './machine-id.ts';
 import { raucOverDbus } from './rauc.ts';
 
 const USAGE =
@@ -55,8 +57,8 @@ async function didWriteOwnConfig(folder: string): Promise<boolean> {
 }
 
 /**
- * Points the boot slot RAUC just installed at its own root partition, and writes the screen's video= mode into it, so its
- * first boot already has it.
+ * Points the boot slot RAUC just installed at its own root partition, and writes the screen's video= mode and the Pi's
+ * machine ID into it, so its first boot already has them.
  */
 async function postInstall(): Promise<void> {
   const device = installedBootDevice(process.env);
@@ -86,6 +88,12 @@ async function postInstall(): Promise<void> {
     } catch (error) {
       // Most screens start without it; the kiosk's own start sets the mode again.
       console.warn(`Could not set the new slot's screen mode: ${String(error)}`);
+    }
+    try {
+      await didWriteMachineId(cmdline);
+    } catch (error) {
+      // It then boots with another ID, and the kiosk's own start writes this one again.
+      console.warn(`Could not write the machine ID into the new slot: ${String(error)}`);
     }
   });
 }

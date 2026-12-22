@@ -13,13 +13,15 @@
 // to write it.
 // The boot partition comes from the image, so --cmdline names the kernel command line, and it also writes the screen
 // mode there, for the console and the next boot: --video-mode (KIOSK_VIDEO_MODE in kiosk.env) if set, else the screen's
-// own (screen-mode.ts). Without --cmdline it leaves the command line as it is.
+// own (screen-mode.ts). The Pi's machine ID goes there too, for the next boot (machine-id.ts). Without --cmdline it
+// leaves the command line as it is.
 import { execFile } from 'node:child_process';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
 import { writeAtomic } from './atomic-file.ts';
+import { didWriteMachineId } from './machine-id.ts';
 import { writeCmdlineMode } from './screen-mode.ts';
 import { connectedScreen } from './screen.ts';
 
@@ -182,6 +184,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       // The rotation and the touch matrix below still apply.
       console.error(
         `Could not write the kernel command line: ${error instanceof Error ? error.message : String(error)}`
+      );
+    }
+    try {
+      if (await didWriteMachineId(values.cmdline)) {
+        console.log('Kernel command line, from the next boot: the machine ID kept on /data');
+      }
+    } catch (error) {
+      console.error(
+        `Could not write the machine ID on the kernel command line: ${error instanceof Error ? error.message : String(error)}`
       );
     }
   }

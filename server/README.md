@@ -63,6 +63,11 @@ from `/data/the-max-mix/kiosk.env` (`--video-mode`) if set, else the screen's ow
 already there, else 1024x600. It takes effect at the next boot, so an update writes it into the new slot's boot
 partition too (`node screen-mode.ts --cmdline <file> [--mode <mode>]`).
 
+The Pi's machine ID goes on that command line the same way (`systemd.machine_id=`, `machine-id.ts`). The first boot keeps
+it on `/data`, but systemd needs it before `/data` is mounted, and would otherwise make up another one at each boot. Each
+ID has a journal folder of its own, and `journalctl` reads only the current one's: with one ID, the journal goes back
+over the reboots, up to its 64 MB (`journalctl --list-boots`).
+
 ## First boot and factory reset
 
 `kiosk-first-boot.ts` runs as root on every boot, before `/data` is mounted

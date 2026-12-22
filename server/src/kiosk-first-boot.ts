@@ -35,6 +35,7 @@ import { parseArgs } from 'node:util';
 import { parse } from 'yaml';
 import { cleanBrandName, kioskNameFor } from '../../shared/src/brand.ts';
 import { writeAtomic } from './atomic-file.ts';
+import { isMachineId } from './machine-id.ts';
 import { runCommand } from './run-command.ts';
 import type { Run } from './run-command.ts';
 
@@ -116,10 +117,6 @@ interface WifiNetwork {
 /** A host name the Pi can have: one label of letters, digits and hyphens, not starting or ending with a hyphen. */
 function isHostname(name: string): boolean {
   return name.length <= 63 && /^[a-z0-9-]+$/i.test(name) && !name.startsWith('-') && !name.endsWith('-');
-}
-
-function isMachineId(id: string): boolean {
-  return /^[0-9a-f]{32}$/.test(id);
 }
 
 /** The file's details, or null when it is not there. */
