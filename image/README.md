@@ -48,12 +48,12 @@ Nothing on the Pi names `/opt/the-max-mix` itself, apart from the first boot. `k
 was put over this slot's release. The units and wrappers run kiosk-server's programs through
 `/usr/local/lib/the-max-mix/app-node`, which follows that link.
 
-## The admin shell
+## The maintenance shell
 
 iTerm2's [`it2copy`](https://iterm2.com/utilities/it2copy) and [`it2dl`](https://iterm2.com/utilities/it2dl) are in
 `/usr/local/bin` as iTerm2 publishes them (not linted here): over SSH from iTerm2, `it2copy` puts its input on the
 Mac's clipboard and `it2dl` downloads a file or folder to the Mac. To move to a newer copy, download it over the old one.
-[`clipboard.sh`](rootfs/etc/profile.d/clipboard.sh) gives every interactive bash login (admin's over SSH) `cpc`, which
+[`clipboard.sh`](rootfs/etc/profile.d/clipboard.sh) gives every interactive bash login (nikolai's over SSH) `cpc`, which
 copies a command, its prompt and its output with `it2copy` (`some command |& cpc`), and `cpm`, the same as a Markdown
 code block.
 
@@ -64,7 +64,7 @@ It has [wayvnc](https://github.com/any1/wayvnc) ask Cage for the screen as the `
 127.0.0.1:5900 and with no password, so it is reached through the SSH session that started it:
 
 ```sh
-npm run kiosk-vnc -- the-max-mix-2   # or: ssh -L 5901:127.0.0.1:5900 admin@the-max-mix-2 sudo kiosk-vnc
+npm run kiosk-vnc -- the-max-mix-2   # or: ssh -L 5901:127.0.0.1:5900 nikolai@the-max-mix-2 sudo kiosk-vnc
 ```
 
 Then open `vnc://localhost:5901` in a VNC viewer. Ctrl-C ends it, and so does losing the SSH session: the command stops
@@ -128,9 +128,10 @@ shows nothing after an update, the app sends no heartbeat, and `kiosk-health` go
 
 Where each part of the Ansible role that set up the first Pis went:
 
-- Values from `defaults/main.yml` are written into the files (the kiosk and admin accounts, ports, timer intervals,
+- Values from `defaults/main.yml` are written into the files (the kiosk and maintenance accounts, ports, timer intervals,
   the journal cap, the AirPlay latency), except the ones above, which each Pi reads from `kiosk.env`.
-- The accounts are `sysusers.d` with fixed IDs (admin 1000, kiosk 1001), as their homes on `/data` outlive images.
+- The accounts are `sysusers.d` with fixed IDs (nikolai 1000, kiosk 1001), as their homes on `/data` outlive images.
+  The first was called `admin` until it was renamed, and its home on `/data` is still the folder `home/admin`.
 - `/etc/hosts` no longer gets the host name: `libnss-myhostname` resolves it, so the file is the same on every Pi.
 - The kernel command line and `config.txt` are whole files in `boot/` instead of edits to Pi OS's. `video=` is written
   at kiosk start by `screen-setup.ts`.

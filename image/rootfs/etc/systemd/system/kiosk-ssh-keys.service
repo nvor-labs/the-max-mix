@@ -1,7 +1,7 @@
-# Fetches the admin user's SSH keys from GitHub (nvorkinn). A failure only shows up in the journal
+# Fetches the nikolai user's SSH keys from GitHub (nvorkinn). A failure only shows up in the journal
 # (journalctl -u kiosk-ssh-keys): the keys that are there stay, and the timer tries again.
 [Unit]
-Description=Fetch the admin user's SSH keys from GitHub
+Description=Fetch the nikolai user's SSH keys from GitHub
 After=network-online.target
 Wants=network-online.target
 
@@ -10,14 +10,14 @@ Type=oneshot
 # On the Pi's own setup hotspot there is no internet (NetworkManager still counts it as up), so the job is skipped
 # cleanly rather than failing; joining a real network starts it again (50-kiosk-online).
 ExecCondition=/bin/sh -c 'ip route show default | grep -q .'
-ExecStart=/usr/local/sbin/kiosk-ssh-keys nvorkinn admin
+ExecStart=/usr/local/sbin/kiosk-ssh-keys nvorkinn nikolai
 TimeoutStartSec=2min
-# As the admin user, whose keys they are: it writes only in that user's ~/.ssh (tmpfiles.d/kiosk.conf makes it). ip
+# As the nikolai user, whose keys they are: it writes only in that user's ~/.ssh (tmpfiles.d/kiosk.conf makes it). ip
 # above needs AF_NETLINK.
 # cspell:ignore Tunables
-User=admin
+User=nikolai
 ProtectSystem=strict
-ReadWritePaths=-/home/admin/.ssh
+ReadWritePaths=-/home/nikolai/.ssh
 PrivateTmp=yes
 PrivateDevices=yes
 NoNewPrivileges=yes

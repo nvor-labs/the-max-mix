@@ -73,12 +73,12 @@ over the reboots, up to its 64 MB (`journalctl --list-boots`).
 `kiosk-first-boot.ts` runs as root on every boot, before `/data` is mounted
 (`image/rootfs/etc/systemd/system/kiosk-first-boot.service`). It grows the data partition to the end of the card and
 formats it when it holds no filesystem, then takes in what Raspberry Pi Imager's customisation wrote to the card's first
-partition: the host name (`/data/identity/hostname`), the SSH keys (the `admin` account's, whatever account name was
+partition: the host name (`/data/identity/hostname`), the SSH keys (the `nikolai` account's, whatever account name was
 typed), and the Wi-Fi as a NetworkManager profile (`/data/network/system-connections`). It then deletes Imager's
 `user-data`, `network-config` and `meta-data` from the card, as they hold the Wi-Fi password. The tests read Imager's
 files from `imager-fixtures/`. None of that is needed: a card flashed with no Imager settings names the Pi
 `the-max-mix-<last 4 hex digits of its serial number>`, the app opens its Wi-Fi setup as it has no network, and the
-first network it joins fetches the admin account's SSH keys from GitHub and Soloist at once
+first network it joins fetches the `nikolai` account's SSH keys from GitHub and Soloist at once
 (`image/rootfs/etc/NetworkManager/dispatcher.d/50-kiosk-online`).
 
 `sudo kiosk-reset` over SSH, or **Factory reset** in the debug console (`POST /power/reset`, which starts

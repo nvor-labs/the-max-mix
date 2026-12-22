@@ -204,7 +204,7 @@ describe('importImager', () => {
       wifi: ['Home Wi-Fi']
     });
     expect(await readFile(path.join(data, DATA_PATHS.hostname), 'utf8')).toBe('the-max-mix-4\n');
-    const keys = path.join(data, DATA_PATHS.adminHome, '.ssh', 'authorized_keys');
+    const keys = path.join(data, DATA_PATHS.nikolaiHome, '.ssh', 'authorized_keys');
     expect((await readFile(keys, 'utf8')).split('\n')).toHaveLength(3);
     expect((await stat(keys)).mode & 0o777).toBe(0o600);
     expect((await stat(path.dirname(keys))).mode & 0o777).toBe(0o700);
@@ -225,7 +225,7 @@ describe('importImager', () => {
       wifi: ['Café/Guest']
     });
     expect(await readdir(path.join(data, DATA_PATHS.connections))).toEqual(['Café_Guest.nmconnection']);
-    await expect(stat(path.join(data, DATA_PATHS.adminHome))).rejects.toThrow('ENOENT');
+    await expect(stat(path.join(data, DATA_PATHS.nikolaiHome))).rejects.toThrow('ENOENT');
   });
 
   it('takes in what it can read, skipping a file that is not YAML', async () => {

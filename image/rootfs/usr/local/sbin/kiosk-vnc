@@ -2,7 +2,7 @@
 # Shows what the touchscreen shows over VNC, and takes clicks and keys from it, for as long as this command runs: wayvnc
 # asks Cage for the screen as the kiosk user. It listens on this machine alone (127.0.0.1:5900) and asks for no
 # password, so it is reached through the SSH session that started it, and whoever can sign in with sudo can use it:
-#   ssh -L 5901:127.0.0.1:5900 admin@<host> sudo kiosk-vnc     and then open vnc://localhost:5901
+#   ssh -L 5901:127.0.0.1:5900 nikolai@<host> sudo kiosk-vnc     and then open vnc://localhost:5901
 # From your computer, `npm run kiosk-vnc -- <host>` does that (scripts/kiosk-vnc.ts).
 # It ends, and wayvnc with it, when its standard input closes, which is when that SSH session goes, and on Ctrl-C. Nothing
 # starts it otherwise: the package's own wayvnc.service, which listens on every network, is masked (image/units.txt).
