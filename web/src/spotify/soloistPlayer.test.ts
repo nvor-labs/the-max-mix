@@ -12,6 +12,7 @@ import {
   RECORDED_DEVICE_NAME
 } from '../test/soloistFixtures';
 import type { SpotifyDevice } from '../types';
+import { getDebugEntries } from '../utils/debugLog';
 import { getDevices } from './api';
 import { recordSpotifyRetryAfter, resetSpotifyRateLimit, SpotifyApiError } from './http';
 import { DETAILS_WAIT_MS, SoloistPlayer, soloistTrack } from './soloistPlayer';
@@ -479,7 +480,13 @@ describe('SoloistPlayer', () => {
     const second = player.nextTrack();
     socket.receive({ type: 'command_result', command: 'get_state' });
     socket.receive({ type: 'error', message: 'unknown command: play' });
-    await expect(first).rejects.toThrow('unknown command: play');
+    // Soloist's words could name what plays, and the message goes in the health report: they stay on the tablet.
+    await expect(first).rejects.toThrow('The kiosk player refused that.');
+    expect(getDebugEntries().at(-1)).toMatchObject({
+      level: 'warn',
+      source: 'soloist',
+      message: 'The kiosk player says: unknown command: play'
+    });
     socket.receive({ type: 'error' });
     await expect(second).rejects.toThrow('The kiosk player refused that.');
     // An error nothing waits for changes nothing.

@@ -96,9 +96,24 @@ export function captureBrowserErrors(): void {
   });
 }
 
-/** A CSP violation in one line: whether it was only reported, what it would block or blocked, and where from. */
+/** A URL as far as `part` takes it; its scheme alone when it has no origin, and as it is when it is none ("eval"). */
+function cutUrl(raw: string, part: (url: URL) => string): string {
+  try {
+    const url = new URL(raw);
+    return url.origin === 'null' ? url.protocol.replace(/:$/, '') : part(url);
+  } catch {
+    return raw;
+  }
+}
+
+/**
+ * A CSP violation in one line: whether it was only reported, what it would block or blocked, and where from. Of what was
+ * blocked, only the origin: the rest of an episode's or a cover's URL says what plays, and the line leaves the tablet.
+ */
 function describeViolation(event: SecurityPolicyViolationEvent): string {
   const verb = event.disposition === 'enforce' ? 'blocked' : 'would block';
-  const where = event.sourceFile ? ` at ${event.sourceFile}:${event.lineNumber}` : '';
-  return `${event.disposition}: ${event.effectiveDirective} ${verb} ${event.blockedURI || 'inline code'}${where}`;
+  const blocked = cutUrl(event.blockedURI, url => url.origin) || 'inline code';
+  const source = cutUrl(event.sourceFile, url => `${url.origin}${url.pathname}`);
+  const where = source ? ` at ${source}:${event.lineNumber}` : '';
+  return `${event.disposition}: ${event.effectiveDirective} ${verb} ${blocked}${where}`;
 }

@@ -6,6 +6,7 @@ import { isSignedIn } from '../spotify/auth';
 import {
   checkSpotifyRetryWindow,
   NETWORK_ERROR_MESSAGE,
+  ownWords,
   recordSpotifyRetryAfter,
   SpotifyApiError
 } from '../spotify/http';
@@ -13,7 +14,6 @@ import { createLatestSender } from '../spotify/latestSender';
 import type { LatestSender } from '../spotify/latestSender';
 import { SoloistPlayer } from '../spotify/soloistPlayer';
 import type { KioskPlaybackState } from '../spotify/soloistPlayer';
-import { errorMessage } from '../utils/errorMessage';
 import { debugLog } from '../utils/debugLog';
 import type { PositionStore } from './positionStore';
 import { createPositionStore, useMovingPosition } from './positionStore';
@@ -98,7 +98,7 @@ function apiProblem(error: unknown): PlaybackProblem {
     }
     if (error instanceof SpotifyApiError && error.retryAfter > 0) recovery = 'wait';
   }
-  return { message: errorMessage(error), recovery };
+  return { message: ownWords(error), recovery };
 }
 
 /** What the hook gives the components. */

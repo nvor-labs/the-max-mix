@@ -247,6 +247,17 @@ describe('server/lyrics-sources', () => {
     expect(() => krcToLrc(krc(' '.repeat(8 * 1024 * 1024)))).toThrow(/larger than/);
   });
 
+  it('getJson says an answer is not JSON without quoting it, as it may name the song', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response('callback({"title":"Dancing Queen"})')))
+    );
+    // The whole message: the parser's own would be in it otherwise.
+    await expect(getJson('https://example.com/x')).rejects.toThrow(
+      /^example\.com answered something that is not JSON$/
+    );
+  });
+
   it('getJson stops reading an answer that is too large, and closes it', async () => {
     const cancel = vi.fn();
     let pulls = 0;
