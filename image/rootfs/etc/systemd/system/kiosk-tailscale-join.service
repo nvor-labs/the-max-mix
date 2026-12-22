@@ -1,9 +1,8 @@
 # Joins the owner's tailnet by itself (kiosk-tailscale-join.ts): with the identity the setup's pairing handed over, it
 # asks the production countdown-server for a short-lived auth key and runs `tailscale up`. Started by kiosk-server once
 # the Pi is paired (POST /registry, which polkit lets the kiosk user start) and by 50-kiosk-online when the network
-# comes up; a Pi that is not paired ends at once, and one that is on the tailnet already only gets its Tailscale SSH
-# setting: on, unless /data/the-max-mix/kiosk.env says KIOSK_SSH=off. The node then waits for the admin's approval in
-# Tailscale's console. Requisite: with KIOSK_TAILSCALE=off tailscaled does not run, and neither does this.
+# comes up; a Pi that is not paired, or is on the tailnet already, ends at once. The node then waits for the admin's
+# approval in Tailscale's console. Requisite: with KIOSK_TAILSCALE=off tailscaled does not run, and neither does this.
 [Unit]
 Description=Join the owner's tailnet
 After=tailscaled.service
@@ -11,7 +10,6 @@ Requisite=tailscaled.service
 
 [Service]
 Type=oneshot
-EnvironmentFile=-/data/the-max-mix/kiosk.env
 # The key's file lives here while `tailscale up` reads it: root's alone, and gone when the unit ends.
 RuntimeDirectory=kiosk-tailscale-join
 RuntimeDirectoryMode=0700
