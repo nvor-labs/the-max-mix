@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PlaybackState } from '../types';
-import { goBack, nowPlayingCard } from './nowPlaying';
+import { canGoBack, goBack, nowPlayingCard } from './nowPlaying';
 
 const controls = () => ({
   controlsEnabled: true,
@@ -66,5 +66,19 @@ describe('goBack', () => {
     goBack({ progress_ms: 60_000, actions: { disallows: { seeking: true } } }, onSeek, onPrevious);
     expect(onSeek).toHaveBeenCalledTimes(1);
     expect(onPrevious).toHaveBeenCalledTimes(2);
+  });
+
+  it('starts the first song in the queue over, as there is no song before it', () => {
+    const onSeek = vi.fn();
+    const onPrevious = vi.fn();
+    goBack({ progress_ms: 1000, actions: { disallows: { skipping_prev: true } } }, onSeek, onPrevious);
+    expect(onSeek).toHaveBeenCalledWith(0);
+    expect(onPrevious).not.toHaveBeenCalled();
+  });
+
+  it('can go back unless both going back a song and seeking are not allowed', () => {
+    expect(canGoBack({ actions: { disallows: { skipping_prev: true } } })).toBe(true);
+    expect(canGoBack({ actions: { disallows: { seeking: true } } })).toBe(true);
+    expect(canGoBack({ actions: { disallows: { skipping_prev: true, seeking: true } } })).toBe(false);
   });
 });

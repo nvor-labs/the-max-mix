@@ -165,6 +165,29 @@ function until(signal: AbortSignal | undefined, get: GetJson): GetJson {
 const isQuiet = (error: unknown, signal: AbortSignal | undefined): boolean =>
   signal?.aborted === true || error instanceof SourceResting;
 
+const IDEOGRAPHIC_SPACE = 0x30_00;
+const FULL_WIDTH_FIRST = 0xff_01;
+const FULL_WIDTH_LAST = 0xff_5e;
+/** The full-width offset from U+FF01..U+FF5E to the ASCII characters they mirror, `！` to `!`. */
+const FULL_WIDTH_OFFSET = 0xfe_e0;
+
+/** A full-width character or space as its ASCII form; any other as it is. */
+function asciiOf(character: string): string {
+  const code = character.codePointAt(0) ?? 0;
+  if (code === IDEOGRAPHIC_SPACE) return ' ';
+  return code >= FULL_WIDTH_FIRST && code <= FULL_WIDTH_LAST
+    ? String.fromCodePoint(code - FULL_WIDTH_OFFSET)
+    : character;
+}
+
+/**
+ * `lyrics` with full-width punctuation and spaces as their ASCII forms. The Chinese sources put full-width brackets
+ * around backing vocals in English songs too, and the Pi has no font for them, so they showed as boxes.
+ */
+export function withAsciiPunctuation(lyrics: string): string {
+  return Array.from(lyrics, asciiOf).join('');
+}
+
 /** One kind of lyrics from a source: those of the first of its best matches that has good ones, or null. */
 async function ask(kind: Kind, { source, found }: Searched, get: GetJson): Promise<string | null> {
   const read = source[kind];
@@ -172,7 +195,8 @@ async function ask(kind: Kind, { source, found }: Searched, get: GetJson): Promi
   const candidates = found.filter(candidate => candidate.has?.[kind] !== false).slice(0, TRIES_PER_SOURCE);
   for (const candidate of candidates) {
     // eslint-disable-next-line no-await-in-loop -- a later match is only asked when the earlier ones have nothing.
-    const lyrics = await read(candidate, get);
+    const answer = await read(candidate, get);
+    const lyrics = answer && withAsciiPunctuation(answer);
     if (lyrics && ACCEPTS[kind](lyrics)) return lyrics;
   }
   return null;

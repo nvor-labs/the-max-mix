@@ -642,6 +642,15 @@
   padding-top: 12px;
   margin-top: -12px;
 }
+.seek-range::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  margin-top: -6.5px;
+}
+.seek-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+}
 .seek-control {
   display: flex;
   align-items: center;
