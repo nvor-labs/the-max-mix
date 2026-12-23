@@ -86,14 +86,14 @@ describe('errorJournalArgs', () => {
     expect(errorJournalArgs(AT)).toEqual([...args, '--since=@1796445600']);
   });
 
-  it('names every system unit of the image but the Bluetooth pings', async () => {
+  it('names every system unit of the image but the Bluetooth pings and the VNC connections', async () => {
     const folder = path.join(import.meta.dirname, '../../image/rootfs/etc/systemd/system');
     const units = (await readdir(folder)).filter(name => /^kiosk.*\.service$/.test(name));
     const asked = errorJournalArgs(null)
       .filter(arg => arg.startsWith('--unit='))
       .map(arg => arg.slice('--unit='.length));
-    // Each ping is an instance with a name of its own, thousands in a journal: journalctl takes minutes over a pattern
-    // that matches them.
+    // Each ping, and each VNC connection, is an instance with a name of its own, thousands in a journal: journalctl
+    // takes minutes over a pattern that matches them.
     expect(asked.toSorted((a, b) => a.localeCompare(b))).toEqual(
       units.filter(name => !name.includes('@')).toSorted((a, b) => a.localeCompare(b))
     );

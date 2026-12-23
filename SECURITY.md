@@ -44,13 +44,17 @@ THE MAX MIX is a client-only app: static files that run in the browser. The kios
   rules. The Release workflow refuses a tag that is not on `main`. The `kiosk` user has no password, no `sudo` and no
   SSH; Chromium keeps its sandbox enabled. The `nikolai` account has no password either: SSH lets it in by key only (the
   keys of the GitHub account `kiosk-ssh-keys.service` names, fetched by its timer), and it has `sudo`. Whoever can add a
-  key to that GitHub account can log in to the Pi. wayvnc is in the image, and nothing
-  starts it but `sudo kiosk-vnc`: its package's own service, which listens on every network, is masked. That command
-  shows the screen over VNC and takes clicks and keys, on 127.0.0.1:5900 with no password, until the SSH session that
-  started it ends. So whoever can sign in with `sudo` can watch and use the kiosk, as they could already, and while
-  it runs so can any program on the Pi. The package also adds a system account, `vnc`, in the groups `shadow`, `render`
-  and `video`, for that masked service: it has no password or shell of its own to sign in with, and nothing runs as
-  it.
+  key to that GitHub account can log in to the Pi. wayvnc is in the image, and its package's own service, which
+  listens on every network, is masked. wayvnc shows the screen over VNC and takes clicks and keys, with no password,
+  and runs in two cases only. One is `sudo kiosk-vnc`, on 127.0.0.1:5901 until the SSH session that started it ends:
+  whoever can sign in with `sudo` can watch and use the kiosk, as they could already, and while it runs so can any
+  program on the Pi. The other is a connection to port 5900 from the tailnet, which starts it and which it ends with.
+  That port is always open while Tailscale runs, and VNC checks nobody, so **the tailnet's access rules decide who can
+  watch and use the kiosk**: every device they let reach port 5900 of the Pi can, at any time, without signing in to
+  it. The port is bound to Tailscale's interface, so the Pi's own network does not reach it, and wayvnc itself listens
+  on a socket only the `kiosk` user reaches. The package also adds a system account, `vnc`, in the groups `shadow`,
+  `render` and `video`, for that masked service: it has no password or shell of its own to sign in with, and nothing
+  runs as it.
 - **The app is public static code.** Anyone who runs it can sign in with their own Spotify account, and each browser
   keeps its own login; a shared browser profile is a shared login. Only addresses registered as redirect URIs in the
   Spotify dashboard can sign in.

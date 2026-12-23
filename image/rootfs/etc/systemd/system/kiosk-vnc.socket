@@ -1,0 +1,17 @@
+# The kiosk's screen over VNC, for the tailnet: a VNC viewer that connects to this Pi's port 5900 there gets the screen,
+# with nothing to start first. Each connection starts kiosk-vnc@.service, which passes it on to wayvnc, and wayvnc itself
+# starts with the first and stops after the last (kiosk-wayvnc.service). Nothing runs in between.
+#
+# VNC asks for no password here, so the tailnet's access rules are the lock: who they let reach port 5900 of this Pi can
+# watch and use the kiosk (SECURITY.md). BindToDevice= is what keeps it to the tailnet: only what comes in through
+# Tailscale's interface gets here, not what the Pi's own network sends to the same port. It also ties this unit to that
+# interface, so it stops with Tailscale, and it is started by tailscaled.service.d/kiosk-vnc.conf, not at boot.
+[Unit]
+Description=The kiosk's screen over VNC, for the tailnet
+
+[Socket]
+ListenStream=5900
+BindToDevice=tailscale0
+Accept=yes
+MaxConnections=4
+NoDelay=yes

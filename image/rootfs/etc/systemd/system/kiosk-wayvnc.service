@@ -1,0 +1,10 @@
+# wayvnc for the VNC connections kiosk-vnc.socket takes from the tailnet. kiosk-vnc@.service, one for each connection,
+# starts it, and StopWhenUnneeded= stops it when the last of them has gone. `kiosk-vnc --serve` turns the screen on and
+# becomes wayvnc as the kiosk user, on a socket in /run/kiosk-vnc (tmpfiles.d/kiosk.conf). It fails when the kiosk is
+# not running, and the connection ends.
+[Unit]
+Description=wayvnc, while a VNC viewer on the tailnet shows the kiosk's screen
+StopWhenUnneeded=yes
+
+[Service]
+ExecStart=/usr/local/sbin/kiosk-vnc --serve
