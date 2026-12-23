@@ -364,7 +364,7 @@ describe('ensureKioskName', () => {
     // As the first boot does it (nameThePi): the host name kept on /data, then the name from it.
     const hostname = await ensureIdentity(data, '', '10000000abcd1234\0');
     expect(hostname).toBe('the-max-mix-102');
-    expect(await ensureKioskName(data, hostname)).toBe('Empire State of Mix');
+    expect(await ensureKioskName(data, hostname)).toBe('Motha.Board');
   });
 });
 

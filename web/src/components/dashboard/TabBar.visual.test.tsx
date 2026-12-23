@@ -12,7 +12,7 @@ import TabBar from './TabBar';
 // (shared/src/brand.ts FRIEND_NAMES).
 vi.mock('../../brand', async importOriginal => ({
   ...(await importOriginal<typeof import('../../brand')>()),
-  BRAND_NAME: 'Empire State of Mix'
+  BRAND_NAME: 'Motha.Board'
 }));
 
 const noop = () => {};
@@ -41,7 +41,7 @@ describe('TabBar', () => {
         <Dashboard tabBar={BAR} {...dashboardProps(EMPTY_SNAPSHOT, DASHBOARD_NOW, '24h')} />
       </Tab>
     );
-    const name = screen.getByText('Empire State of Mix.');
+    const name = screen.getByText('Motha.Board.');
     await expect.element(name).toBeVisible();
     expect(lineCount(name.element())).toBe(1);
     expect(boxOf(name).right).toBeLessThanOrEqual(boxOf(screen.getByRole('tablist')).left);
@@ -57,9 +57,7 @@ describe('TabBar', () => {
     );
     const clock = screen.getByRole('time');
     await expect.element(clock).toBeInViewport({ ratio: 1 });
-    expect(boxOf(screen.getByText('Empire State of Mix.')).right).toBeLessThanOrEqual(
-      boxOf(screen.getByRole('tablist')).left
-    );
+    expect(boxOf(screen.getByText('Motha.Board.')).right).toBeLessThanOrEqual(boxOf(screen.getByRole('tablist')).left);
     expectTouchTargets(screen.container);
     expectNoSideScroll();
   });

@@ -7,7 +7,7 @@ import SetupWizard from './SetupWizard';
 // (shared/src/brand.ts FRIEND_NAMES).
 vi.mock('../../brand', async importOriginal => ({
   ...(await importOriginal<typeof import('../../brand')>()),
-  BRAND_NAME: 'Empire State of Mix'
+  BRAND_NAME: 'Motha.Board'
 }));
 
 describe('SetupWizard', () => {
@@ -16,7 +16,7 @@ describe('SetupWizard', () => {
     answerFetches(() => null);
     const screen = await render(<SetupWizard onFinished={() => {}} />);
     await expect.element(screen.getByRole('button', { name: 'Start' })).toBeVisible();
-    const name = screen.getByText('Empire State of Mix.');
+    const name = screen.getByText('Motha.Board.');
     expect(lineCount(name.element())).toBe(1);
     const { left, right } = boxOf(name);
     expect(left).toBeGreaterThanOrEqual(0);
