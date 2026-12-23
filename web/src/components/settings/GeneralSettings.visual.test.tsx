@@ -31,6 +31,9 @@ describe('GeneralSettings', () => {
   });
 
   it("shows Set location's code to scan with the owner's phone", async () => {
+    // The page behind shows the clock in each time format, and it shows through the dialog.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-23T00:10:00'));
     const config = DEVICE_CONFIGS.owned as TouchscreenConfig;
     const screen = await render(
       <Tab colour={toThemeColour(config.style.colour)}>
