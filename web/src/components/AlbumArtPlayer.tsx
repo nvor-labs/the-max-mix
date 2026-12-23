@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { PlayerControls } from '../types';
-import { goBack } from '../dashboard/nowPlaying';
+import { canGoBack, goBack } from '../dashboard/nowPlaying';
 import { useT } from '../i18n/translate';
 import { Artwork } from './TrackImages';
 
@@ -208,7 +208,7 @@ export default function AlbumArtPlayer({
             </button>
             <button
               type="button"
-              disabled={!controlsEnabled || !hasTrack || playback?.actions?.disallows?.skipping_prev}
+              disabled={!controlsEnabled || !hasTrack || !canGoBack(playback)}
               className="transport-skip"
               onClick={previous}
               aria-label={t('player.previous_track')}

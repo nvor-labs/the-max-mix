@@ -10,7 +10,8 @@ import {
   matches,
   normalize,
   parseLyricsQuery,
-  searchTitle
+  searchTitle,
+  withAsciiPunctuation
 } from './lyrics.ts';
 import type { LyricsHit } from './lyrics.ts';
 
@@ -100,6 +101,18 @@ describe('server/lyrics', () => {
     const wholeLines = [1, 2, 3, 4].map(second => `[00:0${second}.000]<00:0${second}.000>One<00:0${second}.500>`);
     expect(isWordTimed(wholeLines.join('\n'))).toBe(false);
     expect(isWordTimed(WORDS.split('\n').slice(0, 3).join('\n'))).toBe(false);
+  });
+
+  it('turns full-width punctuation into ASCII, which the Pi has a font for', async () => {
+    const [space, open, close, comma, bang] = [0x30_00, 0xff_08, 0xff_09, 0xff_0c, 0xff_01].map(code =>
+      String.fromCodePoint(code)
+    );
+    expect(withAsciiPunctuation(`Placeholder${space}${open}words${close}${comma} la${bang}`)).toBe(
+      'Placeholder (words), la!'
+    );
+    const words = WORDS.replaceAll('two', () => `${open}two${close}`);
+    const hit = await findLyrics(query, [source('A', [song()], null, words)], get);
+    expect(hit).toEqual({ source: 'A', lrc: WORDS.replaceAll('two', '(two)') });
   });
 
   it('takes the first source that has line-timed lyrics when none times the words', async () => {

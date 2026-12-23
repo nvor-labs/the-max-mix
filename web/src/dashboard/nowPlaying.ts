@@ -13,16 +13,23 @@ function trackOf(playback: PlaybackState | null | undefined) {
 }
 
 /**
- * Like most players: well into a song, Previous replays it from the start; near the start it goes back a song.
+ * Like most players: well into a song, Previous replays it from the start; near the start it goes back a song. With
+ * no song before it (the first in the queue), it replays the song from the start.
  */
 export function goBack(
   playback: PlaybackState | null | undefined,
   onSeek: (positionMs: number) => unknown,
   onPrevious: () => unknown
 ) {
+  const disallows = playback?.actions?.disallows;
   const progressMs = playback?.progress_ms ?? playback?.position ?? 0;
-  return progressMs > RESTART_AFTER_MS && !playback?.actions?.disallows?.seeking ? onSeek(0) : onPrevious();
+  const restart = !disallows?.seeking && (progressMs > RESTART_AFTER_MS || disallows?.skipping_prev);
+  return restart ? onSeek(0) : onPrevious();
 }
+
+/** Whether Previous can do anything: go back a song, or else start this one over. */
+export const canGoBack = (playback: PlaybackState | null | undefined): boolean =>
+  !playback?.actions?.disallows?.skipping_prev || !playback.actions.disallows.seeking;
 
 /** What the Dashboard's card under the clock shows for `playback`, or null with no song to show. */
 export function nowPlayingCard(
