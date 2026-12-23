@@ -18,7 +18,7 @@ export const FRIEND_NAMES: Readonly<Record<number, string>> = {
   /** Norberto */
   101: 'The Norbeats',
   /** Eric and Dennis */
-  102: 'Empire State of Mix',
+  102: 'Motha.Board',
   /** Jack */
   103: "Jack's Tracks",
   /** Lucas */

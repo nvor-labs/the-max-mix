@@ -31,9 +31,9 @@ describe('main', () => {
   });
 
   it("titles the window by a friend's kiosk's own name, in capitals, from the page the Pi serves", async () => {
-    document.head.insertAdjacentHTML('beforeend', '<meta name="kiosk-name" content="Empire State of Mix" />');
+    document.head.insertAdjacentHTML('beforeend', '<meta name="kiosk-name" content="Motha.Board" />');
     await import('./main');
-    expect(document.title).toBe('EMPIRE STATE OF MIX');
+    expect(document.title).toBe('MOTHA.BOARD');
   });
 
   it('leaves zoom to the browser', () => {

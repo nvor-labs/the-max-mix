@@ -229,7 +229,7 @@ describe('SoloistPlayer', () => {
 
 describe("Soloist's device id", () => {
   it('is read from the line Soloist prints once it is ready, and from no other', () => {
-    expect(soloistDeviceId('ready, device_name=Empire State of Mix device_id=568d069d-0a1b')).toBe('568d069d-0a1b');
+    expect(soloistDeviceId('ready, device_name=Motha.Board device_id=568d069d-0a1b')).toBe('568d069d-0a1b');
     expect(soloistDeviceId('INFO ready, device_name=The Max Mix 4 device_id=abc123')).toBe('abc123');
     expect(soloistDeviceId('connecting, device_id=abc123')).toBeNull();
     expect(soloistDeviceId('ready, device_name=x')).toBeNull();

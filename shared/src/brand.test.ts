@@ -4,7 +4,7 @@ import { cleanBrandName, FRIEND_NAMES, friendName, kioskNameFor, MAX_BRAND_NAME 
 describe('friendName', () => {
   it("names a friend's kiosk by the number its host name ends in", () => {
     expect(friendName('the-max-mix-101')).toBe('The Norbeats');
-    expect(friendName('THE-MAX-MIX-102')).toBe('Empire State of Mix');
+    expect(friendName('THE-MAX-MIX-102')).toBe('Motha.Board');
   });
 
   it('leaves every other host name without one', () => {
