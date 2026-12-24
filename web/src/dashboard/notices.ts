@@ -1,16 +1,18 @@
 // The Dashboard's notice board, from countdown-server: GET /api/devices/notices (countdown-api's getNotices), with the
 // device secret. The server hands over what its providers stored for the device (TfL's line statuses and station
 // disruptions at its stops and its road disruptions, the Met Office's and the Environment Agency's warnings for a UK
-// postcode, GOV.UK's bank holidays, MET Norway's warnings and the household's bin collection days for a Norwegian one,
-// the MTA's subway alerts at its New York stations and the National Weather Service's alerts for a US ZIP code) as the
-// providers had it, and the kiosk makes the notices from it here, as the e-paper renderer does when it draws: a
-// headline and one short line each, with the provider's own text kept for a tap, so the times are said as of now and in
-// the kiosk's clock format. Norway's public holidays, the US's federal ones and the clocks changing need no data: they
-// are worked out here. Which of it is worth a notice, how much each matters, and the words (messages.ts), are the
-// e-paper screens' too. A build that sets VITE_COUNTDOWN_CONFIG=mock gets made-up notices instead.
+// postcode, GOV.UK's bank holidays, MET Norway's warnings for a Norwegian one, the MTA's subway alerts at its New York
+// stations, the National Weather Service's alerts for a US ZIP code and, in any country, the household's bin
+// collection days) as the providers had it, and the kiosk makes the notices from it here, as the e-paper renderer does
+// when it draws: a headline and one short line each, with the provider's own text kept for a tap, so the times are said
+// as of now and in the kiosk's clock format. Norway's public holidays, the US's federal ones and the clocks changing
+// need no data: they are worked out here. Which of it is worth a notice, how much each matters, and the words
+// (messages.ts), are the e-paper screens' too. A build that sets VITE_COUNTDOWN_CONFIG=mock gets made-up notices
+// instead.
 // What each provider's notices are made from lives beside this file: noticesUk.ts, noticesNorway.ts and noticesUs.ts for
-// the regions' providers, noticesCalendar.ts for the holidays and the clocks changing, noticesShared.ts for what they
-// share and noticesMock.ts for the made-up notices. This file puts the board together and reads it.
+// the regions' providers, noticesBins.ts for the bin collection days, noticesCalendar.ts for the holidays and the
+// clocks changing, noticesShared.ts for what they share and noticesMock.ts for the made-up notices. This file puts the
+// board together and reads it.
 
 import type { DeviceNotices, NoticeShort } from 'countdown-api';
 import { getNotices as getNoticesRoute } from '../../../vendor/countdown-api/src/countdown_api/client';
@@ -22,6 +24,7 @@ import type { ClockFormat } from '../utils/clockFormat';
 import type { Language } from '../i18n/language';
 import { DEFAULT_LANGUAGE } from '../i18n/language';
 import type { Notice } from './data';
+import { binNotices } from './noticesBins';
 import {
   clockChangeNotices,
   DEFAULT_HOLIDAY_DAYS_AHEAD,
@@ -31,13 +34,14 @@ import {
   usHolidayNotices
 } from './noticesCalendar';
 import { mockDeviceNotices } from './noticesMock';
-import { binNotices, metAlertsNotices } from './noticesNorway';
+import { metAlertsNotices } from './noticesNorway';
 import { SEVERITY_ORDER } from './noticesShared';
 import type { TflDisruptedPoint, TflLine, TflRoadDisruption } from './noticesUk';
 import { floodNotices, lineNotices, roadNotices, stationNotices, weatherNotices } from './noticesUk';
 import { mtaAlertNotices, nwsNotices } from './noticesUs';
 import { parcelNotices } from './parcels';
 
+export { binNotices } from './noticesBins';
 export {
   clockChangeNotices,
   DEFAULT_HOLIDAY_DAYS_AHEAD,
@@ -50,7 +54,7 @@ export {
   usHolidays
 } from './noticesCalendar';
 export { mockDeviceNotices } from './noticesMock';
-export { binNotices, metAlertsNotices } from './noticesNorway';
+export { metAlertsNotices } from './noticesNorway';
 export { sayWhen } from './noticesShared';
 export { floodNotices, lineNotices, roadNotices, stationNotices } from './noticesUk';
 export { mtaAlertInForce, mtaAlertNotices, mtaAlertStatus, nwsNotices } from './noticesUs';
@@ -129,8 +133,8 @@ export function boardNotices(
     ...(device.country === 'GB' ? holidayNotices(events, now, language, holidayDaysAhead) : []),
     ...(us ? usHolidayNotices(now, language, holidayDaysAhead) : []),
     ...(norwegian ? norwegianHolidayNotices(now, language, holidayDaysAhead) : []),
-    // An older countdown-server leaves the bins out.
-    ...(norwegian ? binNotices(device.bins, now, language) : []),
+    // An older countdown-server leaves the bins out, or has them for a Norwegian board alone.
+    ...binNotices(device.bins, now, language, device.country),
     ...parcels
   ];
   return byUrgency(notices);

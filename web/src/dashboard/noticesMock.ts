@@ -2,7 +2,7 @@
 // Made-up notices, for a build that sets VITE_COUNTDOWN_CONFIG=mock.
 
 import type { DeviceNotices } from 'countdown-api';
-import { HOUR } from './noticesShared';
+import { DAY, HOUR, zoneDay } from './noticesShared';
 
 /** Made-up notice sources for a build that mocks countdown-server, timed from now. */
 export function mockDeviceNotices(now: Date): DeviceNotices {
@@ -40,6 +40,7 @@ export function mockDeviceNotices(now: Date): DeviceNotices {
       summary: 'Morden to Kennington, signal failure at Clapham Common'
     }
   ];
+  const tomorrow = zoneDay(now.getTime() + DAY, 'Europe/London');
   return {
     postcode: 'SE17 3LL',
     country: 'GB',
@@ -67,7 +68,18 @@ export function mockDeviceNotices(now: Date): DeviceNotices {
     bank_holidays: null,
     floods: null,
     metalerts: null,
-    bins: null,
+    // Paper and plastic are both recycling on a UK board, said once.
+    bins: {
+      fetched_at: now.toISOString(),
+      found: true,
+      provider: 'London Borough of Southwark',
+      collections: [
+        { fraction: 'paper', dates: [tomorrow] },
+        { fraction: 'bio', dates: [tomorrow] },
+        { fraction: 'residualWaste', dates: [tomorrow] },
+        { fraction: 'reusableMaterials', dates: [tomorrow] }
+      ]
+    },
     nws: null,
     mta_alerts: null,
     mta_network: null,

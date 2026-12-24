@@ -10,7 +10,7 @@ import { DEFAULT_LANGUAGE, localeOf } from '../i18n/language';
 import { translate } from '../i18n/translate';
 import type { Notice } from './data';
 import { say } from './messages';
-import { dayName, daysAfter, HOUR, localDay, sameDay, squash, wallClock, zoneOffset } from './noticesShared';
+import { dayName, daysAfter, HOUR, kioskZone, localDay, sameDay, squash, wallClock, zoneOffset } from './noticesShared';
 
 /**
  * How many days ahead the next bank or public holiday is mentioned when the config doesn't say (its `holidays`, set on
@@ -224,9 +224,6 @@ export function usHolidayNotices(
 
 /** How far ahead the clocks changing is mentioned, as on the e-paper screens. */
 const CLOCK_CHANGE_AHEAD_HOURS = 7 * 24;
-
-/** The kiosk's own time zone. */
-const kioskZone = () => new Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** When the clock in `timeZone` next goes forward or back, within a week of `now`, or null if it doesn't. On the hour. */
 export function nextClockChange(now: Date, timeZone = kioskZone()): Date | null {

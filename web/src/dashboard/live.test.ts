@@ -104,11 +104,14 @@ describe('merging an answer into the last', () => {
     expect(mergeNotices(newYork, older)).toEqual({ notices: newYork, held: true });
   });
 
-  it("keeps a Norwegian board's bin collection days that lapsed, and no other board's", () => {
+  it("keeps a board's bin collection days that lapsed, in any country", () => {
     const bins = { fetched_at: '2026-11-22T12:00:00Z', found: true, provider: null, collections: [] };
     const oslo: DeviceNotices = { ...NOTICES, postcode: '0150', country: 'NO', floods: null, bins };
     expect(mergeNotices(oslo, { ...oslo, bins: null })).toEqual({ notices: oslo, held: true });
-    expect(mergeNotices({ ...NOTICES, bins }, NOTICES).notices.bins).toBeNull();
+    const london: DeviceNotices = { ...NOTICES, bins };
+    expect(mergeNotices(london, NOTICES)).toEqual({ notices: london, held: true });
+    const newYork: DeviceNotices = { ...NOTICES, postcode: '10036', country: 'US', floods: null, bins };
+    expect(mergeNotices(newYork, { ...newYork, bins: null })).toEqual({ notices: newYork, held: true });
     const older = { ...oslo, bins: undefined } as unknown as DeviceNotices;
     expect(mergeNotices(oslo, older)).toEqual({ notices: oslo, held: true });
   });
