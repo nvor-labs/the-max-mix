@@ -2,7 +2,7 @@
 // The notice board in New York: the US's federal holidays, the National Weather Service's alerts and the MTA's subway
 // alerts. Its household's bin collection days are with every country's, in notices.test.ts.
 import type { DeviceNotices, MtaAlert, NwsAlert } from 'countdown-api';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import panels from '../../../vendor/countdown-api/src/countdown_api/fixtures/device_panels.json';
 import newYorkExample from '../../../vendor/countdown-api/src/countdown_api/fixtures/device_notices_new_york.json';
 import mtaExample from '../../../vendor/countdown-api/src/countdown_api/fixtures/mta_alerts.json';
@@ -204,11 +204,14 @@ describe("the MTA's subway alerts", () => {
 
 describe('the notice board in New York', () => {
   it("has the MTA's and the NWS's alerts, the bins and, the week before it, the next federal holiday", () => {
+    // The kiosk is in New York, where it is Tuesday: a US board's bins go by the kiosk's own calendar.
+    const kiosk = { ...new Intl.DateTimeFormat().resolvedOptions(), timeZone: 'America/New_York' };
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue(kiosk);
     expect(boardNotices(newYork, NOW, '24h').map(notice => notice.title)).toEqual([
       '1, 2, 3: Delays',
       'Weather warning',
       'Weather warning',
-      'Bin collection'
+      'Bin collection tomorrow'
     ]);
     const thanksgiving = new Date(2026, 10, 25, 12);
     const quiet = { ...newYork, nws: null, mta_alerts: null };

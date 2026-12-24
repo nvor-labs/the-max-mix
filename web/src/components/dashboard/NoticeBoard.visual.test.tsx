@@ -122,11 +122,11 @@ describe('NoticeBoard', () => {
   it("has the bins among a London board's notices, paper and plastic as the one recycling", async () => {
     const bins = binsTomorrow('London Borough of Southwark', ['paper', 'bio', 'residualWaste', 'reusableMaterials']);
     const screen = await render(<OwnedDashboard feed={{ bins }} />);
-    await expect.element(screen.getByText('Bin collection')).toBeVisible();
+    await expect.element(screen.getByText('Bin collection tomorrow')).toBeVisible();
     const { locator, titles, summaries } = onShow();
     expect(locator.element().querySelector('.dashboard-eyebrow-count')).toHaveTextContent('4');
-    expect(titles.at(-1)).toBe('Bin collection');
-    expect(summaries.at(-1)).toBe('Tomorrow – Recycling, Food waste, Refuse');
+    expect(titles.at(-1)).toBe('Bin collection tomorrow');
+    expect(summaries.at(-1)).toBe('Recycling, Food waste, Refuse');
     await expect.element(locator).toMatchScreenshot('notice-board-london-bins');
   });
 
@@ -142,10 +142,10 @@ describe('NoticeBoard', () => {
       bins: binsTomorrow('NYC Department of Sanitation', kinds)
     };
     const screen = await render(<OwnedDashboard feed={feed} />);
-    await expect.element(screen.getByText('Bin collection')).toBeVisible();
+    await expect.element(screen.getByText('Bin collection tomorrow')).toBeVisible();
     const { locator, titles, summaries } = onShow();
-    expect(titles).toEqual(['B, D: Delays', 'Bin collection']);
-    expect(summaries.at(-1)).toBe('Tomorrow – Recycling, Compost, Trash');
+    expect(titles).toEqual(['B, D: Delays', 'Bin collection tomorrow']);
+    expect(summaries.at(-1)).toBe('Recycling, Compost, Trash');
     await expect.element(locator).toMatchScreenshot('notice-board-new-york');
   });
 

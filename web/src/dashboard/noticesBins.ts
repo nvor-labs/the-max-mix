@@ -37,11 +37,12 @@ function atNoon(date: string): Date {
 const daysBetween = (from: string, to: string) => Math.round((atNoon(to).getTime() - atNoon(from).getTime()) / DAY);
 
 /**
- * The household's next bin collection day from today, as on the e-paper screens: when, and every kind of waste emptied
- * that day in the words of the board's `country` (Norway's unless said), a word several kinds share said once
- * ("Tomorrow – Recycling, Refuse"). A Norwegian board mentions it in the week before, by Norway's calendar; a UK board
- * from the day before, by London's; any other from the day before, by the calendar in `kioskTimeZone` (the kiosk's
- * own unless given).
+ * The household's next bin collection day from today: every kind of waste emptied that day in the words of the board's
+ * `country` (Norway's unless said), a word several kinds share said once, under a title that says the day when it is
+ * today or tomorrow ("Bin collection tomorrow" over "Recycling, Refuse"). A later day's date leads the line instead
+ * ("Thu 26 Nov – Paper"), as a title with a date would be cut short. A Norwegian board mentions it in the week
+ * before, as the e-paper screens do, by Norway's calendar; a UK board from the day before, by London's; any other from
+ * the day before, by the calendar in `kioskTimeZone` (the kiosk's own unless given).
  */
 export function binNotices(
   bins: StoredBinCollections | null | undefined,
@@ -65,14 +66,17 @@ export function binNotices(
         .map(({ fraction }) => say(words, { fraction }, language))
     )
   ].join(', ');
-  const when = dayName(atNoon(next), atNoon(today), language);
-  const summary = say('notice.bins.summary', { when, fractions }, language);
+  const day = (['today', 'tomorrow'] as const)[daysBetween(today, next)] ?? 'other';
+  const summary =
+    day === 'other'
+      ? say('notice.bins.summary', { when: dayName(atNoon(next), atNoon(today), language), fractions }, language)
+      : fractions;
   return [
     {
       id: `bins:${next}`,
       kind: 'holiday',
       severity: 'info',
-      title: say('notice.bins.title', {}, language),
+      title: say('notice.bins.title', { day }, language),
       summary,
       detail: bins.provider ? `${summary} (${bins.provider})` : summary
     }

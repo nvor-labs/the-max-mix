@@ -667,11 +667,14 @@ describe('the bin collections', () => {
     ]
   };
   const sunday = new Date('2026-11-22T12:00:00Z');
-  const summary = (at: string, value = meyers) => binNotices(value, new Date(at)).map(n => n.summary);
   const NEW_YORK = 'America/New_York';
-  /** What a board in `country` says of `value` at `at`, its kiosk in `zone`. */
+  const TODAY = 'Bin collection today';
+  const TOMORROW = 'Bin collection tomorrow';
+  /** A Norwegian board's notice at `at`: its title over its line. */
+  const lines = (at: string, value = meyers) => binNotices(value, new Date(at)).map(n => [n.title, n.summary]);
+  /** The same of a board in `country`, its kiosk in `zone`. */
   const said = (at: string, value: StoredBinCollections, country: DeviceNotices['country'], zone = 'UTC') =>
-    binNotices(value, new Date(at), 'en', country, zone).map(n => n.summary);
+    binNotices(value, new Date(at), 'en', country, zone).map(n => [n.title, n.summary]);
 
   it('mentions the next collection day as a reminder, until the end of that day', () => {
     expect(binNotices(meyers, sunday)).toEqual([
@@ -679,17 +682,27 @@ describe('the bin collections', () => {
         id: 'bins:2026-11-23',
         kind: 'holiday',
         severity: 'info',
-        title: 'Bin collection',
-        summary: 'Tomorrow – Residual waste',
-        detail: 'Tomorrow – Residual waste (Oslo kommune – Renovasjons- og gjenvinningsetaten)'
+        title: 'Bin collection tomorrow',
+        summary: 'Residual waste',
+        detail: 'Residual waste (Oslo kommune – Renovasjons- og gjenvinningsetaten)'
       }
     ]);
-    expect(summary('2026-11-23T06:00:00Z')).toEqual(['Today – Residual waste']);
+    expect(binNotices({ ...meyers, provider: null }, sunday)[0]?.detail).toBe('Residual waste');
+    expect(lines('2026-11-23T06:00:00Z')).toEqual([[TODAY, 'Residual waste']]);
     // Late on Monday in Oslo it is still Monday's.
-    expect(summary('2026-11-23T22:30:00Z')).toEqual(['Today – Residual waste']);
+    expect(lines('2026-11-23T22:30:00Z')).toEqual([[TODAY, 'Residual waste']]);
     // Then the past days are skipped: just after midnight in Oslo on Tuesday (still Monday in UTC), it is Thursday's.
-    expect(summary('2026-11-23T23:30:00Z')).toEqual(['Thu 26 Nov – Paper']);
+    expect(lines('2026-11-23T23:30:00Z')).toEqual([['Bin collection', 'Thu 26 Nov – Paper']]);
     expect(binNotices(meyers, new Date('2026-11-24T12:00:00Z'))[0]?.id).toBe('bins:2026-11-26');
+  });
+
+  it('says today or tomorrow in the title, over the kinds of waste alone, and a later day by its date', () => {
+    expect(lines('2026-11-24T12:00:00Z')).toEqual([['Bin collection', 'Thu 26 Nov – Paper']]);
+    expect(lines('2026-11-25T12:00:00Z')).toEqual([[TOMORROW, 'Paper']]);
+    expect(lines('2026-11-26T12:00:00Z')).toEqual([[TODAY, 'Paper']]);
+    expect(binNotices(meyers, new Date('2026-11-24T12:00:00Z'))[0]?.detail).toBe(
+      'Thu 26 Nov – Paper (Oslo kommune – Renovasjons- og gjenvinningsetaten)'
+    );
   });
 
   it('names each kind of waste emptied that day once, in order, the variants of residual waste as one', () => {
@@ -705,20 +718,23 @@ describe('the bin collections', () => {
         day('somethingNew')
       ]
     };
-    expect(summary('2026-11-22T12:00:00Z', many)).toEqual([
-      'Wed 25 Nov – Paper, Residual waste, Food waste, Other waste'
+    expect(lines('2026-11-22T12:00:00Z', many)).toEqual([
+      ['Bin collection', 'Wed 25 Nov – Paper, Residual waste, Food waste, Other waste']
     ]);
     expect(binNotices(many, sunday, 'nb')[0]).toMatchObject({ title: 'Avfallstømming' });
     expect(binNotices(many, sunday, 'nb')[0]?.summary).toMatch(/ – Papir, Restavfall, Matavfall, Annet avfall$/);
-    expect(binNotices(meyers, sunday, 'nb')[0]?.summary).toBe('I morgen – Restavfall');
+    expect(binNotices(meyers, sunday, 'nb')[0]).toMatchObject({
+      title: 'Avfallstømming i morgen',
+      summary: 'Restavfall'
+    });
   });
 
   it('says nothing about a day a week or more away, an address with no calendar, or no bins', () => {
     const later: StoredBinCollections = { ...meyers, collections: [{ fraction: 'paper', dates: ['2026-11-29'] }] };
     expect(binNotices(later, sunday)).toEqual([]);
     expect(
-      summary('2026-11-22T12:00:00Z', { ...later, collections: [{ fraction: 'paper', dates: ['2026-11-28'] }] })
-    ).toEqual(['Sat 28 Nov – Paper']);
+      lines('2026-11-22T12:00:00Z', { ...later, collections: [{ fraction: 'paper', dates: ['2026-11-28'] }] })
+    ).toEqual([['Bin collection', 'Sat 28 Nov – Paper']]);
     expect(binNotices({ ...meyers, collections: [{ fraction: 'paper', dates: ['2026-11-20'] }] }, sunday)).toEqual([]);
     expect(binNotices(eufemia, sunday)).toEqual([]);
     expect(binNotices(oslo.bins, sunday)).toEqual([]);
@@ -733,43 +749,43 @@ describe('the bin collections', () => {
         id: 'bins:2026-12-02',
         kind: 'holiday',
         severity: 'info',
-        title: 'Bin collection',
-        summary: 'Tomorrow – Recycling, Compost, Trash',
-        detail: 'Tomorrow – Recycling, Compost, Trash (NYC Department of Sanitation)'
+        title: 'Bin collection tomorrow',
+        summary: 'Recycling, Compost, Trash',
+        detail: 'Recycling, Compost, Trash (NYC Department of Sanitation)'
       }
     ]);
-    expect(said('2026-12-02T12:00:00Z', southwark, 'GB')).toEqual(['Tomorrow – Recycling, Food waste, Refuse']);
+    expect(said('2026-12-02T12:00:00Z', southwark, 'GB')).toEqual([[TOMORROW, 'Recycling, Food waste, Refuse']]);
     expect(said('2026-12-10T12:00:00Z', southwark, 'GB')).toEqual([
-      'Today – Recycling, Food waste, Refuse, Garden waste'
+      [TODAY, 'Recycling, Food waste, Refuse, Garden waste']
     ]);
     // A board in any other country keeps the words a Norwegian one has.
     expect(said('2026-12-02T12:00:00Z', southwark, null)).toEqual([
-      'Tomorrow – Paper, Food waste, Residual waste, Plastic'
+      [TOMORROW, 'Paper, Food waste, Residual waste, Plastic']
     ]);
     const norwegian = (value: StoredBinCollections, country: 'GB' | 'US') =>
-      binNotices(value, new Date('2026-12-02T12:00:00Z'), 'nb', country, NEW_YORK)[0]?.summary;
-    expect(norwegian(southwark, 'GB')).toBe('I morgen – Gjenvinning, Matavfall, Restavfall');
-    expect(norwegian(broadway, 'US')).toBe('I dag – Gjenvinning, Kompost, Restavfall');
+      binNotices(value, new Date('2026-12-02T12:00:00Z'), 'nb', country, NEW_YORK).map(n => [n.title, n.summary]);
+    expect(norwegian(southwark, 'GB')).toEqual([['Avfallstømming i morgen', 'Gjenvinning, Matavfall, Restavfall']]);
+    expect(norwegian(broadway, 'US')).toEqual([['Avfallstømming i dag', 'Gjenvinning, Kompost, Restavfall']]);
   });
 
   it('mentions it in the week before on a Norwegian board, and from the day before on any other', () => {
     const saturday: StoredBinCollections = { ...meyers, collections: [{ fraction: 'paper', dates: ['2026-11-28'] }] };
     const noon = (day: number) => `2026-11-${String(day)}T12:00:00Z`;
     // Six days ahead, and two.
-    expect(said(noon(22), saturday, 'NO')).toEqual(['Sat 28 Nov – Paper']);
+    expect(said(noon(22), saturday, 'NO')).toEqual([['Bin collection', 'Sat 28 Nov – Paper']]);
     expect(said(noon(22), saturday, 'GB')).toEqual([]);
     expect(said(noon(22), saturday, 'US', NEW_YORK)).toEqual([]);
     expect(said(noon(26), saturday, 'GB')).toEqual([]);
     expect(said(noon(26), saturday, 'US', NEW_YORK)).toEqual([]);
-    expect(said(noon(27), saturday, 'GB')).toEqual(['Tomorrow – Recycling']);
-    expect(said(noon(27), saturday, 'US', NEW_YORK)).toEqual(['Tomorrow – Recycling']);
-    expect(said(noon(28), saturday, 'GB')).toEqual(['Today – Recycling']);
-    expect(said(noon(28), saturday, 'US', NEW_YORK)).toEqual(['Today – Recycling']);
+    expect(said(noon(27), saturday, 'GB')).toEqual([[TOMORROW, 'Recycling']]);
+    expect(said(noon(27), saturday, 'US', NEW_YORK)).toEqual([[TOMORROW, 'Recycling']]);
+    expect(said(noon(28), saturday, 'GB')).toEqual([[TODAY, 'Recycling']]);
+    expect(said(noon(28), saturday, 'US', NEW_YORK)).toEqual([[TODAY, 'Recycling']]);
     expect(said(noon(29), saturday, 'GB')).toEqual([]);
     expect(said(noon(29), saturday, 'US', NEW_YORK)).toEqual([]);
     // A board in a country with no words of its own is as a UK or a US one.
     expect(said(noon(26), saturday, null)).toEqual([]);
-    expect(said(noon(27), saturday, null)).toEqual(['Tomorrow – Paper']);
+    expect(said(noon(27), saturday, null)).toEqual([[TOMORROW, 'Paper']]);
   });
 
   it("goes by the day in London on a UK board, and in the kiosk's own time zone on a US one", () => {
@@ -779,36 +795,41 @@ describe('the bin collections', () => {
     };
     // In the summer London is an hour ahead: half past midnight on Wednesday 1 July there is still Tuesday in UTC.
     expect(said('2026-06-30T22:30:00Z', thursday, 'GB')).toEqual([]);
-    expect(said('2026-06-30T23:30:00Z', thursday, 'GB')).toEqual(['Tomorrow – Refuse']);
-    expect(said('2026-07-02T22:30:00Z', thursday, 'GB')).toEqual(['Today – Refuse']);
+    expect(said('2026-06-30T23:30:00Z', thursday, 'GB')).toEqual([[TOMORROW, 'Refuse']]);
+    expect(said('2026-07-02T22:30:00Z', thursday, 'GB')).toEqual([[TODAY, 'Refuse']]);
     expect(said('2026-07-02T23:30:00Z', thursday, 'GB')).toEqual([]);
     // Wherever the kiosk's own clock is.
-    expect(said('2026-06-30T23:30:00Z', thursday, 'GB', 'America/Los_Angeles')).toEqual(['Tomorrow – Refuse']);
+    expect(said('2026-06-30T23:30:00Z', thursday, 'GB', 'America/Los_Angeles')).toEqual([[TOMORROW, 'Refuse']]);
     // New York is five hours behind: late on Monday evening there (Tuesday in UTC), Wednesday's is two days off.
     expect(said('2026-12-01T04:30:00Z', broadway, 'US', NEW_YORK)).toEqual([]);
-    expect(said('2026-12-01T05:30:00Z', broadway, 'US', NEW_YORK)).toEqual(['Tomorrow – Recycling, Compost, Trash']);
+    expect(said('2026-12-01T05:30:00Z', broadway, 'US', NEW_YORK)).toEqual([[TOMORROW, 'Recycling, Compost, Trash']]);
     // Late on Wednesday evening (Thursday in UTC) it is still Wednesday's, and after midnight Friday's trash.
-    expect(said('2026-12-03T04:30:00Z', broadway, 'US', NEW_YORK)).toEqual(['Today – Recycling, Compost, Trash']);
-    expect(said('2026-12-03T05:30:00Z', broadway, 'US', NEW_YORK)).toEqual(['Tomorrow – Trash']);
+    expect(said('2026-12-03T04:30:00Z', broadway, 'US', NEW_YORK)).toEqual([[TODAY, 'Recycling, Compost, Trash']]);
+    expect(said('2026-12-03T05:30:00Z', broadway, 'US', NEW_YORK)).toEqual([[TOMORROW, 'Trash']]);
     // A kiosk in Los Angeles is three hours behind that: there it is still Monday evening.
     expect(said('2026-12-01T05:30:00Z', broadway, 'US', 'America/Los_Angeles')).toEqual([]);
   });
 
+  /** The bins notice among a board's notices at `at`: its title over its line. */
+  const onBoard = (board: DeviceNotices, at: Date) =>
+    boardNotices(board, at, '24h')
+      .filter(n => n.id.startsWith('bins:'))
+      .map(n => [n.title, n.summary]);
+
   it("puts the next collection on a board's notices in any country, a US board's by the kiosk's own clock", () => {
-    const titles = (board: DeviceNotices, at = sunday) => boardNotices(board, at, '24h').map(n => n.title);
-    expect(titles({ ...oslo, metalerts: null, bins: meyers })).toContain('Bin collection');
-    expect(titles({ ...oslo, metalerts: null, bins: eufemia })).not.toContain('Bin collection');
+    expect(onBoard({ ...oslo, metalerts: null, bins: meyers }, sunday)).toEqual([[TOMORROW, 'Residual waste']]);
+    expect(onBoard({ ...oslo, metalerts: null, bins: eufemia }, sunday)).toEqual([]);
     const wednesday = new Date('2026-12-02T12:00:00Z');
-    expect(titles({ ...device, bins: southwark }, wednesday)).toContain('Bin collection');
-    expect(titles(newYork, wednesday)).toContain('Bin collection');
+    expect(onBoard({ ...device, bins: southwark }, wednesday)).toEqual([[TOMORROW, 'Recycling, Food waste, Refuse']]);
     const kioskIn = (timeZone: string) =>
       vi
         .spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions')
         .mockReturnValue({ ...new Intl.DateTimeFormat().resolvedOptions(), timeZone });
     const midnight = new Date('2026-12-01T05:30:00Z');
     kioskIn(NEW_YORK);
-    expect(boardNotices(newYork, midnight, '24h').map(n => n.summary)).toEqual([
-      'Tomorrow – Recycling, Compost, Trash'
+    expect(onBoard(newYork, wednesday)).toEqual([[TODAY, 'Recycling, Compost, Trash']]);
+    expect(boardNotices(newYork, midnight, '24h').map(n => [n.title, n.summary])).toEqual([
+      [TOMORROW, 'Recycling, Compost, Trash']
     ]);
     kioskIn('America/Los_Angeles');
     expect(boardNotices(newYork, midnight, '24h')).toEqual([]);
@@ -816,12 +837,11 @@ describe('the bin collections', () => {
 
   it('has none for a board outside Norway from an older server, which sends null or leaves it out', () => {
     const wednesday = new Date('2026-12-02T12:00:00Z');
-    const titles = (board: DeviceNotices) => boardNotices(board, wednesday, '24h').map(n => n.title);
     const without = (board: DeviceNotices) => ({ ...board, bins: undefined }) as unknown as DeviceNotices;
-    expect(titles({ ...device, bins: null })).not.toContain('Bin collection');
-    expect(titles(without(device))).not.toContain('Bin collection');
-    expect(titles({ ...newYork, bins: null })).toEqual([]);
-    expect(titles(without(newYork))).toEqual([]);
+    expect(onBoard({ ...device, bins: null }, wednesday)).toEqual([]);
+    expect(onBoard(without(device), wednesday)).toEqual([]);
+    expect(boardNotices({ ...newYork, bins: null }, wednesday, '24h')).toEqual([]);
+    expect(boardNotices(without(newYork), wednesday, '24h')).toEqual([]);
   });
 });
 
@@ -852,7 +872,7 @@ describe('readNotices', () => {
     expect(notices.map(notice => [notice.title, notice.summary])).toEqual([
       ['Northern line: Severe delays', 'Morden to Kennington, signal failure at Clapham Common'],
       ['Weather warning', 'Yellow warning: rain'],
-      ['Bin collection', 'Tomorrow – Recycling, Food waste, Refuse'],
+      ['Bin collection tomorrow', 'Recycling, Food waste, Refuse'],
       ['Parcel out for delivery', 'Running shoes'],
       [
         'Victoria line: Part closed',

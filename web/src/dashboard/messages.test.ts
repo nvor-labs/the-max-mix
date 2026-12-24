@@ -42,11 +42,17 @@ describe('say', () => {
     expect(say('notice.day.tomorrow')).toBe('Tomorrow');
   });
 
-  it('says the next bin collection and each kind of waste emptied, the variants of residual waste alike', () => {
-    expect(say('notice.bins.title')).toBe('Bin collection');
-    expect(say('notice.bins.summary', { when: 'Tomorrow', fractions: 'Paper, Residual waste' })).toBe(
-      'Tomorrow – Paper, Residual waste'
+  it("titles the next bin collection with today or tomorrow, and says a later day's date on the line under it", () => {
+    const title = (language: 'en' | 'nb' = 'en') =>
+      ['today', 'tomorrow', 'other'].map(day => say('notice.bins.title', { day }, language));
+    expect(title()).toEqual(['Bin collection today', 'Bin collection tomorrow', 'Bin collection']);
+    expect(title('nb')).toEqual(['Avfallstømming i dag', 'Avfallstømming i morgen', 'Avfallstømming']);
+    expect(say('notice.bins.summary', { when: 'Thu 26 Nov', fractions: 'Paper, Residual waste' })).toBe(
+      'Thu 26 Nov – Paper, Residual waste'
     );
+  });
+
+  it('says each kind of waste emptied, the variants of residual waste alike', () => {
     const fraction = (key: string, language: 'en' | 'nb' = 'en') =>
       say('notice.bins.fraction', { fraction: key }, language);
     expect(
@@ -64,7 +70,6 @@ describe('say', () => {
       'Glass and metal'
     ]);
     expect(fraction('anything else')).toBe('Other waste');
-    expect(say('notice.bins.title', {}, 'nb')).toBe('Avfallstømming');
     expect(fraction('residualWasteContainer', 'nb')).toBe('Restavfall');
   });
 
