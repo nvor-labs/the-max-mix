@@ -1,4 +1,4 @@
-// cspell:ignore linjen Avfallstømming Restavfall
+// cspell:ignore linjen Avfallstømming Restavfall Gjenvinning Matavfall Hageavfall Kompost
 import { describe, expect, it } from 'vitest';
 import { say } from './messages';
 
@@ -66,6 +66,42 @@ describe('say', () => {
     expect(fraction('anything else')).toBe('Other waste');
     expect(say('notice.bins.title', {}, 'nb')).toBe('Avfallstømming');
     expect(fraction('residualWasteContainer', 'nb')).toBe('Restavfall');
+  });
+
+  it("says each kind of waste in a UK or a US board's words, several kinds alike, the rest as Norway's", () => {
+    const KINDS = ['residualWaste', 'residualWasteContainer', 'paper', 'reusableMaterials', 'bio', 'hedgeTreeTrimming'];
+    const fractions = (id: 'notice.bins.fraction_gb' | 'notice.bins.fraction_us', language: 'en' | 'nb' = 'en') =>
+      [...KINDS, 'glassContainer'].map(key => say(id, { fraction: key }, language));
+    expect(fractions('notice.bins.fraction_gb')).toEqual([
+      'Refuse',
+      'Refuse',
+      'Recycling',
+      'Recycling',
+      'Food waste',
+      'Garden waste',
+      'Glass'
+    ]);
+    expect(fractions('notice.bins.fraction_us')).toEqual([
+      'Trash',
+      'Trash',
+      'Recycling',
+      'Recycling',
+      'Compost',
+      'Compost',
+      'Recycling'
+    ]);
+    expect([...new Set(fractions('notice.bins.fraction_gb', 'nb'))]).toEqual([
+      'Restavfall',
+      'Gjenvinning',
+      'Matavfall',
+      'Hageavfall',
+      'Glass'
+    ]);
+    expect([...new Set(fractions('notice.bins.fraction_us', 'nb'))]).toEqual(['Restavfall', 'Gjenvinning', 'Kompost']);
+    for (const id of ['notice.bins.fraction_gb', 'notice.bins.fraction_us'] as const) {
+      expect(say(id, { fraction: 'christmasTree' })).toBe(say('notice.bins.fraction', { fraction: 'christmasTree' }));
+      expect(say(id, { fraction: 'anything else' })).toBe('Other waste');
+    }
   });
 
   it("puts an argument in as it is, whatever of ICU's own characters it has", () => {

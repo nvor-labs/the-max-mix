@@ -8,7 +8,8 @@ import { OwnedDashboard } from '../../test/visualDashboard';
 // The notice board has every kind of notice the e-paper screens have: beside the lines, the weather and the parcels, a
 // Tube station's own disruptions, TfL's road disruptions and the Environment Agency's flood warnings for a London
 // board; MET Norway's weather warnings, Norway's public holidays and the household's next bin collection for an Oslo
-// one; and on either, the clocks changing in the week before, worked out on the kiosk in its own time zone.
+// one; and on either, the clocks changing in the week before, worked out on the kiosk in its own time zone. A London
+// board and a New York one have the household's next bin collection too, each in its country's words.
 
 /** Wednesday 24 March 2027, 10:00 in Oslo: Maundy Thursday is tomorrow, and the clocks go forward on Sunday. */
 const EASTER_WEEK = new Date('2027-03-24T09:00:00Z');
@@ -48,6 +49,14 @@ const BINS = {
   ]
 };
 
+/** Binable's collection days for a household whose `provider` empties each of `fractions` tomorrow, Wednesday. */
+const binsTomorrow = (provider: string, fractions: string[]) => ({
+  fetched_at: DASHBOARD_NOW.toISOString(),
+  found: true,
+  provider,
+  collections: fractions.map(fraction => ({ fraction, dates: ['2026-11-18', '2026-11-25'] }))
+});
+
 /** The MTA's alerts at a New York kiosk's stations: the B and D running local, in the MTA's words and brackets. */
 const MTA_ALERTS = {
   fetched_at: DASHBOARD_NOW.toISOString(),
@@ -64,6 +73,9 @@ const MTA_ALERTS = {
     }
   ]
 };
+
+/** A New York kiosk's subway with nothing to report. */
+const quietSubway = () => ({ fetched_at: DASHBOARD_NOW.toISOString(), alerts: [] });
 
 /** The notice board's page on show, and the text of each of its notices' `part` (title or summary). */
 function onShow() {
@@ -107,8 +119,37 @@ describe('NoticeBoard', () => {
     await expect.element(locator).toMatchScreenshot('notice-board-oslo');
   });
 
+  it("has the bins among a London board's notices, paper and plastic as the one recycling", async () => {
+    const bins = binsTomorrow('London Borough of Southwark', ['paper', 'bio', 'residualWaste', 'reusableMaterials']);
+    const screen = await render(<OwnedDashboard feed={{ bins }} />);
+    await expect.element(screen.getByText('Bin collection')).toBeVisible();
+    const { locator, titles, summaries } = onShow();
+    expect(locator.element().querySelector('.dashboard-eyebrow-count')).toHaveTextContent('4');
+    expect(titles.at(-1)).toBe('Bin collection');
+    expect(summaries.at(-1)).toBe('Tomorrow – Recycling, Food waste, Refuse');
+    await expect.element(locator).toMatchScreenshot('notice-board-london-bins');
+  });
+
+  it("has the bins in New York in the US's words, by the kiosk's own calendar", async () => {
+    // The kiosk is in New York: a US board's day is the one in the kiosk's own time zone.
+    const kiosk = { ...new Intl.DateTimeFormat().resolvedOptions(), timeZone: 'America/New_York' };
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue(kiosk);
+    const kinds = ['paper', 'bio', 'residualWaste', 'reusableMaterials', 'hedgeTreeTrimming'];
+    const feed = {
+      none: true,
+      mtaNetwork: quietSubway,
+      mtaAlerts: MTA_ALERTS,
+      bins: binsTomorrow('NYC Department of Sanitation', kinds)
+    };
+    const screen = await render(<OwnedDashboard feed={feed} />);
+    await expect.element(screen.getByText('Bin collection')).toBeVisible();
+    const { locator, titles, summaries } = onShow();
+    expect(titles).toEqual(['B, D: Delays', 'Bin collection']);
+    expect(summaries.at(-1)).toBe('Tomorrow – Recycling, Compost, Trash');
+    await expect.element(locator).toMatchScreenshot('notice-board-new-york');
+  });
+
   it("draws the lines the MTA names in brackets as their bullets, on the board and when it's opened", async () => {
-    const quietSubway = () => ({ fetched_at: DASHBOARD_NOW.toISOString(), alerts: [] });
     const feed = { none: true, mtaNetwork: quietSubway, mtaAlerts: MTA_ALERTS };
     const screen = await render(<OwnedDashboard feed={feed} />);
     const row = screen.getByRole('button', { name: /B, D: Delays/ });

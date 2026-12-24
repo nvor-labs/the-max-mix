@@ -758,11 +758,10 @@ function otherNoticesAt(now: Date) {
 }
 
 /**
- * The notices of a kiosk in Oslo with `enturStops` (countdown-api's EnturStopNotices), MET Norway's warnings for its
- * place (`metalerts`, countdown-api's StoredMetAlerts) and its household's bin collection days (`bins`, countdown-api's
- * StoredBinCollections): none of London's sources.
+ * The notices of a kiosk in Oslo with `enturStops` (countdown-api's EnturStopNotices) and MET Norway's warnings for its
+ * place (`metalerts`, countdown-api's StoredMetAlerts): none of London's sources.
  */
-const osloNotices = (enturStops: object[], metalerts: object | null = null, bins: object | null = null) => ({
+const osloNotices = (enturStops: object[], metalerts: object | null = null) => ({
   postcode: '0150',
   country: 'NO',
   tfl_stops: [],
@@ -772,8 +771,7 @@ const osloNotices = (enturStops: object[], metalerts: object | null = null, bins
   tfl_network: null,
   entur_stops: enturStops,
   floods: null,
-  metalerts,
-  bins
+  metalerts
 });
 
 /**
@@ -813,7 +811,7 @@ interface FeedOptions {
   enturStops?: () => object[];
   /** For the Oslo kiosk, MET Norway's warnings for its place (countdown-api's StoredMetAlerts). */
   metalerts?: object;
-  /** For the Oslo kiosk, its household's bin collection days (countdown-api's StoredBinCollections). */
+  /** The household's bin collection days (countdown-api's StoredBinCollections), on a kiosk in any of the cities. */
   bins?: object;
   /** A London board with the e-paper screens' other kinds of notice: a station's, a road's and flood warnings. */
   others?: boolean;
@@ -843,12 +841,12 @@ export function feedAt(now: Date, options: FeedOptions = {}) {
     london = false
   } = options;
   const notices = () => {
-    if (enturStops) return osloNotices(enturStops(), metalerts, bins);
+    if (enturStops) return osloNotices(enturStops(), metalerts);
     if (mtaNetwork && london) return { ...noticesAt(now, none), entur_stops: [], mta_network: mtaNetwork() };
     if (mtaNetwork) return newYorkNotices(mtaNetwork(), mtaAlerts);
     return others ? otherNoticesAt(now) : { ...noticesAt(now, none), entur_stops: [] };
   };
-  return { weather: weatherAt(now), arrivals: arrivals(), notices: notices() };
+  return { weather: weatherAt(now), arrivals: arrivals(), notices: { ...notices(), bins: bins ?? null } };
 }
 
 /**

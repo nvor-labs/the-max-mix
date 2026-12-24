@@ -21,7 +21,7 @@ export const SEVERITY_ORDER: readonly Severity[] = ['severe', 'minor', 'info', '
 // ---------------------------------------------------------------------------------------------------------------------
 // Saying when.
 
-export const pad = (n: number) => String(n).padStart(2, '0');
+const pad = (n: number) => String(n).padStart(2, '0');
 export const localDay = (time: Date) => `${time.getFullYear()}-${pad(time.getMonth() + 1)}-${pad(time.getDate())}`;
 export const sameDay = (a: Date, b: Date) => localDay(a) === localDay(b);
 
@@ -136,6 +136,15 @@ export function wallClock(time: number, timeZone: string) {
   const { year = 0, month = 1, day = 1, hour = 0, minute = 0 } = parts;
   return { year, month, day, hour, minute };
 }
+
+/** The day in `timeZone` at `time`, as "YYYY-MM-DD". */
+export function zoneDay(time: number, timeZone: string): string {
+  const { year, month, day } = wallClock(time, timeZone);
+  return `${String(year)}-${pad(month)}-${pad(day)}`;
+}
+
+/** The kiosk's own time zone, which the Pi takes from its config's (useTimezone.ts). */
+export const kioskZone = () => new Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** How far `timeZone` is ahead of UTC at `time`, in milliseconds. */
 export function zoneOffset(time: number, timeZone: string): number {

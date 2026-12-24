@@ -1,6 +1,6 @@
 // cspell:ignore Avvik Innstilt Newkirk
 // The notice board in New York: the US's federal holidays, the National Weather Service's alerts and the MTA's subway
-// alerts.
+// alerts. Its household's bin collection days are with every country's, in notices.test.ts.
 import type { DeviceNotices, MtaAlert, NwsAlert } from 'countdown-api';
 import { afterEach, describe, expect, it } from 'vitest';
 import panels from '../../../vendor/countdown-api/src/countdown_api/fixtures/device_panels.json';
@@ -78,7 +78,8 @@ describe("the US's federal holidays", () => {
 });
 
 // countdown-api's example for a Manhattan touchscreen (10036, Times Sq-42 St): the NWS's alerts for 10036 and the
-// MTA's two about its station or its lines, as of 1 December 2026, 17:00 UTC.
+// MTA's two about its station or its lines, as of 1 December 2026, 17:00 UTC, and its household's bin collection
+// days, the next of them on 2 December.
 const newYork = newYorkExample.notices as unknown as DeviceNotices;
 const NWS_ALERTS: NwsAlert[] = newYork.nws?.alerts ?? [];
 // The whole subway's alerts, which the server narrows per device: here, to see which the kiosk finds worth a notice.
@@ -202,11 +203,12 @@ describe("the MTA's subway alerts", () => {
 });
 
 describe('the notice board in New York', () => {
-  it("has the MTA's and the NWS's alerts and, in the week before it, the next federal holiday, worst first", () => {
+  it("has the MTA's and the NWS's alerts, the bins and, the week before it, the next federal holiday", () => {
     expect(boardNotices(newYork, NOW, '24h').map(notice => notice.title)).toEqual([
       '1, 2, 3: Delays',
       'Weather warning',
-      'Weather warning'
+      'Weather warning',
+      'Bin collection'
     ]);
     const thanksgiving = new Date(2026, 10, 25, 12);
     const quiet = { ...newYork, nws: null, mta_alerts: null };
