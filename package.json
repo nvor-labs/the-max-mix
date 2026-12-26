@@ -68,7 +68,7 @@
     "eslint-plugin-testing-library": "^7.16.3",
     "eslint-plugin-unicorn": "^81.0.0",
     "globals": "^17.14.0",
-    "html-entities": "2.6.1",
+    "html-entities": "2.6.2",
     "husky": "^9.1.7",
     "jsdom": "^31.0.1",
     "knip": "6.58.0",
@@ -87,8 +87,8 @@
     "yaml": "2.9.1"
   },
   "overrides": {
-    "katex": "0.19.1",
-    "re2js": "2.13.0"
+    "katex": "0.19.2",
+    "re2js": "2.13.1"
   },
   "engines": {
     "node": ">=24"
