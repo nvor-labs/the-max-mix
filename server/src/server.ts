@@ -35,6 +35,7 @@ import { handleRequest } from './requests.ts';
 import { LIGHTS_CALLBACK } from './routes/lights.ts';
 import { runCommand } from './run-command.ts';
 import { screenInfo } from './screen.ts';
+import { readSerial } from './serial.ts';
 import { setupDoneFile } from './setup-done.ts';
 import { SOLOIST_PATH, SoloistBridge } from './soloist-socket.ts';
 import { SoloistPlayer } from './soloist.ts';
@@ -42,7 +43,7 @@ import { SonosEventHub } from './sonos-events.ts';
 import { libraryEvents } from './sonos-library.ts';
 import { runSonosRequest, sonos } from './sonos.ts';
 import { DEFAULT_STREAM_PORT, serveTabletStream, streamAddress, tabletStreamUrl } from './tablet-stream.ts';
-import { tailscaleState } from './tailscale.ts';
+import { tailscaleNodeId, tailscaleState } from './tailscale.ts';
 import { setTimezone } from './timezone.ts';
 import { attachUpdateSocket } from './update-socket.ts';
 import type { Update } from './update-socket.ts';
@@ -229,7 +230,9 @@ export function serveSpeakers(
           errorsSent: errorsSent.read,
           startedAt,
           vitals: () => readVitals(),
-          tailscale: () => tailscaleState(runCommand)
+          tailscale: () => tailscaleState(runCommand),
+          tailscaleNodeId: () => tailscaleNodeId(runCommand),
+          serial: () => readSerial()
         }),
       ack: async ({ at, cursor }) => {
         if (at !== undefined) await reported.write(at);
@@ -247,6 +250,7 @@ export function serveSpeakers(
     presence,
     camera: new Camera(),
     screen: () => screenInfo(),
+    serial: () => readSerial(),
     setBrightness: (percent, isFaded) => setBrightness(percent, undefined, isFaded ? FADE_MS : 0),
     setTimezone: async zone => {
       const result = await setTimezone(zone);

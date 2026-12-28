@@ -30,8 +30,8 @@
 //                           line each, at most 30 a minute (204; 415 for another media type; 403 from another origin)
 //   GET  /health            {"heartbeatAgeMs"}: how long ago the app last sent a heartbeat, or null; for kiosk-health
 //   GET  /health/report     the kiosk's health report (health-report.ts; countdown-api's KioskHealthReport):
-//                           {"version", "update_failure", "vitals", "errors"}, with a failure until a taken report
-//                           carried it, and the errors since the last taken one; and for the app, "errors_cursor" (how
+//                           {"version", "update_failure", "vitals", "errors", "serial", "tailscale_node_id"},
+//                           with a failure until a taken report carried it, and the errors since the last taken one; and for the app, "errors_cursor" (how
 //                           far the errors go, or null) and "tailscale" (as /tailscale/status) (the app's origin only)
 //   POST /health/report/ack {"at"?, "errors_cursor"?}   countdown-server took the report carrying the failure of that
 //                           time, the errors as far as that cursor, or both (204; 400 for neither)
@@ -100,6 +100,17 @@ export async function postSoloistPerson(request: IncomingMessage, response: Serv
     return;
   }
   sendJson(response, 200, { state: await deps.soloist(soloistRequest) });
+}
+
+/** GET /screen: the screen, and to the app which Pi it is, both of which it registers with. 503 with no screen. */
+export async function getScreen(response: ServerResponse, deps: Deps, isApp: boolean): Promise<void> {
+  const screen = await deps.screen();
+  if (!screen) {
+    response.writeHead(503).end();
+    return;
+  }
+  const serial = isApp ? await deps.serial() : null;
+  sendJson(response, 200, { ...screen, ...(serial !== null && { serial }) });
 }
 
 /** Sets the screen's backlight from the body of POST /display/brightness; the status to answer with. */

@@ -38,6 +38,7 @@ import { writeAtomic } from './atomic-file.ts';
 import { isMachineId } from './machine-id.ts';
 import { runCommand } from './run-command.ts';
 import type { Run } from './run-command.ts';
+import { SERIAL_NUMBER } from './serial.ts';
 
 /** What the Pi keeps on /data, relative to it. persist.list binds each one over the path in its comment. */
 export const DATA_PATHS = {
@@ -94,8 +95,6 @@ const IMAGER_FILES = ['user-data', 'network-config', 'meta-data'] as const;
  * the end of the card has nothing left to grow into. */
 const GROW_SLACK_SECTORS = 2048;
 const FORMAT_TIMEOUT_MS = 180_000;
-/** The Pi's serial number, from the firmware's device tree (16 hex digits, ending in a NUL). */
-const SERIAL_NUMBER = '/proc/device-tree/serial-number';
 /** What a Pi is called when nobody named it: this, a hyphen and the end of its serial number. */
 const HOSTNAME_PREFIX = 'the-max-mix';
 

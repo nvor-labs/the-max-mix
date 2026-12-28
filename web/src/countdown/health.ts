@@ -1,5 +1,6 @@
 // The kiosk's health report to countdown-server (POST /api/devices/health, countdown-api's reportHealth): the version it
-// runs, its status, its Pi's vitals, what it logged as a warning or worse, and a failed nightly update's journal lines.
+// runs, its status, its Pi's vitals, which Pi it is and its Tailscale node, what it logged as a warning or worse, and a
+// failed nightly update's journal lines.
 // The server keeps the latest status and vitals, and forwards the lines to VictoriaLogs. The Pi's service makes its half
 // (GET /health/report, server/src/health-report.ts); this puts the app's status (status.ts) with it and sends it with
 // the device secret, which stays here. Once the server has taken a report with a failure or errors, the service is told
@@ -61,7 +62,9 @@ function reportOf(pi: PiReport, status: AppStatus | null): KioskHealthReport {
     update_failure: pi.update_failure,
     ...(status && { status: { ...status, tailscale: pi.tailscale ?? 'unknown' } }),
     ...(pi.vitals && { vitals: pi.vitals }),
-    ...(pi.errors && { errors: pi.errors })
+    ...(pi.errors && { errors: pi.errors }),
+    ...(pi.serial && { serial: pi.serial }),
+    ...(pi.tailscale_node_id && { tailscale_node_id: pi.tailscale_node_id })
   };
 }
 

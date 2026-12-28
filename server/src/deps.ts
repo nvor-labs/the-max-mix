@@ -83,6 +83,8 @@ export interface Deps {
   camera: { available: () => Promise<boolean>; watch: (viewer: Viewer, mode?: CameraMode) => () => void };
   /** The screen's size and whether its brightness can be set, for registering with countdown-server; null for none. */
   screen: () => Promise<ScreenInfo | null>;
+  /** Which Pi it is (serial.ts), for registering too; null when it can't be read. */
+  serial: () => Promise<string | null>;
   /**
    * Sets the backlight in percent, fading to it when asked; returns how many it set (none: no backlight) once the fade
    * has begun.
