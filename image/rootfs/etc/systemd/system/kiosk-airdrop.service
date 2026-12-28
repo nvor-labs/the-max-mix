@@ -1,0 +1,33 @@
+# The AirDrop radio, for the setup wizard's Wi-Fi chapter: while this runs the Pi's Wi-Fi chip speaks Apple's AWDL in
+# place of Wi-Fi (airdrop-radio), and the kernel has the network interface awdl0. kiosk-airdrop-receiver@.service, one
+# for each connection kiosk-server opens, needs it and so starts it; StopWhenUnneeded= stops it when that one has gone,
+# and the Pi's own driver and Wi-Fi come back (ExecStopPost=, which also runs when the start fails or the radio is
+# lost). It is ready, for the receiver to start, once awdl0 has its address.
+[Unit]
+Description=AirDrop radio: the Wi-Fi chip on AWDL in place of Wi-Fi
+StopWhenUnneeded=yes
+
+[Service]
+Type=notify
+# The ready message comes from systemd-notify, a child of the script.
+NotifyAccess=all
+# KIOSK_AIRDROP_CHANNEL, for a kiosk whose owner's iPhone was sold in the United States (149).
+EnvironmentFile=-/data/the-max-mix/kiosk.env
+ExecStart=/usr/local/lib/the-max-mix/airdrop-radio start
+ExecStopPost=/usr/local/lib/the-max-mix/airdrop-radio restore
+TimeoutStartSec=1min
+TimeoutStopSec=1min
+# Wi-Fi comes back even if kiosk-server never lets go: its own window is five minutes.
+RuntimeMaxSec=6min
+# Root, for the drivers and the interfaces, but with little else: the only place it writes is its folder in /run, and
+# it sees nothing of /data or the homes. The SET capabilities are for handing OWL to another user (airdrop-radio).
+# cspell:ignore SETGID SETPCAP SETUID
+RuntimeDirectory=kiosk-airdrop
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=/data
+PrivateTmp=yes
+CapabilityBoundingSet=CAP_SYS_MODULE CAP_NET_ADMIN CAP_NET_RAW CAP_SETUID CAP_SETGID CAP_SETPCAP
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_PACKET AF_INET AF_INET6
+LockPersonality=yes
+MemoryMax=128M

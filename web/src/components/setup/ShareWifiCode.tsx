@@ -4,7 +4,9 @@ import {
   CircleAlert,
   KeyRound,
   LockKeyhole,
+  Monitor,
   QrCode,
+  Radio,
   Trash2,
   UserRoundKey,
   Wifi
@@ -44,11 +46,14 @@ function Network({ isCurrent = false }: Readonly<{ isCurrent?: boolean }>) {
  * network's details, and the code comes up. It follows the layout of the phone's screens in the app's own style, with
  * bars for what does not matter. With reduced motion it stays on the end: the code. The lines over it say the same in
  * words, so the drawing is hidden from screen readers. Each tap's ring sits in the thing it taps.
+ *
+ * With `sendTo`, the kiosk's name, two more frames follow the code: a screenshot of it, and the AirDrop sheet with a tap
+ * on the kiosk, which is where reduced motion then stays.
  */
-export default function ShareWifiCode() {
+export default function ShareWifiCode({ sendTo }: Readonly<{ sendTo?: string }>) {
   const t = useT();
   return (
-    <div className="wifi-share" aria-hidden="true">
+    <div className={`wifi-share${sendTo === undefined ? '' : ' wifi-share-send'}`} aria-hidden="true">
       <div className="wifi-share-screen wifi-share-home">
         <div className="wifi-share-app wifi-share-app-passwords">
           <KeyRound />
@@ -102,6 +107,32 @@ export default function ShareWifiCode() {
       <div className="wifi-share-screen wifi-share-code">
         <QrCode />
       </div>
+      {sendTo !== undefined && (
+        <>
+          {/* The screenshot: a flash, and the picture's small copy in the corner. */}
+          <div className="wifi-share-screen wifi-share-code wifi-share-shot">
+            <QrCode />
+            <span className="wifi-share-thumbnail">
+              <QrCode />
+            </span>
+            <span className="wifi-share-flash" />
+          </div>
+          <div className="wifi-share-screen wifi-share-sheet">
+            <span className="wifi-share-picture">
+              <QrCode />
+            </span>
+            <div className="wifi-share-airdrop">
+              <Radio />
+              <b>AirDrop</b>
+            </div>
+            <div className="wifi-share-device">
+              <Monitor />
+              <span>{sendTo}</span>
+              <i className="wifi-share-tap wifi-share-tap-device" />
+            </div>
+          </div>
+        </>
+      )}
       <i className="wifi-share-tap wifi-share-tap-app" />
     </div>
   );
