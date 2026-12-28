@@ -1,7 +1,7 @@
 /*
-  Settings › Wi-Fi: the network the kiosk is on, large, with its signal, address and Forget; Quick connect's tiles;
-  then the available networks as a grid of two columns (one when the page is narrow), with Refresh across from their
-  heading and Other network as the last tile.
+  Settings › Wi-Fi: the network the kiosk is on, large, with its signal, address and Forget; then Quick connect and the
+  available networks, both as a grid of two columns (one when the page is narrow), with Refresh across from the
+  networks' heading and Other network as the last tile.
 */
 .wifi-current {
   display: flex;
@@ -44,8 +44,9 @@
   color: var(--muted);
   font-size: 16px;
 }
+.wifi-quick,
 .wifi-available {
-  container: wifi-available / inline-size;
+  container: wifi-tiles / inline-size;
 }
 /* Refresh, across from the Available networks heading, flush with the tiles' right edge: Settings' touch target, 60px. */
 .wifi-available .wifi-refresh {
@@ -59,7 +60,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
-@container wifi-available (width < 700px) {
+@container wifi-tiles (width < 700px) {
   .wifi-networks {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -87,13 +88,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Quick connect: one row of tiles drawn like the networks, their icons in the accent, as Other network's is. */
-.wifi-ways {
-  display: grid;
-  grid-auto-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
-  gap: 10px;
-}
+/* A tile that is a way to join, in Quick connect and Other network: drawn like the networks, its icon in the accent. */
 .wifi-way svg {
   color: var(--accent);
 }
