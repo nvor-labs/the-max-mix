@@ -1,0 +1,258 @@
+Changes to OWL (https://github.com/seemoo-lab/owl, commit 0ee3263f944ea721c355f826aa90d636d012a512) for the kiosk's
+AirDrop radio. image/build.sh applies them before it builds OWL. OWL is free software under the GNU General Public
+License, version 3 or later, and so is this patch.
+
+Each change is off unless its environment variable is set (airdrop-radio sets them), except the last:
+
+- OWL_ADDR_FROM=wlan0: a nexmon monitor interface has no address of its own, so OWL takes the one of the interface it
+  was made on.
+- OWL_MIN_GAP_US=4000: sent frames are at least that far apart. The nexmon firmware halts when frames are injected
+  less than 2 ms apart.
+- OWL_MCAST_REPEAT=1, OWL_MCAST_PEERS=1: each multicast frame goes out a second time in another time slot, and a slot
+  counts when any peer is on our channel. A phone that is on its own Wi-Fi network listens on our channel in few
+  slots, and OWL's one slot was often not among them.
+- OWL_ADDBA_DECLINE=1: a block ack request is declined. An iPhone asks for one, and unanswered it asks eight times
+  and then stops sending.
+- Up to two bytes after an action frame's last field are accepted: current Apple devices add them on 5 GHz.
+
+diff --git a/daemon/core.c b/daemon/core.c
+index 8b17ede..4dd45f8 100644
+--- a/daemon/core.c
++++ b/daemon/core.c
+@@ -27,6 +27,8 @@
+ #include "schedule.h"
+ 
+ #include <signal.h>
++#include <string.h>
++#include <stdlib.h>
+ 
+ #ifdef __APPLE__
+ # define SIGSTATS SIGINFO
+@@ -109,7 +111,48 @@ void host_device_ready(struct ev_loop *loop, ev_io *handle, int revents) {
+ 		awdl_send_unicast(loop, &state->ev_state.tx_timer, 0);
+ }
+ 
++int ieee80211_add_fcs(const uint8_t *start, uint8_t *end);
++
++static void decline_addba(struct daemon_state *state, const uint8_t *buf, int len) {
++	static int enabled = -1;
++	const uint8_t *f;
++	uint8_t out[128], *ptr = out;
++	struct ether_addr dst;
++	int rt, n;
++
++	if (enabled < 0)
++		enabled = getenv("OWL_ADDBA_DECLINE") ? atoi(getenv("OWL_ADDBA_DECLINE")) : 0;
++	if (!enabled || len < 4)
++		return;
++	rt = buf[2] | (buf[3] << 8); /* length of the radiotap header */
++	f = buf + rt;
++	n = len - rt;
++	if (n < 24 + 9 || f[0] != 0xd0) /* a management frame of subtype action */
++		return;
++	if (memcmp(f + 4, &state->awdl_state.self_address, ETHER_ADDR_LEN)) /* addressed to us */
++		return;
++	if (f[24] != 3 || f[25] != 0) /* category block ack, action ADDBA request */
++		return;
++	memcpy(&dst, f + 10, ETHER_ADDR_LEN);
++	ptr += ieee80211_init_radiotap_header(ptr);
++	ptr += ieee80211_init_awdl_action_hdr(ptr, &state->awdl_state.self_address, &dst, &state->ieee80211_state);
++	*ptr++ = 3; /* category: block ack */
++	*ptr++ = 1; /* action: ADDBA response */
++	*ptr++ = f[26]; /* the request's dialog token */
++	*ptr++ = 37; /* status code: request declined */
++	*ptr++ = 0;
++	*ptr++ = f[27]; /* block ack parameters as asked */
++	*ptr++ = f[28];
++	*ptr++ = 0; /* timeout */
++	*ptr++ = 0;
++	if (state->ieee80211_state.fcs)
++		ptr += ieee80211_add_fcs(out, ptr);
++	wlan_send(&state->io, out, ptr - out);
++	log_debug("declined a block ack request from %s", ether_ntoa(&dst));
++}
++
+ void awdl_receive_frame(uint8_t *user, const struct pcap_pkthdr *hdr, const uint8_t *buf) {
++	decline_addba((void *) user, buf, hdr->caplen);
+ #define MAX_NUM_AMPDU 16 /* TODO lookup this constant from the standard */
+ 	struct daemon_state *state = (void *) user;
+ 	int result;
+@@ -243,34 +286,95 @@ void awdl_send_unicast(struct ev_loop *loop, ev_timer *timer, int revents) {
+ 	}
+ }
+ 
++#define MC_REP_MAX 32
++static struct {
++	struct buf *b;
++	int slot;
++} mc_rep[MC_REP_MAX];
++static int mc_rep_n = 0;
++static int mc_repeat = -1, mc_peers = 0;
++
++static struct buf *mc_dup(const struct buf *b) {
++	struct buf *c = buf_new_owned(buf_len(b));
++	memcpy((uint8_t *) buf_data(c), buf_data(b), buf_len(b));
++	return c;
++}
++
++static bool mc_slot_usable(struct awdl_state *awdl_state, uint64_t now) {
++	bool any = false;
++	if (awdl_is_multicast_eaw(awdl_state, now))
++		return true;
++	if (mc_peers) {
++		struct awdl_peer *peer;
++		awdl_peers_it_t it = awdl_peers_it_new(awdl_state->peers.peers);
++		while (awdl_peers_it_next(it, &peer) == PEERS_OK) {
++			if (awdl_same_channel_as_peer(awdl_state, now, peer)) {
++				any = true;
++				break;
++			}
++		}
++		awdl_peers_it_free(it);
++	}
++	return any;
++}
++
+ void awdl_send_multicast(struct ev_loop *loop, ev_timer *timer, int revents) {
+ 	(void) revents;
+ 	struct daemon_state *state = timer->data;
+ 	struct awdl_state *awdl_state = &state->awdl_state;
+ 	uint64_t now = clock_time_us();
+-	double in = 0;
++	double in, retry;
++	bool usable, sent = false;
++	int slot = awdl_sync_current_eaw(now, &awdl_state->sync) % AWDL_CHANSEQ_LENGTH;
++
++	if (mc_repeat < 0) {
++		mc_repeat = getenv("OWL_MCAST_REPEAT") ? atoi(getenv("OWL_MCAST_REPEAT")) : 0;
++		mc_peers = getenv("OWL_MCAST_PEERS") ? atoi(getenv("OWL_MCAST_PEERS")) : 0;
++	}
++
++	in = awdl_can_send_in(awdl_state, now, AWDL_MULTICAST_GUARD_TU);
++	usable = (in == 0) && mc_slot_usable(awdl_state, now);
++	if (in > 0)
++		retry = in;
++	else if (in < 0) /* we are at the end of slot but within guard */
++		retry = -in + usec_to_sec(ieee80211_tu_to_usec(AWDL_MULTICAST_GUARD_TU));
++	else /* try again next EAW */
++		retry = usec_to_sec(ieee80211_tu_to_usec(64));
++
++	if (usable) { /* frames that went out in another slot go out once more in this one */
++		int i = 0, kept = 0;
++		for (i = 0; i < mc_rep_n; i++) {
++			if (mc_rep[i].slot != slot) {
++				awdl_send_data(mc_rep[i].b, &state->io, &state->awdl_state, &state->ieee80211_state);
++				buf_free(mc_rep[i].b);
++				state->awdl_state.stats.tx_data_multicast++;
++			} else {
++				mc_rep[kept++] = mc_rep[i];
++			}
++		}
++		mc_rep_n = kept;
++	}
+ 
+-	if (!circular_buf_empty(state->tx_queue_multicast)) { /* we have something to send */
+-		in = awdl_can_send_in(awdl_state, now, AWDL_MULTICAST_GUARD_TU);
+-		if (awdl_is_multicast_eaw(awdl_state, now) && (in == 0)) { /* we can send now */
+-			void *next;
+-			circular_buf_get(state->tx_queue_multicast, &next, 0);
+-			awdl_send_data((struct buf *) next, &state->io, &state->awdl_state, &state->ieee80211_state);
+-			buf_free(next);
+-			state->awdl_state.stats.tx_data_multicast++;
+-		} else { /* try later */
+-			if (in == 0) /* try again next EAW */
+-				in = usec_to_sec(ieee80211_tu_to_usec(64));
+-			else if (in < 0) /* we are at the end of slot but within guard */
+-				in = -in + usec_to_sec(ieee80211_tu_to_usec(AWDL_MULTICAST_GUARD_TU));
++	if (usable && !circular_buf_empty(state->tx_queue_multicast)) { /* we have something to send, and can send now */
++		void *next;
++		circular_buf_get(state->tx_queue_multicast, &next, 0);
++		if (mc_repeat && mc_rep_n < MC_REP_MAX) {
++			mc_rep[mc_rep_n].b = mc_dup((struct buf *) next);
++			mc_rep[mc_rep_n].slot = slot;
++			mc_rep_n++;
+ 		}
++		awdl_send_data((struct buf *) next, &state->io, &state->awdl_state, &state->ieee80211_state);
++		buf_free(next);
++		state->awdl_state.stats.tx_data_multicast++;
++		sent = true;
+ 	}
+ 
+ 	/* rearm if more multicast frames available */
+ 	if (!circular_buf_empty(state->tx_queue_multicast)) {
+-		log_trace("awdl_send_multicast: retry in %lu TU", ieee80211_usec_to_tu(sec_to_usec(in)));
+-		ev_timer_rearm(loop, timer, in);
++		ev_timer_rearm(loop, timer, sent ? 0 : retry);
+ 	} else {
++		if (mc_rep_n > 0)
++			ev_timer_rearm(loop, timer, retry);
+ 		/* poll for more frames to keep queue full */
+ 		ev_feed_event(loop, &state->ev_state.read_host, 0);
+ 	}
+diff --git a/daemon/io.c b/daemon/io.c
+index 03fd7a9..8f391dc 100644
+--- a/daemon/io.c
++++ b/daemon/io.c
+@@ -18,8 +18,10 @@
+  */
+ 
+ #include <errno.h>
++#include <time.h>
+ #include <unistd.h>
+ #include <string.h>
++#include <stdlib.h>
+ #include <stdio.h>
+ #include <fcntl.h>
+ #include <net/if.h>
+@@ -310,6 +312,14 @@ static int io_state_init_wlan(struct io_state *state, const char *wlan, const st
+ 		return err;
+ 	}
+ 	err = link_ether_addr_get(state->wlan_ifname, &state->if_ether_addr);
++	{
++		/* A nexmon monitor interface has no address of its own: take the one of the interface it was made on. */
++		static const struct ether_addr none;
++		const char *from = getenv("OWL_ADDR_FROM");
++
++		if (err >= 0 && from && !memcmp(&state->if_ether_addr, &none, sizeof(none)))
++			err = link_ether_addr_get(from, &state->if_ether_addr);
++	}
+ 	if (err < 0) {
+ 		log_error("Could not get LLC address from %s", state->wlan_ifname);
+ 		return err;
+@@ -360,8 +370,23 @@ void io_state_free(struct io_state *state) {
+ 
+ int wlan_send(const struct io_state *state, const uint8_t *buf, int len) {
+ 	int err;
++	static struct timespec last;
++	static long min_gap_us = -1;
+ 	if (!state || !state->wlan_handle)
+ 		return -EINVAL;
++	if (min_gap_us < 0) {
++		const char *gap = getenv("OWL_MIN_GAP_US");
++		min_gap_us = gap ? atol(gap) : 0;
++	}
++	if (min_gap_us > 0) {
++		struct timespec now;
++		long since;
++		clock_gettime(CLOCK_MONOTONIC, &now);
++		since = (now.tv_sec - last.tv_sec) * 1000000L + (now.tv_nsec - last.tv_nsec) / 1000;
++		if (last.tv_sec && since < min_gap_us)
++			usleep(min_gap_us - since);
++		clock_gettime(CLOCK_MONOTONIC, &last);
++	}
+ 	err = pcap_inject(state->wlan_handle, buf, len);
+ 	if (err < 0) {
+ 		log_error("unable to inject packet (%s)", pcap_geterr(state->wlan_handle));
+diff --git a/src/rx.c b/src/rx.c
+index 9c0d68e..a19ed10 100644
+--- a/src/rx.c
++++ b/src/rx.c
+@@ -305,7 +305,7 @@ int awdl_rx_action(const struct buf *frame, signed char rssi, uint64_t tsft,
+ 		buf_strip(frame, len);
+ 	}
+ 
+-	if (buf_len(frame) > 0) {
++	if (buf_len(frame) >= 3) {
+ 		log_debug("awdl_action: unexpected bytes (%d) at end of frame", buf_len(frame));
+ 		return RX_UNEXPECTED_FORMAT;
+ 	}

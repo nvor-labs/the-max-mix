@@ -23,6 +23,12 @@ charset = unset
 end_of_line = unset
 insert_final_newline = unset
 
+# Patches to other projects' C code (the AirDrop radio), in those projects' own style.
+[image/airdrop/*.patch]
+indent_style = unset
+indent_size = unset
+trim_trailing_whitespace = unset
+
 # git writes .gitmodules itself, indented with tabs.
 [.gitmodules]
 indent_style = tab
