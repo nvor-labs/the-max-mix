@@ -117,6 +117,9 @@ other ones, and the Pi has no Wi-Fi:
   `/usr/local/lib/the-max-mix/airdrop`, which only that unit uses, so every boot starts with the Pi's own Wi-Fi.
 - nexmon's firmware halts now and then while it sends (about once in 25 pictures, in the trial on a Pi 5). The unit
   then ends as failed, and kiosk-server opens the window again.
+- The radio stays on one channel: 44, which iPhones sold in Europe use for AWDL on 5 GHz. `KIOSK_AIRDROP_CHANNEL` in
+  `kiosk.env` sets another. iPhones sold in the United States use 149 there, which has not been tried; 6, on 2.4 GHz,
+  worked from a Mac.
 
 The base step of [build.sh](build.sh) compiles these from source, each at one commit, with the patches in
 [airdrop/](airdrop):
@@ -141,13 +144,14 @@ a `README` beside the programs that names each one's source.
 `/data/the-max-mix/kiosk.env` holds what differs from one Pi to the next, as `KEY=value` lines (a systemd
 `EnvironmentFile`). Every key may be missing.
 
-| Key                | Read by                                       | Meaning                                             |
-| ------------------ | --------------------------------------------- | --------------------------------------------------- |
-| `KIOSK_SSH`        | ssh.service (drop-in)                         | `off` keeps sshd from starting                      |
-| `KIOSK_TAILSCALE`  | tailscaled.service (drop-in)                  | `off` keeps Tailscale from starting                 |
-| `KIOSK_ROTATION`   | kiosk.service, `screen-setup.ts --rotation`   | 0, 90, 180 or 270, for a screen it does not know    |
-| `KIOSK_SCALE`      | kiosk.service, `screen-setup.ts --scale`      | Such as 1.5, for a screen it does not know          |
-| `KIOSK_VIDEO_MODE` | kiosk.service, `screen-setup.ts --video-mode` | Such as 1280x800@60, for a screen with a wrong EDID |
+| Key                     | Read by                                       | Meaning                                             |
+| ----------------------- | --------------------------------------------- | --------------------------------------------------- |
+| `KIOSK_SSH`             | ssh.service (drop-in)                         | `off` keeps sshd from starting                      |
+| `KIOSK_TAILSCALE`       | tailscaled.service (drop-in)                  | `off` keeps Tailscale from starting                 |
+| `KIOSK_ROTATION`        | kiosk.service, `screen-setup.ts --rotation`   | 0, 90, 180 or 270, for a screen it does not know    |
+| `KIOSK_SCALE`           | kiosk.service, `screen-setup.ts --scale`      | Such as 1.5, for a screen it does not know          |
+| `KIOSK_VIDEO_MODE`      | kiosk.service, `screen-setup.ts --video-mode` | Such as 1280x800@60, for a screen with a wrong EDID |
+| `KIOSK_AIRDROP_CHANNEL` | kiosk-airdrop.service                         | The AirDrop radio's channel, in place of 44         |
 
 Tailscale needs no `sudo tailscale up` by hand: once the setup has paired the Pi, `kiosk-tailscale-join.service` asks
 the production countdown-server for a short-lived auth key and joins the owner's tailnet, where the node waits for
