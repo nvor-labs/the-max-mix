@@ -31,10 +31,11 @@ const BARS = [WifiZero, WifiZero, WifiLow, WifiHigh, Wifi] as const;
 
 /**
  * The network the kiosk is on, large at the top with its signal, its address and Forget (on a second tap, since it drops
- * the connection); under it the other networks in range, strongest first, with Refresh beside their heading, and
- * joining one: an open one at a tap, one with a password in a dialog with the on-screen keyboard. Above the list, the
- * other ways to join, as tiles: Scan code on a kiosk with a camera (the QR code held up to it; it leads the page while
- * the kiosk is on no network), Type a network (a hidden network) and Use your phone (sent over the kiosk's own hotspot). The kiosk keeps only the network it is on, so there is no list of saved ones. `onJoined`
+ * the connection). Under it, Quick connect, the ways to join without typing here: Use your phone (sent over the kiosk's
+ * own hotspot) and, on a kiosk with a camera, Scan Wi-Fi code (the QR code held up to it). Then the available networks,
+ * strongest first, with Refresh beside their heading, and joining one: an open one at a tap, one with a password in a
+ * dialog with the on-screen keyboard. The last tile there, Other network, is for one that isn't listed (a hidden
+ * network), whose name is typed. The kiosk keeps only the network it is on, so there is no list of saved ones. `onJoined`
  * follows every join and every forget, so the network shown is asked again. The kiosk's service lists, joins and
  * forgets them (utils/kioskWifi.ts).
  */
@@ -48,7 +49,7 @@ export default function WifiSettings({
   onJoined: () => void;
   /** Whether a setup from a phone is under way, so the kiosk does not leave Settings while the phone is used. */
   onPhoneSetup?: ((isActive: boolean) => void) | undefined;
-  /** Whether Scan code's dialog is open, so setup does not move on under it before it has said how the join went. */
+  /** Whether Scan Wi-Fi code's dialog is open, so setup does not move on under it before it has said how the join went. */
   onScanSetup?: ((isActive: boolean) => void) | undefined;
 }>) {
   const t = useT();
@@ -154,41 +155,16 @@ export default function WifiSettings({
   const current = wifi.state === 'connected' ? wifi.ssid : null;
   const scanError = scan?.error === undefined ? null : (scan.error ?? t('wifi.unreachable'));
   const error = joinError ?? scanError;
-  // The others, strongest first; the one the kiosk is on is at the top of the page instead.
-  const others = (scan?.networks ?? []).filter(choice => choice.ssid !== current).toSorted((a, b) => b.bars - a.bars);
+  // Strongest first, without the one the kiosk is on, which is at the top of the page.
+  const available = (scan?.networks ?? [])
+    .filter(choice => choice.ssid !== current)
+    .toSorted((a, b) => b.bars - a.bars);
 
   return (
     <div className="settings-stack">
       <CurrentNetwork wifi={wifi} scan={scan} onForget={ssid => void forget(ssid)} />
-      {canScan && wifi.state === 'disconnected' && (
-        <section className="wifi-scan-lead" aria-label={t('wifi.scan')}>
-          <QrCode className="w-9 h-9 shrink-0" aria-hidden="true" />
-          <p>{t('wifi.scan_lead')}</p>
-          <button type="button" disabled={connecting !== null} onClick={scanCode} className="button shrink-0">
-            {t('wifi.scan')}
-          </button>
-        </section>
-      )}
-      <SettingsSection id="wifi-ways-label" title={t('wifi.ways')}>
+      <SettingsSection id="wifi-quick-label" title={t('wifi.quick')}>
         <div className="wifi-ways">
-          {canScan && wifi.state !== 'disconnected' && (
-            <button type="button" disabled={connecting !== null} onClick={scanCode} className="wifi-network wifi-way">
-              <QrCode className="w-6 h-6 shrink-0" aria-hidden="true" />
-              <span className="wifi-network-name">{t('wifi.scan')}</span>
-            </button>
-          )}
-          <button
-            type="button"
-            disabled={connecting !== null}
-            onClick={() => {
-              setJoinError(null);
-              setTarget({ hidden: true });
-            }}
-            className="wifi-network wifi-way"
-          >
-            <Keyboard className="w-6 h-6 shrink-0" aria-hidden="true" />
-            <span className="wifi-network-name">{t('wifi.type_network')}</span>
-          </button>
           <button
             type="button"
             disabled={connecting !== null}
@@ -201,12 +177,18 @@ export default function WifiSettings({
             <Smartphone className="w-6 h-6 shrink-0" aria-hidden="true" />
             <span className="wifi-network-name">{t('wifi.use_phone')}</span>
           </button>
+          {canScan && (
+            <button type="button" disabled={connecting !== null} onClick={scanCode} className="wifi-network wifi-way">
+              <QrCode className="w-6 h-6 shrink-0" aria-hidden="true" />
+              <span className="wifi-network-name">{t('wifi.scan')}</span>
+            </button>
+          )}
         </div>
       </SettingsSection>
       <SettingsSection
-        id="wifi-others-label"
-        title={t('wifi.others')}
-        className="wifi-others"
+        id="wifi-available-label"
+        title={t('wifi.available')}
+        className="wifi-available"
         aside={
           <button
             type="button"
@@ -233,39 +215,47 @@ export default function WifiSettings({
           </p>
         )}
         {scan === undefined && <p className="text-muted">{t('wifi.searching')}</p>}
-        {scan !== undefined && others.length === 0 && scan.error === undefined && (
+        {scan !== undefined && available.length === 0 && scan.error === undefined && (
           <p className="text-muted">{t('wifi.no_networks')}</p>
         )}
-        {others.length > 0 && (
-          <ul className="wifi-networks">
-            {others.map(choice => {
-              const Bars = BARS[choice.bars] ?? WifiZero;
-              return (
-                <li key={choice.ssid}>
-                  <button
-                    type="button"
-                    disabled={choice.security === 'unsupported' || connecting !== null}
-                    onClick={() => void choose(choice)}
-                    className="wifi-network"
-                  >
-                    <span className="wifi-network-name">{choice.ssid}</span>
-                    {choice.security === 'psk' && (
-                      <Lock className="w-5 h-5 shrink-0 text-muted" aria-label={t('wifi.secured')} />
-                    )}
-                    {choice.security === 'unsupported' && (
-                      <span className="wifi-network-note shrink-0">{t('wifi.not_supported')}</span>
-                    )}
-                    <Bars
-                      className="w-6 h-6 shrink-0"
-                      role="img"
-                      aria-label={t('wifi.signal', { bars: choice.bars })}
-                    />
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+        <ul className="wifi-networks">
+          {available.map(choice => {
+            const Bars = BARS[choice.bars] ?? WifiZero;
+            return (
+              <li key={choice.ssid}>
+                <button
+                  type="button"
+                  disabled={choice.security === 'unsupported' || connecting !== null}
+                  onClick={() => void choose(choice)}
+                  className="wifi-network"
+                >
+                  <span className="wifi-network-name">{choice.ssid}</span>
+                  {choice.security === 'psk' && (
+                    <Lock className="w-5 h-5 shrink-0 text-muted" aria-label={t('wifi.secured')} />
+                  )}
+                  {choice.security === 'unsupported' && (
+                    <span className="wifi-network-note shrink-0">{t('wifi.not_supported')}</span>
+                  )}
+                  <Bars className="w-6 h-6 shrink-0" role="img" aria-label={t('wifi.signal', { bars: choice.bars })} />
+                </button>
+              </li>
+            );
+          })}
+          <li>
+            <button
+              type="button"
+              disabled={connecting !== null}
+              onClick={() => {
+                setJoinError(null);
+                setTarget({ hidden: true });
+              }}
+              className="wifi-network wifi-way"
+            >
+              <Keyboard className="w-6 h-6 shrink-0" aria-hidden="true" />
+              <span className="wifi-network-name">{t('wifi.other')}</span>
+            </button>
+          </li>
+        </ul>
       </SettingsSection>
       {target && <WifiJoinDialog target={target} onJoined={joined} onClose={() => setTarget(null)} />}
       {isScanning && <WifiScanDialog onJoined={joined} onClose={() => setIsScanning(false)} />}

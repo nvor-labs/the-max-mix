@@ -167,7 +167,7 @@ describe('SettingsPanel', () => {
 
   describe('Wi-Fi setting', () => {
     const JOINED = { ok: true };
-    const wifi = () => screen.queryByRole('button', { name: 'Type a network' });
+    const wifi = () => screen.queryByRole('button', { name: 'Other network' });
     /**
      * The kiosk service: GET /wifi/status answers `status`, GET /wifi/networks lists `networks`, and POST /wifi/connect
      * and /wifi/forget answer `joined`.
@@ -360,16 +360,18 @@ describe('SettingsPanel', () => {
       // The network the kiosk is on stands at the top with its signal, not in the list, which is strongest first.
       expect(screen.queryByRole('button', { name: /Home/ })).not.toBeInTheDocument();
       expect(screen.getByRole('img', { name: 'Signal 4 of 4' })).toBeInTheDocument();
-      const others = within(screen.getByRole('region', { name: 'Other networks' })).getByRole('list');
+      const available = within(screen.getByRole('region', { name: 'Available networks' })).getByRole('list');
+      // Typing the name of one that isn't listed comes last.
       expect(
-        within(others)
+        within(available)
           .getAllByRole('button')
           .map(button => button.textContent)
-      ).toEqual(['Neighbour', 'Cafe']);
+      ).toEqual(['Neighbour', 'Cafe', 'Other network']);
       fetchMock.mockImplementation(() => Promise.reject(new TypeError('Failed to fetch')));
       await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
       expect(await screen.findByRole('alert')).toHaveTextContent('Could not reach the kiosk service.');
       expect(screen.queryByRole('button', { name: /Cafe/ })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Other network' })).toBeEnabled();
     });
 
     it('shows and hides the password, and Cancel closes the dialog without joining', async () => {

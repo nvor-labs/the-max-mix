@@ -87,8 +87,8 @@ test.describe('Settings', { tag: '@settings' }, () => {
     await showSection(dialog, 'Wi-Fi');
     await expect(dialog.getByTestId('wifi-network')).toHaveText('Home network');
     // The network it is on is at the top, not among the others, which come strongest first.
-    const others = dialog.getByRole('region', { name: 'Other networks' }).getByRole('listitem');
-    await expect(others).toHaveText(['Neighbour', 'Cafe guest', /^Old router/]);
+    const available = dialog.getByRole('region', { name: 'Available networks' }).getByRole('listitem');
+    await expect(available).toHaveText(['Neighbour', 'Cafe guest', /^Old router/, 'Other network']);
     await dialog.getByRole('button', { name: 'Forget', exact: true }).click();
     expect(forgotten).toEqual([]);
     await dialog.getByRole('button', { name: 'Tap again to forget' }).click();
@@ -101,7 +101,7 @@ test.describe('Settings', { tag: '@settings' }, () => {
     await expect(join).toBeHidden();
     expect(joined).toEqual([{ ssid: 'Neighbour', password: 'secret123', hidden: false, security: 'psk' }]);
 
-    await dialog.getByRole('button', { name: 'Scan code' }).click();
+    await dialog.getByRole('button', { name: 'Scan Wi-Fi code' }).click();
     const scan = page.getByRole('dialog', { name: 'Show the Wi-Fi’s QR code' });
     // The page reads the code out of the picture itself, with the decoder it ships, and says how the join went.
     await expect(scan.getByRole('status')).toHaveText('Successfully connected to Attic.');

@@ -1,6 +1,7 @@
 /*
-  Settings › Wi-Fi: the network the kiosk is on, large, with its signal, address and Forget; then the other networks in
-  range as a grid of two columns (one when the page is narrow), with Other network, Hotspot and Refresh by their heading.
+  Settings › Wi-Fi: the network the kiosk is on, large, with its signal, address and Forget; Quick connect's tiles;
+  then the available networks as a grid of two columns (one when the page is narrow), with Refresh by their heading and
+  Other network as the last tile.
 */
 .wifi-current {
   display: flex;
@@ -43,11 +44,11 @@
   color: var(--muted);
   font-size: 16px;
 }
-.wifi-others {
-  container: wifi-others / inline-size;
+.wifi-available {
+  container: wifi-available / inline-size;
 }
-/* Refresh, beside the Other networks heading: as tall as Settings' touch targets (60px). */
-.wifi-others .wifi-refresh {
+/* Refresh, beside the Available networks heading: as tall as Settings' touch targets (60px). */
+.wifi-available .wifi-refresh {
   width: 60px;
   min-height: 60px;
   padding: 0;
@@ -57,7 +58,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
-@container wifi-others (width < 700px) {
+@container wifi-available (width < 700px) {
   .wifi-networks {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -85,7 +86,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* The other ways to join, above the list: one row of tiles drawn like the networks, their icons in the accent. */
+/* Quick connect: one row of tiles drawn like the networks, their icons in the accent, as Other network's is. */
 .wifi-ways {
   display: grid;
   grid-auto-columns: minmax(0, 1fr);
@@ -122,26 +123,7 @@
 .wifi-join .music-search {
   font-size: 20px;
 }
-/* Scan code: an invitation while the kiosk is on no network, and the dialog with what the camera sees. */
-.wifi-scan-lead {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 18px 18px 18px 20px;
-  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
-  border-radius: 22px;
-  background: var(--surface-raised);
-  font-size: 18px;
-}
-.wifi-scan-lead p {
-  flex: 1;
-  min-width: 0;
-}
-.wifi-scan-lead .button {
-  min-height: 60px;
-  padding: 0 22px;
-  font-size: 18px;
-}
+/* Scan Wi-Fi code's dialog, with what the camera sees. */
 .wifi-scan {
   width: min(680px, 92vw);
 }
@@ -157,7 +139,7 @@
   transform: scaleX(-1);
 }
 /*
-  How joining the network read from a code goes (WifiJoinProgress.tsx), in setup's Wi-Fi chapter and in Scan code's
+  How joining the network read from a code goes (WifiJoinProgress.tsx), in setup's Wi-Fi chapter and in the scan's
   dialog: a circle with a spinner that becomes a tick, the line with the network's name, and Continue. The line keeps
   its height and Continue its place while unseen, so nothing moves when the kiosk has joined.
 */
