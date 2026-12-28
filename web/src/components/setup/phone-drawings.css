@@ -517,6 +517,243 @@
   animation-delay: calc(var(--share-loop) * 0.52);
 }
 /*
+  The same drawing with a screenshot of the code sent to the kiosk with AirDrop (`sendTo`): two more screens after the
+  code, in a longer loop, so the first five and their taps keep the times they have in the shorter one. Without its
+  animations it shows the last, the AirDrop sheet with the kiosk in it.
+*/
+.wifi-share-send {
+  --share-loop: 17s;
+}
+.wifi-share-send .wifi-share-passwords {
+  animation-name: wifi-share-send-passwords;
+}
+.wifi-share-send .wifi-share-networks {
+  animation-name: wifi-share-send-networks;
+}
+.wifi-share-send .wifi-share-network {
+  animation-name: wifi-share-send-network;
+}
+.wifi-share-send .wifi-share-code {
+  animation-name: wifi-share-send-code;
+}
+.wifi-share-send .wifi-share-shot {
+  animation-name: wifi-share-send-shot;
+}
+.wifi-share-sheet {
+  align-items: center;
+  justify-content: flex-end;
+  gap: 16px;
+  padding-bottom: 28px;
+  animation: wifi-share-send-sheet var(--share-loop) infinite;
+}
+.wifi-share-send .wifi-share-tap {
+  animation-name: wifi-share-send-tap;
+}
+.wifi-share-send .wifi-share-tap-app {
+  animation-delay: calc(var(--share-loop) * 0.028);
+}
+.wifi-share-send .wifi-share-tap-wifi {
+  animation-delay: calc(var(--share-loop) * 0.14);
+}
+.wifi-share-send .wifi-share-tap-network {
+  animation-delay: calc(var(--share-loop) * 0.254);
+}
+.wifi-share-send .wifi-share-tap-show {
+  animation-delay: calc(var(--share-loop) * 0.367);
+}
+.wifi-share-send .wifi-share-tap-device {
+  animation-delay: calc(var(--share-loop) * 0.765);
+}
+.wifi-share-flash {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  opacity: 0;
+  animation: wifi-share-send-flash var(--share-loop) infinite;
+}
+.wifi-share-thumbnail,
+.wifi-share-picture {
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: #fff;
+  color: #000;
+}
+.wifi-share-thumbnail {
+  position: absolute;
+  bottom: 14px;
+  left: 14px;
+  width: 52px;
+  height: 76px;
+}
+/* The code's own larger size is for the code's screen only. */
+.wifi-share-code .wifi-share-thumbnail svg {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 0;
+}
+.wifi-share-picture {
+  width: 96px;
+  height: 130px;
+}
+.wifi-share-picture svg {
+  width: 72px;
+  height: 72px;
+}
+.wifi-share-airdrop {
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--surface);
+  font-size: 15px;
+}
+.wifi-share-airdrop svg {
+  width: 22px;
+  height: 22px;
+  color: var(--accent);
+}
+.wifi-share-device {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  font-size: 13px;
+  font-weight: 650;
+}
+.wifi-share-device svg {
+  width: 56px;
+  height: 56px;
+  padding: 14px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.wifi-share-device span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wifi-share-tap-device {
+  top: 6px;
+  left: 50%;
+  margin-left: -22px;
+}
+@keyframes wifi-share-send-tap {
+  0% {
+    opacity: 0;
+    transform: scale(1.6);
+  }
+  3%,
+  4.5% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  8%,
+  100% {
+    opacity: 0;
+    transform: scale(1.6);
+  }
+}
+@keyframes wifi-share-send-passwords {
+  0%,
+  7.8% {
+    opacity: 0;
+  }
+  10.6%,
+  96% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes wifi-share-send-networks {
+  0%,
+  19% {
+    opacity: 0;
+  }
+  22%,
+  96% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes wifi-share-send-network {
+  0%,
+  30% {
+    opacity: 0;
+  }
+  33%,
+  96% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes wifi-share-send-code {
+  0%,
+  41.6% {
+    opacity: 0;
+  }
+  44.5%,
+  96% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes wifi-share-send-shot {
+  0%,
+  55.9% {
+    opacity: 0;
+  }
+  56%,
+  96% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes wifi-share-send-flash {
+  0%,
+  55.9% {
+    opacity: 0;
+  }
+  56% {
+    opacity: 0.9;
+  }
+  59%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes wifi-share-send-sheet {
+  0%,
+  68% {
+    opacity: 0;
+  }
+  71%,
+  96% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+/*
   The drawing of getting a phone ready to be paired (components/setup/OpenBluetooth.tsx), on the Wi-Fi drawing's phone:
   the home screen and a tap on Settings, its list and a tap on Bluetooth, and the Bluetooth page, on and looking.
   Its screens come in on the Wi-Fi drawing's first two beats. Without its animations it shows the end, that page.
