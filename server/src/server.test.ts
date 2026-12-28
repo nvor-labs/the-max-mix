@@ -4,13 +4,15 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Action } from './actions.ts';
+import { AirdropUnavailable } from './airdrop.ts';
+import type { AirdropStatus } from './airdrop.ts';
 import { appHeaders } from './app-files.ts';
 import { journalLog, parseAppLog } from './app-log.ts';
 import type { AppLog } from './app-log.ts';
 import { BluetoothError } from './bluetooth.ts';
 import type { Viewer } from './camera.ts';
 import type { Deps } from './deps.ts';
-import { dump, exchange } from './fixtures.ts';
+import { dump, exchange, pngBytes } from './fixtures.ts';
 import type { HealthReport, HealthTaken } from './health-report.ts';
 import { HotspotError } from './hotspot.ts';
 import { isFromApp, LOCAL_ORIGIN } from './http.ts';
@@ -48,6 +50,7 @@ const HOTSPOT_INFO = {
   wifiQr: ['101'],
   urlQr: ['010']
 };
+const AIRDROP: AirdropStatus = { available: true, state: 'received', name: 'The Max Mix' };
 const MONITOR = {
   adapter: null,
   devices: [],
@@ -128,6 +131,7 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
   const presenceCalls: string[] = [];
   const hotspotCalls: string[] = [];
   const cameraViewers = new Set<Viewer>();
+  const airdropCalls: string[] = [];
   const connected: string[] = [];
   const removed: string[] = [];
   const performed: Action[] = [];
@@ -250,6 +254,18 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
         response.writeHead(200).end('portal page');
         return Promise.resolve();
       }
+    },
+    airdrop: {
+      status: () => AIRDROP,
+      start: () => {
+        airdropCalls.push('start');
+        return { ...AIRDROP, state: 'starting' };
+      },
+      stop: () => {
+        airdropCalls.push('stop');
+        return { ...AIRDROP, state: 'idle' };
+      },
+      picture: () => ({ type: 'png', bytes: pngBytes() })
     },
     camera: {
       available: () => Promise.resolve(true),
@@ -387,6 +403,7 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
     forgotten,
     listeners,
     cameraViewers,
+    airdropCalls,
     beats: () => beats
   };
 }
@@ -1509,6 +1526,71 @@ describe('saved Wi-Fi networks', () => {
     ).toBe(403);
     expect((await post(base, '/wifi/forget', { origin: LOCAL_ORIGIN, body: {} })).status).toBe(400);
     expect(forgotten).toEqual(['Home']);
+  });
+});
+
+const get = (base: string, path: string, origin = LOCAL_ORIGIN) =>
+  fetch(`${base}${path}`, { headers: { Origin: origin } });
+const noAirdrop = () => {
+  throw new AirdropUnavailable();
+};
+
+describe('AirDrop', () => {
+  it('tells the app, and only the app, where it is', async () => {
+    const base = await start(fakes().deps, LOCAL_ORIGIN);
+    const response = await get(base, '/airdrop');
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ available: true, state: 'received', name: 'The Max Mix' });
+    expect((await fetch(`${base}/airdrop`)).status).toBe(403);
+    expect((await get(base, '/airdrop', 'https://evil.example')).status).toBe(403);
+  });
+
+  it('gives the picture to the app only, and 404 without one', async () => {
+    const { deps } = fakes();
+    const base = await start(deps, LOCAL_ORIGIN);
+    const response = await get(base, '/airdrop/picture');
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('image/png');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(pngBytes());
+    expect((await fetch(`${base}/airdrop/picture`)).status).toBe(403);
+    const jpeg = await start(
+      { ...deps, airdrop: { ...deps.airdrop, picture: () => ({ type: 'jpeg', bytes: pngBytes() }) } },
+      LOCAL_ORIGIN
+    );
+    expect((await get(jpeg, '/airdrop/picture')).headers.get('content-type')).toBe('image/jpeg');
+    const without = await start({ ...deps, airdrop: { ...deps.airdrop, picture: () => null } }, LOCAL_ORIGIN);
+    expect((await get(without, '/airdrop/picture')).status).toBe(404);
+  });
+
+  it('starts and stops for the local app only', async () => {
+    const { deps, airdropCalls } = fakes();
+    // A hosted app's origin is not enough, as for the Wi-Fi.
+    const hosted = await start(deps);
+    expect((await post(hosted, '/airdrop/start')).status).toBe(403);
+    const base = await start(deps, LOCAL_ORIGIN);
+    expect((await post(base, '/airdrop/stop', { origin: 'https://evil.example' })).status).toBe(403);
+    expect(airdropCalls).toEqual([]);
+    const started = await post(base, '/airdrop/start', { origin: LOCAL_ORIGIN });
+    expect(started.status).toBe(200);
+    await expect(started.json()).resolves.toMatchObject({ state: 'starting' });
+    const stopped = await post(base, '/airdrop/stop', { origin: LOCAL_ORIGIN });
+    expect(stopped.status).toBe(200);
+    await expect(stopped.json()).resolves.toMatchObject({ state: 'idle' });
+    expect(airdropCalls).toEqual(['start', 'stop']);
+  });
+
+  it('answers 409 when this kiosk has no AirDrop', async () => {
+    const { deps } = fakes();
+    const airdrop = {
+      ...deps.airdrop,
+      status: () => ({ available: false, state: 'idle' as const }),
+      start: noAirdrop
+    };
+    const base = await start({ ...deps, airdrop }, LOCAL_ORIGIN);
+    const response = await post(base, '/airdrop/start', { origin: LOCAL_ORIGIN });
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({ available: false, state: 'idle' });
   });
 });
 

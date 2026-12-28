@@ -1,0 +1,43 @@
+# One window of AirDrop for kiosk-airdrop.socket: shows the kiosk to the iPhones nearby, takes one picture and hands it
+# to kiosk-server over the connection (kiosk-airdrop-receiver.ts). It needs the AWDL radio, so the first connection
+# starts kiosk-airdrop.service, and when the radio ends, as it does when its firmware crashes, this ends with it.
+# Whoever is near can send it anything, so it runs as a throwaway user that can do nothing but answer: no capabilities,
+# no files to write, and only the network, which it needs for the radio's interface.
+[Unit]
+Description=AirDrop receiver
+BindsTo=kiosk-airdrop.service
+After=kiosk-airdrop.service
+# One of these for each connection there ever was: forget each as it ends, a failed one too.
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/local/lib/the-max-mix/app-node kiosk-airdrop-receiver.ts
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+DynamicUser=yes
+RuntimeMaxSec=6min
+MemoryMax=256M
+TasksMax=64
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+# Netlink is how Node lists the network interfaces.
+RestrictAddressFamilies=AF_UNIX AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+UMask=0077

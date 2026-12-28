@@ -29,6 +29,9 @@ enable NetworkManager-dispatcher.service
 enable bluetooth.service
 # Pings saved phones over classic Bluetooth for kiosk-server (presence of Android phones, which do not advertise over LE)
 enable kiosk-bt-ping.socket
+# Takes a screenshot of a Wi-Fi code from an iPhone over AirDrop, for kiosk-server in the setup wizard. The radio it needs
+# (kiosk-airdrop.service) starts with a connection, never at boot.
+enable kiosk-airdrop.socket
 enable avahi-daemon.service
 # The PulseAudio server Chromium plays through (pipewire-pulse), started on demand for the kiosk user's session
 enable-global pipewire-pulse.socket
