@@ -675,6 +675,7 @@ export const STRINGS = {
   'pair.pairing': { en: 'Pairing', nb: 'Kobler sammen' },
   // Above the phone's name as it pairs, so the owner looks at that phone for the request.
   'pair.approve_on': { en: 'Approve pairing request on', nb: 'Godkjenn paringsforespørselen på' },
+  'pair.waiting_for_code': { en: 'Waiting for the code', nb: 'Venter på koden' },
   'pair.nearby': { en: 'Nearby', nb: 'I nærheten' },
 
   // Updating the Pi, the sleep screen and adding the screen to countdown-server.
