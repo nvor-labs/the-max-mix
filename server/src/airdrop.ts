@@ -343,6 +343,28 @@ export class Airdrop {
     /* eslint-enable no-await-in-loop */
     return this.starts === starts ? 'returned' : 'taken';
   }
+
+  /**
+   * For whoever only looks at the Wi-Fi: waits until NetworkManager has it again, 30 seconds at most. Unlike radioIsFree
+   * it leaves an open window open, and waits for that to be closed: the app may ask just before it closes one.
+   */
+  async wifiIsBack(): Promise<void> {
+    const until = Date.now() + WIFI_BACK_MS;
+    /* eslint-disable no-await-in-loop -- a wait */
+    while ((this.isOpen() || this.hasTakenRadio) && Date.now() < until) {
+      const { starts } = this;
+      if (!this.isOpen()) {
+        await Promise.race([this.gone, wait(until - Date.now())]);
+        const isReady = await this.options.isWifiReady();
+        if (isReady && this.starts === starts) {
+          this.hasTakenRadio = false;
+          return;
+        }
+      }
+      await wait(POLL_MS);
+    }
+    /* eslint-enable no-await-in-loop */
+  }
 }
 
 /** Ends the setup hotspot for AirDrop. One that is joining the network a phone chose does so first. */
@@ -352,21 +374,27 @@ export async function endHotspot(hotspot: { stop: () => Promise<void>; status: (
   while (hotspot.status().state === 'joining') await wait(POLL_MS / 2);
 }
 
-interface RadioUsers {
+interface RadioUsers<Found> {
   radioIsFree: Airdrop['radioIsFree'];
+  wifiIsBack: Airdrop['wifiIsBack'];
   startHotspot: () => Promise<HotspotInfo>;
-  scan: () => Promise<unknown>;
+  scan: () => Promise<Found>;
   connect: (request: ConnectRequest) => Promise<ConnectResult>;
 }
 
-/** Joining a network and starting the setup hotspot, once AirDrop has let go of the radio. */
-export function shareRadio({
+/** Scanning, joining a network and starting the setup hotspot, once AirDrop has let go of the radio. */
+export function shareRadio<Found>({
   radioIsFree,
+  wifiIsBack,
   startHotspot,
   scan,
   connect: join
-}: RadioUsers): Pick<RadioUsers, 'startHotspot' | 'connect'> {
+}: RadioUsers<Found>): Pick<RadioUsers<Found>, 'startHotspot' | 'scan' | 'connect'> {
   return {
+    scan: async () => {
+      await wifiIsBack();
+      return scan();
+    },
     connect: async request => {
       const radio = await radioIsFree();
       if (radio === 'taken') return { ok: false, error: ERRORS.generic };

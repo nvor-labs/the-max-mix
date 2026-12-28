@@ -208,6 +208,7 @@ export function serveSpeakers(
   });
   const radio = shareRadio({
     radioIsFree: () => airdrop.radioIsFree(),
+    wifiIsBack: () => airdrop.wifiIsBack(),
     startHotspot: () => hotspot.start(),
     scan: () => deps.wifi.scan(),
     connect: request => deps.wifi.connect(request)
@@ -224,7 +225,7 @@ export function serveSpeakers(
   };
   const handler = handleRequest(origin, {
     ...deps,
-    wifi: { ...deps.wifi, connect: radio.connect },
+    wifi: { ...deps.wifi, scan: radio.scan, connect: radio.connect },
     perform,
     sonos: request => runSonosRequest(request, sonos, streamUrl),
     streamUrl,

@@ -397,7 +397,8 @@ next start and after five minutes.
 
 AirDrop takes the Pi's one Wi-Fi radio, so there is no Wi-Fi meanwhile, and starting it ends the hotspot. A hotspot or
 `POST /wifi/connect` ends an open window in turn, and waits until NetworkManager has the Wi-Fi again, which takes about 10
-seconds (30 at most). So the app can ask to join as soon as the state is `received`. The journal has both halves:
+seconds (30 at most). So the app can ask to join as soon as the state is `received`. `GET /wifi/networks` waits the same way,
+but never ends a window. The journal has both halves:
 `journalctl -u 'kiosk-airdrop*'` and `journalctl _SYSTEMD_USER_UNIT=kiosk-server.service | grep AirDrop`.
 
 `GET /lyrics` answers the app's origin only (each request makes the Pi call out), and is the app's only way to lyrics.

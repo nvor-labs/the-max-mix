@@ -347,6 +347,56 @@ describe('Airdrop.radioIsFree', () => {
   });
 });
 
+describe('Airdrop.wifiIsBack', () => {
+  it('asks NetworkManager nothing while AirDrop has not run', async () => {
+    const isWifiReady = vi.fn(() => Promise.resolve(false));
+    await setup({ isWifiReady }).airdrop.wifiIsBack();
+    expect(isWifiReady).not.toHaveBeenCalled();
+  });
+
+  it('waits after a window until NetworkManager has the Wi-Fi again', async () => {
+    let isReady = false;
+    const { airdrop, last } = await started({ isWifiReady: () => Promise.resolve(isReady) });
+    airdrop.stop();
+    const back = vi.fn();
+    void airdrop.wifiIsBack().then(back);
+    last().onClose();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(back).not.toHaveBeenCalled();
+    isReady = true;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(back).toHaveBeenCalled();
+  });
+
+  it('leaves an open window open, and goes on once that is closed', async () => {
+    // The old driver may still be there as a window opens: that is not the Wi-Fi coming back.
+    const { airdrop, last, says } = await started();
+    says({ event: 'listening' });
+    const back = vi.fn();
+    void airdrop.wifiIsBack().then(back);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(back).not.toHaveBeenCalled();
+    expect(airdrop.status().state).toBe('waiting');
+    expect(last().isEnded).toBe(false);
+    airdrop.stop();
+    last().onClose();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(back).toHaveBeenCalled();
+  });
+
+  it('waits 30 seconds at most, and the window outlasts it', async () => {
+    const { airdrop, says } = await started();
+    says({ event: 'listening' });
+    const back = vi.fn();
+    void airdrop.wifiIsBack().then(back);
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(back).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(back).toHaveBeenCalled();
+    expect(airdrop.status().state).toBe('waiting');
+  });
+});
+
 describe('shareRadio', () => {
   const INFO = { ssid: 'a', password: 'b', url: 'c', wifiQr: [], urlQr: [] };
   const REQUEST = { ssid: 'Home', password: 'secret-password', hidden: false, security: 'psk' as const };
@@ -357,6 +407,10 @@ describe('shareRadio', () => {
       radioIsFree: () => {
         order.push('free');
         return Promise.resolve(free);
+      },
+      wifiIsBack: () => {
+        order.push('back');
+        return Promise.resolve();
       },
       startHotspot: () => {
         order.push('hotspot');
@@ -385,6 +439,12 @@ describe('shareRadio', () => {
     const { order, shared } = share('returned');
     await expect(shared.connect(REQUEST)).resolves.toEqual({ ok: true });
     expect(order).toEqual(['free', 'scan', 'connect']);
+  });
+
+  it('scans once the Wi-Fi is back, and never closes a window for it', async () => {
+    const { order, shared } = share('returned');
+    await expect(shared.scan()).rejects.toThrow('too soon');
+    expect(order).toEqual(['back', 'scan']);
   });
 
   it('does neither when a new AirDrop window took the radio', async () => {
