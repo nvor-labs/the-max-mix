@@ -57,6 +57,12 @@ known screen registers with its landscape size from the first start, with no set
 `brightness_control` is true when `/sys/class/backlight` has an entry: a DSI panel's driver makes one, HDMI never
 does. 503 with no screen connected.
 
+The app also gets `serial`, the Pi's serial number (`serial.ts`), which it registers with. A Pi set up again, after a
+flash, a reset or **Register again**, has a new secret, so it registers as a new device, and the serial number is how
+countdown-server knows it is the same Pi. Its owner's phone then offers to replace the earlier registration. The health
+report says the serial number too, with the Pi's Tailscale node, so the server can take the node of a replaced
+registration off the tailnet.
+
 The screen mode on the kernel command line (`video=HDMI-A-1:1280x800@60`, which sets the console's mode and the one an
 HDMI screen with no EDID gets): the boot partition comes from the image, so `screen-setup.ts --cmdline=/boot/firmware/cmdline.txt` writes it at every kiosk start: `KIOSK_VIDEO_MODE`
 from `/data/the-max-mix/kiosk.env` (`--video-mode`) if set, else the screen's own (`screen-mode.ts`), else the mode

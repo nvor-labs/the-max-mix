@@ -185,6 +185,13 @@ describe('registerScreen', () => {
     expect(JSON.parse(init?.body as string)).toEqual({ secret: EXAMPLE_SECRET, type: 'touchscreen', ...PI_SCREEN });
   });
 
+  it('says which Pi it is, so that it can replace its earlier registration', async () => {
+    const fetch = answers(Response.json({ device_id: '0a1b2c3d4e5f' }, { status: 201 }));
+    await registerScreen(EXAMPLE_SECRET, { ...PI_SCREEN, serial: '10000000a1b2c3d4' });
+    const [, init] = fetch.mock.calls[0] ?? [];
+    expect(JSON.parse(init?.body as string)).toMatchObject({ serial: '10000000a1b2c3d4' });
+  });
+
   it("says a friend's kiosk's own name", async () => {
     const fetch = answers(Response.json({ device_id: '0a1b2c3d4e5f' }, { status: 201 }));
     expect(await registerScreen(EXAMPLE_SECRET, PI_SCREEN, 'Lucas Loops')).toBe('0a1b2c3d4e5f');
@@ -233,6 +240,11 @@ describe('kioskScreen', () => {
   it('reads a DSI panel that can set its brightness', async () => {
     answers(Response.json({ width: 1024, height: 600, brightness_control: true }));
     expect(await kioskScreen()).toEqual({ width: 1024, height: 600, brightness_control: true });
+  });
+
+  it('reads which Pi it is, when the Pi says', async () => {
+    answers(Response.json({ ...PI_SCREEN, serial: '10000000a1b2c3d4' }));
+    expect(await kioskScreen()).toEqual({ ...PI_SCREEN, serial: '10000000a1b2c3d4' });
   });
 
   it('answers null when the Pi cannot say', async () => {
