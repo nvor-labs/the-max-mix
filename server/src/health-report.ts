@@ -32,6 +32,7 @@ const UPDATE_UNITS = ['kiosk-update.service', 'kiosk-update-nightly.service', 'k
  */
 const KIOSK_UNITS = [
   'kiosk.service',
+  'kiosk-airdrop.service',
   'kiosk-app.service',
   'kiosk-boot-firmware.service',
   'kiosk-first-boot.service',

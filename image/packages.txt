@@ -47,6 +47,15 @@ network-manager
 dnsmasq-base
 polkitd
 
+# AirDrop during setup (rootfs/usr/local/lib/the-max-mix/airdrop-radio): iw makes the monitor interface, and OWL,
+# which the build compiles (image/airdrop), needs these libraries. Pi OS has some of them already; they are named so
+# that they stay.
+iw
+libev4t64
+libnl-genl-3-200
+libnl-route-3-200
+libpcap0.8t64
+
 # Bluetooth, for phones and speakers (libspa-0.2-bluetooth is PipeWire's A2DP support; pi-bluetooth sets up the Pi's
 # own adapter)
 bluez
