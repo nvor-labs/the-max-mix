@@ -163,8 +163,8 @@ export default function WifiSettings({
   return (
     <div className="settings-stack">
       <CurrentNetwork wifi={wifi} scan={scan} onForget={ssid => void forget(ssid)} />
-      <SettingsSection id="wifi-quick-label" title={t('wifi.quick')}>
-        <div className="wifi-ways">
+      <SettingsSection id="wifi-quick-label" title={t('wifi.quick')} className="wifi-quick">
+        <div className="wifi-networks">
           <button
             type="button"
             disabled={connecting !== null}
