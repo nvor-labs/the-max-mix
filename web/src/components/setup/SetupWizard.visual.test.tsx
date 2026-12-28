@@ -36,7 +36,7 @@ async function codePicture(): Promise<Blob> {
   );
 }
 
-/** A kiosk on no network with AirDrop, its window in `state`, opened on the Wi-Fi chapter. */
+/** A kiosk on no network, and keeping none, with AirDrop, its window in `state`, opened on the Wi-Fi chapter. */
 async function openWifi({ hasCamera, state }: Readonly<{ hasCamera: boolean; state: 'waiting' | 'received' }>) {
   const picture = await codePicture();
   const status = { available: true, state, name: 'Motha.Board' };
@@ -45,6 +45,7 @@ async function openWifi({ hasCamera, state }: Readonly<{ hasCamera: boolean; sta
   answerFetches(request => {
     const { pathname } = new URL(request.url());
     if (pathname === '/wifi/status') return { json: { ssid: null, address: null } };
+    if (pathname === '/wifi/saved') return { json: { networks: [] } };
     if (pathname === '/camera') return { json: { available: hasCamera } };
     return pathname.startsWith('/airdrop') ? { json: status } : null;
   });

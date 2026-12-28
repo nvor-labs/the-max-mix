@@ -60,6 +60,22 @@ export async function scanWifi(language: Language, signal: AbortSignal | null = 
 }
 
 /**
+ * The networks the kiosk keeps, which it joins again by itself when one is in range; undefined when its service did not
+ * say.
+ */
+export async function savedWifi(signal: AbortSignal | null = null): Promise<string[] | undefined> {
+  try {
+    const response = await fetch(`${KIOSK_SERVICE}/wifi/saved`, { signal });
+    if (!response.ok) return undefined;
+    const body: unknown = await response.json();
+    const listed = isRecord(body) ? body['networks'] : undefined;
+    return Array.isArray(listed) ? listed.filter(name => typeof name === 'string') : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Asks the kiosk to join a network: one from the list, or a hidden one by name (`hidden`). An open network has no
  * password. Resolves when the kiosk has joined it or given up, which can take a while.
  */
