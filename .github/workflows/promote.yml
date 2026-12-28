@@ -23,7 +23,8 @@ name: Promote
 # One job does all three, in that order, so that the 1.1 GB bundle and the 1.9 GB of cards go from the runner's disk
 # straight to their releases: passing them to other jobs as artifacts took up to four minutes of a run. The release is
 # out before the cards are built, so a failed card build leaves it out and the flash image as it was, and fails the run.
-# A run that failed before the release was out leaves the stable tag and a draft, and running it again finishes them.
+# A run that failed before the release was out leaves the stable tag, and maybe a draft, and running it again finishes
+# them.
 # Once the release is out, the check refuses its tag.
 # Release > Run workflow with a stable tag rolls the stable Pis back to it.
 on:
@@ -58,7 +59,7 @@ jobs:
       attestations: read # the beta's wizard is checked against its attestation
       id-token: write # GitHub's OIDC token, to log in to OpenBao
     steps:
-      # First, and before the checkout: it needs nothing from the repository. STABLE and SHA are for the steps below.
+      # First, and before the checkout: it needs nothing from the repository. STABLE is for the steps below.
       - name: Check the beta release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -89,9 +90,8 @@ jobs:
             fi
             echo "Finishing $stable, which a failed run left on $sha"
           else
-            # GitHub refused (HTTP 403) to let this run's token make a tag on a commit whose workflows differ from
-            # main's, after the bundle was signed. Seen on the one such promotion so far (v2.104.0-beta, run
-            # 48601692892), so say so here, with the way out.
+            # GitHub refuses (HTTP 403) to let this run's token make a tag on a commit whose workflows differ from
+            # main's, so say so here, with the way out. The tag is made right after, before a merge can change them.
             workflows() {
               gh api "repos/$GH_REPO/contents/.github?ref=$1" --jq '.[] | select(.name == "workflows").sha'
             }
@@ -102,12 +102,10 @@ jobs:
                 "Release a new beta from main and promote that."
               exit 1
             fi
+            gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$stable" -f sha="$sha" > /dev/null
           fi
           echo "Promoting $BETA ($sha) to $stable"
-          {
-            echo "STABLE=$stable"
-            echo "SHA=$sha"
-          } >> "$GITHUB_ENV"
+          echo "STABLE=$stable" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -175,15 +173,12 @@ jobs:
             sudo mv "$RUNNER_TEMP/out/the-max-mix.$kind" "$RUNNER_TEMP/out/the-max-mix-$STABLE.$kind"
           done
       # Straight from the runner's disk, into a draft that becomes the latest release only once it holds everything:
-      # see the top. The tag and the draft are a failed run's, when it left them (see the check). bundle.txt has a
+      # see the top. The draft is a failed run's, when it left one (see the check). bundle.txt has a
       # folder of its own, since $RUNNER_TEMP/bundle.txt is the beta's.
       - name: Publish the stable release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ! gh api "repos/$GH_REPO/git/ref/tags/$STABLE" --silent 2> /dev/null; then
-            gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$STABLE" -f sha="$SHA" > /dev/null
-          fi
           if ! gh release view "$STABLE" > /dev/null 2>&1; then
             previous=$(gh release list --exclude-pre-releases --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // ""')
             gh release create "$STABLE" --draft --verify-tag --title "$STABLE" --generate-notes \
