@@ -12,6 +12,8 @@
 #
 # nexmon's firmware halts now and then while frames are sent. The driver then starts the chip again without the
 # monitor interface: start sees it gone and ends as failed, restore runs, and kiosk-server opens the window again.
+# restore may come while the driver is still starting the chip, so unloading waits for it (unload_driver): otherwise
+# nexmon's driver and firmware would stay as the Pi's Wi-Fi until the next window or restart.
 # cspell:ignore ADDBA brcmutil MCAST nogroup roamoff
 set -u
 
@@ -35,15 +37,22 @@ wait_for() {
   done
 }
 
-# Either driver, with the helper module the Pi's own has for the chip's maker.
+# Either driver, with the helper module the Pi's own has for the chip's maker. A driver cannot be unloaded while it
+# loads the chip's firmware, which nexmon's does by itself after its firmware has halted: so this tries for ten seconds.
 unload_driver() {
-  for loaded in brcmfmac_cyw brcmfmac_wcc brcmfmac_bca brcmfmac; do
-    modprobe --remove --quiet "$loaded" 2> /dev/null
+  unloads=20
+  while :; do
+    for loaded in brcmfmac_cyw brcmfmac_wcc brcmfmac_bca brcmfmac; do
+      modprobe --remove --quiet "$loaded" 2> /dev/null
+    done
+    if [ -d /sys/module/brcmfmac ]; then
+      rmmod brcmfmac 2> /dev/null
+    fi
+    [ -d /sys/module/brcmfmac ] || return 0
+    [ "$unloads" -gt 0 ] || return 1
+    unloads=$((unloads - 1))
+    sleep 0.5
   done
-  if [ -d /sys/module/brcmfmac ]; then
-    rmmod brcmfmac 2> /dev/null
-  fi
-  [ ! -d /sys/module/brcmfmac ]
 }
 
 start() {
