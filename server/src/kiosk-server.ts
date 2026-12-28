@@ -26,6 +26,7 @@ const pipewire = new PipeWire();
 function wifi() {
   const nmcli = new Nmcli();
   return {
+    isReady: () => nmcli.isWifiReady(),
     scan: () => nmcli.scan(),
     current: () => nmcli.current(),
     address: () => lanAddress(networkInterfaces()),

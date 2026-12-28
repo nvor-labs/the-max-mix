@@ -1,6 +1,6 @@
 # The AirDrop radio, for the setup wizard's Wi-Fi chapter: while this runs the Pi's Wi-Fi chip speaks Apple's AWDL in
-# place of Wi-Fi (airdrop-radio), and the kernel has the network interface awdl0. kiosk-airdrop-receiver@.service, one
-# for each connection kiosk-server opens, needs it and so starts it; StopWhenUnneeded= stops it when that one has gone,
+# place of Wi-Fi (airdrop-radio), and the kernel has the network interface awdl0. kiosk-airdrop@.service, the receiver
+# that kiosk-server's connection starts, needs it and so starts it; StopWhenUnneeded= stops it when that one has gone,
 # and the Pi's own driver and Wi-Fi come back (ExecStopPost=, which also runs when the start fails or the radio is
 # lost). It is ready, for the receiver to start, once awdl0 has its address.
 [Unit]

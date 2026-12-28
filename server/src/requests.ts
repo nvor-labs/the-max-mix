@@ -9,6 +9,7 @@ import { parseAppLog } from './app-log.ts';
 import type { Deps } from './deps.ts';
 import { isLoopback } from './hotspot-portal.ts';
 import { BodyError, describeError, isFromApp, parseJsonBody, sendJson } from './http.ts';
+import { postAirdrop, sendAirdropPicture } from './routes/airdrop.ts';
 import { speakerNames, speakerVolumes, volumeStatus } from './routes/audio.ts';
 import { postBluetooth, postPick, presenceStatus, sendDevices, sendMonitor } from './routes/bluetooth.ts';
 import { finishLightsSignIn, LIGHTS_CALLBACK, postLights, streamLights } from './routes/lights.ts';
@@ -148,8 +149,16 @@ async function post(request: IncomingMessage, response: ServerResponse, deps: De
   response.writeHead(status).end();
 }
 
-/** The POSTs only the copy of the app this service serves may make: the Wi-Fi ones, and the registry's. */
-const LOCAL_POSTS = new Set(['/wifi/connect', '/wifi/forget', '/wifi/hotspot', '/wifi/hotspot/stop', '/registry']);
+/** The POSTs only the copy of the app this service serves may make: the Wi-Fi ones, AirDrop's, and the registry's. */
+const LOCAL_POSTS = new Set([
+  '/wifi/connect',
+  '/wifi/forget',
+  '/wifi/hotspot',
+  '/wifi/hotspot/stop',
+  '/airdrop/start',
+  '/airdrop/stop',
+  '/registry'
+]);
 
 /** The other POSTs: POST /csp-report checks the origin itself, and the rest answer the app's origin only. */
 async function postChecked(
@@ -164,10 +173,15 @@ async function postChecked(
 }
 
 /** One of LOCAL_POSTS. */
-function postLocal(request: IncomingMessage, response: ServerResponse, origin: string, deps: Deps): Promise<void> {
-  return request.url === '/registry'
-    ? postRegistry(request, response, origin, deps)
-    : postWifi(request, response, origin, deps);
+async function postLocal(
+  request: IncomingMessage,
+  response: ServerResponse,
+  origin: string,
+  deps: Deps
+): Promise<void> {
+  if (request.url === '/registry') await postRegistry(request, response, origin, deps);
+  else if (request.url?.startsWith('/airdrop/')) postAirdrop(request, response, origin, deps);
+  else await postWifi(request, response, origin, deps);
 }
 
 async function get(url: string, response: ServerResponse, deps: Deps, isApp: boolean): Promise<void> {
@@ -293,6 +307,19 @@ function appOnlyGet(
   if (url === '/camera') {
     return async () => {
       sendJson(response, 200, { available: await deps.camera.available() });
+    };
+  }
+  // The picture holds the password of the home network, and where AirDrop is goes with it: for the setup wizard only.
+  if (url === '/airdrop') {
+    return () => {
+      sendJson(response, 200, deps.airdrop.status());
+      return Promise.resolve();
+    };
+  }
+  if (url === '/airdrop/picture') {
+    return () => {
+      sendAirdropPicture(response, deps);
+      return Promise.resolve();
     };
   }
   // Whether the Pi is on the owner's tailnet is for the debug console, not for any page that asks.

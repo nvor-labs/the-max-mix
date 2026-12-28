@@ -332,6 +332,18 @@ export class Nmcli {
     return code === 0 ? parseActiveSsid(stdout) : null;
   }
 
+  /** Whether NetworkManager has a Wi-Fi device it can use, on a network or not. */
+  async isWifiReady(): Promise<boolean> {
+    const { code, stdout } = await this.call(['nmcli', '-t', '-f', 'TYPE,STATE', 'device']);
+    const states = stdout.split('\n').map(line => splitTerse(line));
+    return (
+      code === 0 &&
+      states.some(
+        ([type, state = '']) => type === 'wifi' && !['', 'unknown', 'unmanaged', 'unavailable'].includes(state)
+      )
+    );
+  }
+
   /** Turns the radio on, then lists the networks in range. Rejects with a ScanError whose message is safe to show. */
   async scan(): Promise<Network[]> {
     const pending = (this.scanning ??= this.rescan());

@@ -1,0 +1,17 @@
+# kiosk-server's way to take a picture over AirDrop (airdrop.ts): the receiver needs a radio of its own, which only root
+# can start. A connection starts kiosk-airdrop@.service, the receiver, and with it kiosk-airdrop.service, which takes the
+# Pi's Wi-Fi for as long as the connection lasts. There is one radio, so there is one connection.
+[Unit]
+Description=AirDrop receiver for the setup wizard
+
+[Socket]
+ListenStream=/run/kiosk-airdrop.sock
+SocketUser=root
+SocketGroup=kiosk
+SocketMode=0660
+Accept=yes
+RemoveOnStop=yes
+MaxConnections=1
+
+[Install]
+WantedBy=sockets.target
