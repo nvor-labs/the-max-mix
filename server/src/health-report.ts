@@ -3,7 +3,8 @@
 // the app holds the secret.
 //
 // A report is the version running; the Pi's vitals (vitals.ts); its Tailscale state (tailscale.ts), which the app puts
-// in the report's status with what only the app knows; what the kiosk logged as a warning or worse since the last report
+// in the report's status with what only the app knows; which Pi it is (serial.ts) and its node on the tailnet, for when it
+// is set up again; what the kiosk logged as a warning or worse since the last report
 // countdown-server took; and, when the last nightly update failed or was rolled back and no report has carried it yet,
 // that failure with the update's journal lines. Once countdown-server has taken a report with a failure or errors, the
 // app says so (POST /health/report/ack), and the failure's time and the last line's journal cursor are kept
@@ -86,6 +87,10 @@ export interface HealthReport {
   errors_cursor: string | null;
   /** For the report's status, the rest of which is the app's. */
   tailscale: TailscaleState;
+  /** Which Pi it is (serial.ts); left out when it can't be read. */
+  serial?: string;
+  /** Its node on the owner's tailnet; left out while it is on none. */
+  tailscale_node_id?: string;
 }
 
 /** What countdown-server took with a report, as the app says (POST /health/report/ack): each is kept, and goes once. */
@@ -243,6 +248,8 @@ export interface HealthSources {
   startedAt: number;
   vitals: () => Promise<Vitals>;
   tailscale: () => Promise<TailscaleState>;
+  tailscaleNodeId: () => Promise<string | null>;
+  serial: () => Promise<string | null>;
 }
 
 /** The entries after the one with the cursor `sent`; when it isn't among them, those logged after its time. */
@@ -287,10 +294,12 @@ async function newFailure(nightly: UpdateHistory['nightly'], sources: HealthSour
 
 /** The Pi's half of the report. */
 export async function readHealthReport(sources: HealthSources): Promise<HealthReport> {
-  const [{ running, nightly }, vitals, tailscale, errors] = await Promise.all([
+  const [{ running, nightly }, vitals, tailscale, nodeId, serial, errors] = await Promise.all([
     sources.history(),
     sources.vitals(),
     sources.tailscale(),
+    sources.tailscaleNodeId(),
+    sources.serial(),
     newErrors(sources)
   ]);
   return {
@@ -298,6 +307,8 @@ export async function readHealthReport(sources: HealthSources): Promise<HealthRe
     update_failure: await newFailure(nightly, sources),
     vitals,
     tailscale,
+    ...(serial !== null && { serial }),
+    ...(nodeId !== null && { tailscale_node_id: nodeId }),
     ...errors
   };
 }

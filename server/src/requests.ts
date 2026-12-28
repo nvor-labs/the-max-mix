@@ -17,6 +17,7 @@ import {
   ackStatus,
   brightnessStatus,
   getLyrics,
+  getScreen,
   handleHandover,
   postCspReport,
   postRegistry,
@@ -212,9 +213,7 @@ async function get(url: string, response: ServerResponse, deps: Deps, isApp: boo
       break;
     }
     case '/screen': {
-      const screen = await deps.screen();
-      if (screen) sendJson(response, 200, screen);
-      else response.writeHead(503).end();
+      await getScreen(response, deps, isApp);
 
       break;
     }

@@ -129,12 +129,25 @@ function sources(overrides: Partial<HealthSources> = {}) {
     startedAt: STARTED,
     vitals: () => Promise.resolve(VITALS),
     tailscale: () => Promise.resolve('joined'),
+    tailscaleNodeId: () => Promise.resolve(null),
+    serial: () => Promise.resolve(null),
     ...overrides
   };
   return { all, asked };
 }
 
 describe('readHealthReport', () => {
+  it('says which Pi it is and its node on the tailnet, when it can', async () => {
+    const { all } = sources({
+      serial: () => Promise.resolve('10000000a1b2c3d4'),
+      tailscaleNodeId: () => Promise.resolve('nExample4CNTRL')
+    });
+    await expect(readHealthReport(all)).resolves.toMatchObject({
+      serial: '10000000a1b2c3d4',
+      tailscale_node_id: 'nExample4CNTRL'
+    });
+  });
+
   it('carries a failed update not reported yet, with its run’s journal lines', async () => {
     const { all, asked } = sources();
     await expect(readHealthReport(all)).resolves.toEqual({

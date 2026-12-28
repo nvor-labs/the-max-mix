@@ -15,6 +15,7 @@
 
 import type {
   ConfigResponse,
+  DeviceRegistration,
   SetupReport,
   SetupStatus,
   TouchscreenConfig,
@@ -355,18 +356,22 @@ export async function setupStatus(signal?: AbortSignal): Promise<SetupStatus | '
   }
 }
 
-/** The Pi's screen, as the kiosk's service reads it from the kernel (server/src/screen.ts). */
-export type KioskScreen = Pick<TouchscreenRegistration, 'width' | 'height' | 'brightness_control'>;
+/**
+ * The Pi's screen, as the kiosk's service reads it from the kernel (server/src/screen.ts), and which Pi it is
+ * (server/src/serial.ts), so that a kiosk set up again can replace its earlier registration; none when it can't say.
+ */
+export type KioskScreen = Pick<TouchscreenRegistration, 'width' | 'height' | 'brightness_control'> &
+  Pick<DeviceRegistration, 'serial'>;
 
 /** The screen as the Pi reports it (GET /screen), or null when the Pi cannot say. */
 export async function kioskScreen(): Promise<KioskScreen | null> {
   try {
     const response = await fetch(`${KIOSK_SERVICE}/screen`);
     if (!response.ok) return null;
-    const { width, height, brightness_control } = (await response.json()) as Record<string, unknown>;
+    const { width, height, brightness_control, serial } = (await response.json()) as Record<string, unknown>;
     const isSize = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0;
     return typeof brightness_control === 'boolean' && isSize(width) && isSize(height)
-      ? { width, height, brightness_control }
+      ? { width, height, brightness_control, ...(typeof serial === 'string' && { serial }) }
       : null;
   } catch {
     return null;

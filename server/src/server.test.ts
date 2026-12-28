@@ -220,6 +220,7 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
       }
     },
     tailscale: () => Promise.resolve('waiting'),
+    serial: () => Promise.resolve(null),
     app: url =>
       Promise.resolve(
         url.split('?', 1)[0] === '/'
@@ -708,6 +709,14 @@ describe('GET /screen', () => {
     const response = await fetch(`${base}/screen`);
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ width: 1280, height: 800, brightness_control: false });
+  });
+
+  it('says which Pi it is to the app alone', async () => {
+    const base = await start(fakes({ serial: () => Promise.resolve('10000000a1b2c3d4') }).deps);
+    const toApp = await fetch(`${base}/screen`, { headers: { Origin: ORIGIN } });
+    await expect(toApp.json()).resolves.toMatchObject({ width: 1280, serial: '10000000a1b2c3d4' });
+    const toAnyone = await fetch(`${base}/screen`);
+    await expect(toAnyone.json()).resolves.not.toHaveProperty('serial');
   });
 
   it('says when there is no screen', async () => {
