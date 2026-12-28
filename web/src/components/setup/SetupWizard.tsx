@@ -165,7 +165,7 @@ function WifiByCamera({
   onRead: (ssid: string) => void;
   onFailed: () => void;
   onContinue: () => void;
-  /** Whether the other page's Scan code dialog is open, which says how its own join went before the chapter ends. */
+  /** Whether the other page's Scan Wi-Fi code dialog is open, which says how its own join went before the chapter ends. */
   onScanSetup: (isActive: boolean) => void;
 }>) {
   const t = useT();

@@ -355,7 +355,7 @@ export const STRINGS = {
   'wifi.choose': { en: 'Choose network', nb: 'Velg nettverk' },
   'wifi.not_connected': { en: 'Not connected', nb: 'Ikke tilkoblet' },
   'wifi.unknown': { en: 'Status unknown', nb: 'Ukjent status' },
-  'wifi.others': { en: 'Other networks', nb: 'Andre nettverk' },
+  'wifi.available': { en: 'Available networks', nb: 'Tilgjengelige nettverk' },
   'wifi.forget': { en: 'Forget', nb: 'Glem' },
   'wifi.forget_confirm': { en: 'Tap again to forget', nb: 'Trykk igjen for å glemme' },
   'wifi.other': { en: 'Other network', nb: 'Annet nettverk' },
@@ -373,14 +373,9 @@ export const STRINGS = {
   'wifi.connect': { en: 'Connect', nb: 'Koble til' },
   'wifi.connecting': { en: 'Connecting to {ssid}…', nb: 'Kobler til {ssid} …' },
   'wifi.hotspot': { en: 'Hotspot', nb: 'Hotspot' },
-  'wifi.ways': { en: 'Join another way', nb: 'Koble til på en annen måte' },
-  'wifi.type_network': { en: 'Type a network', nb: 'Skriv inn nettverk' },
+  'wifi.quick': { en: 'Quick connect', nb: 'Koble til raskt' },
   'wifi.use_phone': { en: 'Use your phone', nb: 'Bruk telefonen' },
-  'wifi.scan': { en: 'Scan code', nb: 'Skann kode' },
-  'wifi.scan_lead': {
-    en: 'Have the Wi-Fi’s QR code on your phone? Show it to the camera to join without typing.',
-    nb: 'Har du QR-koden til Wi-Fi-nettverket på telefonen? Vis den til kameraet, så slipper du å skrive.'
-  },
+  'wifi.scan': { en: 'Scan Wi-Fi code', nb: 'Skann Wi-Fi-kode' },
   'wifi.scan_title': { en: 'Show the Wi-Fi’s QR code', nb: 'Vis QR-koden til Wi-Fi-nettverket' },
   'wifi.scan_hint': {
     en: 'On your phone, open the Wi-Fi settings and share the network as a QR code. Hold it up to the camera.',

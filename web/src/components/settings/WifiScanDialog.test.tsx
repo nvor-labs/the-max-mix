@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '../../test/user';
 import { LanguageContext } from '../../i18n/language';
 import WifiSettings from './WifiSettings';
@@ -39,7 +39,7 @@ function renderWifi(wifi: WifiState = HOME, onJoined = vi.fn()) {
 }
 
 async function openScan() {
-  await userEvent.click(await screen.findByRole('button', { name: 'Scan code' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Scan Wi-Fi code' }));
 }
 
 describe('Settings › Wi-Fi with a camera', () => {
@@ -62,17 +62,23 @@ describe('Settings › Wi-Fi with a camera', () => {
     vi.clearAllMocks();
   });
 
-  it('offers Scan code only on a kiosk with a camera', async () => {
+  /** The names of the Quick connect section's buttons, in order. */
+  const quickConnect = () =>
+    within(screen.getByRole('region', { name: 'Quick connect' }))
+      .getAllByRole('button')
+      .map(button => button.textContent);
+
+  it('offers the phone alone in Quick connect on a kiosk with no camera', async () => {
     kiosk.hasCamera.mockResolvedValue(false);
     renderWifi();
     await screen.findByText('No networks found.');
-    expect(screen.queryByRole('button', { name: 'Scan code' })).not.toBeInTheDocument();
+    expect(quickConnect()).toEqual(['Use your phone']);
   });
 
-  it('leads with it while the kiosk is on no network', async () => {
-    renderWifi(OFFLINE);
-    expect(await screen.findByText(/Show it to the camera/)).toBeVisible();
-    expect(screen.getAllByRole('button', { name: 'Scan code' })).toHaveLength(1);
+  it.each([HOME, OFFLINE])('offers the phone and then the camera in Quick connect while $state', async wifi => {
+    renderWifi(wifi);
+    await screen.findByRole('button', { name: 'Scan Wi-Fi code' });
+    expect(quickConnect()).toEqual(['Use your phone', 'Scan Wi-Fi code']);
   });
 
   it('joins the network whose code is held up to the camera, and says so before it closes', async () => {

@@ -8,7 +8,7 @@ import WifiScanView from './WifiScanView';
 import type { ReadNetwork } from './WifiScanView';
 
 /**
- * Settings > Wi-Fi's Scan code: joins the network whose QR code is held up to the kiosk's camera. It shows what the
+ * Settings > Wi-Fi's Scan Wi-Fi code: joins the network whose QR code is held up to the kiosk's camera. It shows what the
  * camera sees (WifiScanView) until a code is read, then how joining that network goes (WifiJoinProgress): a spinner,
  * then a tick with the network's name and Continue. Closes with `onJoined` at Continue, or however else it is closed
  * once the kiosk is on the network.

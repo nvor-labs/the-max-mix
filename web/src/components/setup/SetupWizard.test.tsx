@@ -240,7 +240,7 @@ describe('SetupWizard, before anyone owns the kiosk', () => {
     expect(screen.queryByRole('button', { name: 'OK' })).not.toBeInTheDocument();
   });
 
-  it('does not move on under the other page’s Scan code dialog', async () => {
+  it('does not move on under the other page’s Scan Wi-Fi code dialog', async () => {
     vi.mocked(deviceCredentials).mockReturnValue(null);
     vi.mocked(peopleOnKiosk).mockReturnValue([]);
     vi.mocked(hasCamera).mockResolvedValue(true);

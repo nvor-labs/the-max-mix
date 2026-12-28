@@ -149,7 +149,7 @@ describe('SettingsPanel', () => {
     await expect.element(nav.getByRole('button', { name: 'Screen' })).toHaveStyle({ backgroundColor: PHOTO.surface });
     const settings = nav.element().closest('.settings-panel');
     expect(settings && getComputedStyle(settings)).toMatchObject({ color: PHOTO.ink, colorScheme: 'dark' });
-    await expect.element(screen.getByRole('button', { name: 'Type a network' })).toHaveStyle({ color: PHOTO.ink });
+    await expect.element(screen.getByRole('button', { name: 'Other network' })).toHaveStyle({ color: PHOTO.ink });
 
     // What reads at under 4.5 to 1, WCAG's AA for words this size: on each page, and the statuses a page can show.
     const unreadable: string[] = [];
