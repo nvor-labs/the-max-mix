@@ -321,10 +321,6 @@ with what Spotify, a lyrics source or a URL says.
 | `POST /wifi/hotspot`                   | Starts the setup hotspot: name, password, address, QR codes                                                  |
 | `POST /wifi/hotspot/stop`              | Ends it and puts the earlier network back                                                                    |
 | `GET /wifi/hotspot`                    | `{"state": "running" \| "connected" \| "joining" \| "joined" \| "failed" \| "idle"}`                         |
-| `GET /airdrop`                         | `{"available", "state", "name"?, "reason"?}` ([AirDrop](#wi-fi-from-an-iphone-airdrop); the app only)        |
-| `POST /airdrop/start`                  | Shows the kiosk in the AirDrop sheets nearby for five minutes; the same answer (409: no AirDrop)             |
-| `POST /airdrop/stop`                   | Ends that and forgets the picture; the same answer                                                           |
-| `GET /airdrop/picture`                 | The PNG or JPEG that came, while `state` is `received` (404 otherwise; the app only)                         |
 | `POST /lights/config`                  | Reads the config's lights from `{"server", "secret"}`; answers the status ([Lights](#lights))                |
 | `GET /lights`, `GET /lights/events`    | The status; the status as server-sent events, now and after every change (the app's origin only)             |
 | `POST /lights/set`                     | `{"id", "on", "brightness"?: 1-100, "colour"?}` switches a light (403: not allowed; 409: not signed in; 502) |
@@ -372,34 +368,6 @@ kiosk answers it, leaves the hotspot, and joins; `GET /wifi/hotspot` then says `
 dialog waits for. When it fails,
 `GET /wifi/hotspot` says why and the earlier network comes back, and the hotspot can be started again. The hotspot also ends by itself after 10
 minutes. The hotspot's own password is shown on the tablet, and is only a barrier for those who can see the screen.
-
-## Wi-Fi from an iPhone (AirDrop)
-
-An iPhone shows the QR code of its own Wi-Fi. In the setup wizard its owner takes a screenshot of that and sends it to
-the kiosk with AirDrop, and the wizard reads the code and joins the network. `POST /airdrop/start` opens a window of five
-minutes for that, and `GET /airdrop`, which the app asks every second, says where it is:
-
-- **`available`**: whether the image has AirDrop: its socket, and a Wi-Fi driver for the kernel that runs. `name` is
-  then what the kiosk is called in the phone's AirDrop sheet.
-- **`state`**: `idle`, `starting` (the radio takes some seconds), `waiting` (a phone can find the kiosk), `received`
-  or `failed`, with a `reason`: `timeout`, or `radio` when it did not start three times in a row.
-
-`airdrop.ts` connects to `/run/kiosk-airdrop.sock`. systemd starts a receiver for the connection
-(`kiosk-airdrop@.service`, `kiosk-airdrop-receiver.ts`) and with it the radio it needs (`kiosk-airdrop.service`), and
-closing the connection ends both. The receiver runs as a throwaway user with no capabilities, as whoever is near can send
-it anything. It announces the kiosk with mDNS on the radio's interface, `awdl0` (`airdrop-mdns.ts`), and answers AirDrop's
-three requests over HTTPS (`airdrop-http.ts`). It takes one PNG or JPEG of at most 5 MB, which it unpacks in memory as it
-arrives (`airdrop-archive.ts`), and declines anything else. The radio's firmware crashes now and then, which ends the
-receiver: the service then connects again for as long as the window lasts.
-
-The picture holds a Wi-Fi password, so it is never logged or written to disk. The service forgets it at the stop, at the
-next start and after five minutes.
-
-AirDrop takes the Pi's one Wi-Fi radio, so there is no Wi-Fi meanwhile, and starting it ends the hotspot. A hotspot or
-`POST /wifi/connect` ends an open window in turn, and waits until NetworkManager has the Wi-Fi again, which takes about 10
-seconds (30 at most). So the app can ask to join as soon as the state is `received`. `GET /wifi/networks` waits the same way,
-but never ends a window. The journal has both halves:
-`journalctl -u 'kiosk-airdrop*'` and `journalctl _SYSTEMD_USER_UNIT=kiosk-server.service | grep AirDrop`.
 
 `GET /lyrics` answers the app's origin only (each request makes the Pi call out), and is the app's only way to lyrics.
 `lyrics.ts` asks LRCLIB (`lyrics-lrclib.ts`), Musixmatch (`lyrics-musixmatch.ts`) and NetEase, QQ Music and KuGou

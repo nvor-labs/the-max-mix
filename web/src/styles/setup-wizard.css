@@ -180,29 +180,6 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-/* The lines to the other ways, side by side. */
-.setup-wizard-others {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0 16px;
-}
-/* What the kiosk is doing while its AirDrop window is open. */
-.app-modal-panel .setup-wizard-airdrop-state {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 0;
-  font-size: 20px;
-}
-.setup-wizard-airdrop-state svg {
-  flex-shrink: 0;
-  color: var(--accent);
-}
-.app-modal-panel .setup-wizard-airdrop-question {
-  font-size: 32px;
-  overflow-wrap: anywhere;
-}
 /* On a short screen (1024x600) the phone is drawn smaller, so the button under it stays on the page. */
 @media (height <= 640px) {
   .wifi-share {

@@ -1,5 +1,5 @@
-// How kiosk-server ends on SIGTERM or SIGINT: it takes down what it changed on the Pi (the setup hotspot, AirDrop,
-// the tablet's stream) first, but never takes long, so systemd's stop does not wait on a slow nmcli.
+// How kiosk-server ends on SIGTERM or SIGINT: it takes down what it changed on the Pi (the setup hotspot, the tablet's
+// stream) first, but never takes long, so systemd's stop does not wait on a slow nmcli.
 
 /** The longest the service takes to end once it is asked to. */
 export const SHUTDOWN_MS = 5000;

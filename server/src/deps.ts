@@ -1,7 +1,6 @@
 // What the requests to the kiosk's service are answered with, which server.ts makes and tests fake.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Action } from './actions.ts';
-import type { Airdrop } from './airdrop.ts';
 import type { AppFile } from './app-files.ts';
 import type { AppLog } from './app-log.ts';
 import type { MonitorSnapshot } from './bluetooth-monitor.ts';
@@ -114,8 +113,6 @@ export interface Deps {
     finishSignIn: (state: string, code: string) => Promise<boolean>;
     signOut: () => Promise<void>;
   };
-  /** A picture from an iPhone over AirDrop, for the setup wizard (airdrop.ts). */
-  airdrop: Pick<Airdrop, 'start' | 'stop' | 'status' | 'picture'>;
   hotspot: {
     start: () => Promise<HotspotInfo>;
     stop: () => Promise<void>;
