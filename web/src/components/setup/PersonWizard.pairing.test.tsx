@@ -72,12 +72,21 @@ describe('PersonWizard, pairing a phone with the Pi', () => {
     ).toEqual([PHONE.name, TV.name]);
 
     monitor.readBluetoothReport.mockResolvedValue({
-      pairing: { state: 'pairing', name: PHONE.name, code: 287_389, isConfirmed: false }
+      pairing: { state: 'pairing', name: PHONE.name, code: null, isConfirmed: false }
     });
     await userEvent.click(screen.getByRole('button', { name: PHONE.name }));
     expect(monitor.pickPhone).toHaveBeenCalledWith(PHONE.address);
     await flush();
-    expect(screen.getByText('Approve pairing request on')).toBeInTheDocument();
+    expect(screen.getByText('Approve pairing request on')).toBeVisible();
+    // The six boxes are there before the code is, empty.
+    const boxes = screen.getByRole('group', { name: 'Waiting for the code' });
+    expect(boxes.children).toHaveLength(6);
+    expect(boxes).toHaveTextContent('');
+
+    monitor.readBluetoothReport.mockResolvedValue({
+      pairing: { state: 'pairing', name: PHONE.name, code: 287_389, isConfirmed: false }
+    });
+    await flush();
     expect(screen.getByRole('group', { name: '287389' })).toHaveTextContent('287389');
 
     monitor.readBluetoothReport.mockResolvedValue({
@@ -86,7 +95,8 @@ describe('PersonWizard, pairing a phone with the Pi', () => {
     await flush();
     expect(screen.queryByRole('group', { name: '287389' })).not.toBeInTheDocument();
     expect(screen.getByRole('status', { name: 'Pairing' })).toBeInTheDocument();
-    expect(screen.queryByText('Approve pairing request on')).not.toBeInTheDocument();
+    // Out of sight, but keeping its place, so that nothing moves.
+    expect(screen.getByText('Approve pairing request on')).toHaveClass('invisible');
 
     monitor.readBluetoothReport.mockResolvedValue({ pairing: { state: 'paired', ...PHONE } });
     await flush();

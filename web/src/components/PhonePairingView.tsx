@@ -8,8 +8,9 @@ const formatCode = (code: number) => String(code).padStart(6, '0');
 const PLACES = [0, 1, 2, 3, 4, 5] as const;
 
 /**
- * The code the phone asks to confirm, each digit in its own box across the sheet; once it is confirmed on the phone, a
- * spinner in its place until the Pi has finished pairing.
+ * The code the phone asks to confirm, each digit in its own box across the sheet. The boxes are there, empty, before the
+ * code is, so nothing moves when it comes; once it is confirmed on the phone, a spinner takes their place until the Pi
+ * has finished pairing.
  */
 function PairingCode({ code, isConfirmed }: Readonly<{ code: number | null; isConfirmed: boolean }>) {
   const t = useT();
@@ -24,10 +25,9 @@ function PairingCode({ code, isConfirmed }: Readonly<{ code: number | null; isCo
       </div>
     );
   }
-  if (code === null) return null;
-  const digits = formatCode(code);
+  const digits = code === null ? '' : formatCode(code);
   return (
-    <div className="pair-phone-code" role="group" aria-label={digits}>
+    <div className="pair-phone-code" role="group" aria-label={digits || t('pair.waiting_for_code')}>
       {PLACES.map(place => (
         <span key={place} className="pair-phone-digit" aria-hidden="true">
           {digits[place]}
@@ -39,8 +39,8 @@ function PairingCode({ code, isConfirmed }: Readonly<{ code: number | null; isCo
 
 /**
  * Where pairing a phone stands (hooks/usePhonePairing.ts): while a phone is pairing, its name under a line saying the
- * request appears on it, and the code to accept;
- * before that, `children` (what to do on the phone) and the phones the Pi hears, each a button that pairs it.
+ * request appears on it (out of sight, but keeping its place, once it is confirmed), and the code to accept; before
+ * that, `children` (what to do on the phone) and the phones the Pi hears, each a button that pairs it.
  */
 export default function PhonePairingView({
   pairing,
@@ -51,7 +51,7 @@ export default function PhonePairingView({
   if (pairing.state === 'pairing') {
     return (
       <div className="pair-phone-pairing" aria-live="polite">
-        {!pairing.isConfirmed && <p className="pair-phone-confirm">{t('pair.approve_on')}</p>}
+        <p className={`pair-phone-confirm ${pairing.isConfirmed ? 'invisible' : ''}`}>{t('pair.approve_on')}</p>
         <p className="pair-phone-pairing-name">{pairing.name}</p>
         <PairingCode code={pairing.code} isConfirmed={pairing.isConfirmed} />
       </div>

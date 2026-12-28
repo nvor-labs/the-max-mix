@@ -137,4 +137,24 @@ describe('PersonWizard', () => {
     expect(boxOf(dialog.getByRole('group', { name: '287389' })).bottom).toBeLessThanOrEqual(window.innerHeight);
     expectNoSideScroll();
   });
+
+  it('keeps everything in its place as the code comes, and as it is confirmed on the phone', async () => {
+    const name = 'Ola’s iPhone';
+    /** Where the phone's name and the place under it, for the code or the spinner, are drawn. */
+    const places = async (code: number | null, isConfirmed: boolean) => {
+      fake.pairing = { state: 'pairing', name, code, isConfirmed };
+      const { screen, dialog } = await open('Presence', { kind: 'pair', person: OLA }, 'Pair Ola’s phone');
+      await dialog.getByRole('button', { name: 'OK' }).click();
+      const phone = dialog.getByText(name);
+      await expect.element(phone).toBeVisible();
+      const under = phone.element().nextElementSibling?.getBoundingClientRect();
+      const drawn = { name: boxOf(phone).top, code: under?.top, height: under?.height };
+      await screen.unmount();
+      return drawn;
+    };
+    const waiting = await places(null, false);
+    expect(waiting.height).toBeGreaterThan(100);
+    expect(await places(287_389, false)).toEqual(waiting);
+    expect(await places(287_389, true)).toEqual(waiting);
+  });
 });
