@@ -21,11 +21,14 @@ import { useSoloistSignIn } from '../../hooks/useSoloistSignIn';
 import { peopleOnKiosk } from '../../spotify/auth';
 import type { PersonOnKiosk } from '../../spotify/auth';
 import { finishKioskSetup } from '../../utils/kiosk';
+import { airdropStatus, readAirdropPicture, startAirdrop, stopAirdrop } from '../../utils/kioskAirdrop';
+import type { AirdropStatus } from '../../utils/kioskAirdrop';
 import { hasCamera } from '../../utils/kioskCamera';
 import { joinWifi } from '../../utils/kioskWifi';
 import { useWifi } from '../settings/wifi';
 import type { WifiState } from '../settings/wifi';
 import SetupWizard, { FINISH_REPORT_MS, NETWORK_POLL_MS } from './SetupWizard';
+import { AIRDROP_POLL_MS } from './WifiByAirDrop';
 import { useRegistration } from './useRegistration';
 
 vi.mock('../../countdown/registration', async importOriginal => ({
@@ -49,6 +52,12 @@ vi.mock('../../spotify/auth', () => ({ peopleOnKiosk: vi.fn() }));
 vi.mock('../../utils/kiosk', async importOriginal => ({
   ...(await importOriginal<typeof import('../../utils/kiosk')>()),
   finishKioskSetup: vi.fn()
+}));
+vi.mock('../../utils/kioskAirdrop', () => ({
+  airdropStatus: vi.fn(),
+  readAirdropPicture: vi.fn(),
+  startAirdrop: vi.fn(),
+  stopAirdrop: vi.fn()
 }));
 vi.mock('../../utils/kioskCamera', () => ({ hasCamera: vi.fn() }));
 vi.mock('../../utils/kioskWifi', () => ({ joinWifi: vi.fn() }));
@@ -119,6 +128,9 @@ beforeEach(() => {
   vi.mocked(useSoloistSignIn).mockReturnValue(true);
   vi.mocked(usePhonePairing).mockReturnValue(pairing);
   vi.mocked(hasCamera).mockResolvedValue(false);
+  // A kiosk whose service knows nothing of AirDrop.
+  vi.mocked(airdropStatus).mockResolvedValue(undefined);
+  vi.mocked(stopAirdrop).mockResolvedValue(undefined);
   vi.mocked(joinWifi).mockResolvedValue({ ok: true });
   onWifi({ state: 'connected', ssid: 'Home', address: 'an address' });
   vi.mocked(loadDeviceConfig).mockResolvedValue(null);
@@ -271,6 +283,198 @@ describe('SetupWizard, before anyone owns the kiosk', () => {
     expect(current()).toBe('Account');
     expect(await screen.findByRole('img', { name: CODE })).toBeInTheDocument();
     expect(useRegistration).toHaveBeenLastCalledWith(true, expect.any(Function));
+  });
+});
+
+describe('SetupWizard, Wi-Fi by AirDrop', () => {
+  const ATTIC = { ssid: 'Attic', password: 'battery staple', hidden: false, security: 'psk' } as const;
+  const SEND = 'Send a screenshot with AirDrop';
+  const WAITING = `Waiting for the screenshot. Tap ${KIOSK} in the AirDrop list.`;
+  const window_ = (state: AirdropStatus['state'], more: Partial<AirdropStatus> = {}): AirdropStatus => ({
+    available: true,
+    state,
+    name: KIOSK,
+    ...more
+  });
+  /** What the kiosk says of its window from now on, to the page's next poll. */
+  const onAirdrop = (status: AirdropStatus) => vi.mocked(airdropStatus).mockResolvedValue(status);
+  const poll = () => act(() => vi.advanceTimersByTimeAsync(AIRDROP_POLL_MS));
+  const waitingLine = () => screen.getByRole('status');
+
+  beforeEach(() => {
+    vi.mocked(deviceCredentials).mockReturnValue(null);
+    vi.mocked(peopleOnKiosk).mockReturnValue([]);
+    onWifi({ state: 'disconnected', address: null });
+    onAirdrop(window_('idle'));
+    vi.mocked(startAirdrop).mockImplementation(() => {
+      onAirdrop(window_('starting'));
+      return Promise.resolve(window_('starting'));
+    });
+    vi.mocked(readAirdropPicture).mockResolvedValue({ kind: 'network', network: ATTIC });
+  });
+
+  const open = async () => {
+    const view = render(<SetupWizard />);
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }));
+    return view;
+  };
+  /** A kiosk without a camera, on the AirDrop page, its window open. */
+  const openPage = async () => {
+    const view = await open();
+    await screen.findByText('Getting AirDrop ready…');
+    await waitFor(() => expect(startAirdrop).toHaveBeenCalled());
+    return view;
+  };
+  const receive = async () => {
+    onAirdrop(window_('received'));
+    await poll();
+  };
+
+  it('leads the chapter on a kiosk without a camera, and ends the window for another way', async () => {
+    await openPage();
+    expect(startAirdrop).toHaveBeenCalledOnce();
+    expect(screen.queryByText('wifi-settings')).not.toBeInTheDocument();
+    onAirdrop(window_('waiting'));
+    await poll();
+    expect(waitingLine()).toHaveTextContent(WAITING);
+    // The kiosk may get its radio ready again by itself.
+    onAirdrop(window_('starting'));
+    await poll();
+    expect(waitingLine()).toHaveTextContent('Getting AirDrop ready…');
+    expect(stopAirdrop).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Set up Wi-Fi another way' }));
+    expect(screen.getByText('wifi-settings')).toBeInTheDocument();
+    expect(stopAirdrop).toHaveBeenCalledOnce();
+  });
+
+  it('waits behind a line under the camera, opening no window until it is tapped', async () => {
+    vi.mocked(hasCamera).mockResolvedValue(true);
+    await open();
+    await screen.findByRole('button', { name: SEND });
+    expect(screen.getByRole('button', { name: 'Set up Wi-Fi another way' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'OK' }));
+    expect(startAirdrop).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: SEND }));
+    expect(screen.queryByRole('button', { name: 'camera-view' })).not.toBeInTheDocument();
+    expect(startAirdrop).toHaveBeenCalledOnce();
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByRole('button', { name: 'OK' })).toBeInTheDocument();
+    expect(stopAirdrop).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['the kiosk has no AirDrop', { available: false, state: 'idle' } as const],
+    ['the service does not know of it', undefined]
+  ])('shows nothing of it when %s', async (_why, status) => {
+    vi.mocked(hasCamera).mockResolvedValue(true);
+    vi.mocked(airdropStatus).mockResolvedValue(status);
+    await open();
+    await screen.findByRole('button', { name: 'OK' });
+    expect(screen.queryByRole('button', { name: SEND })).not.toBeInTheDocument();
+    expect(startAirdrop).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['still asking', { state: 'loading' } as const],
+    ['getting its address', { state: 'connected', ssid: 'Home', address: null } as const]
+  ])('leaves the Wi-Fi alone while the kiosk is %s', async (_why, wifi) => {
+    onWifi(wifi);
+    await open();
+    await poll();
+    expect(startAirdrop).not.toHaveBeenCalled();
+  });
+
+  it('asks before joining the network in the picture, and joins it at Join', async () => {
+    await openPage();
+    await receive();
+    expect(await screen.findByText('Attic')).toBeInTheDocument();
+    expect(screen.getByText('Attic').parentElement).toHaveTextContent('Join Attic?');
+    expect(document.body).not.toHaveTextContent('battery staple');
+    expect(stopAirdrop).toHaveBeenCalled();
+    expect(joinWifi).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Join' }));
+    expect(joinWifi).toHaveBeenCalledExactlyOnceWith(ATTIC, 'en');
+    expect(await screen.findByRole('status')).toHaveTextContent('Successfully connected to Attic.');
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.queryByRole('button', { name: 'Join' })).not.toBeInTheDocument();
+  });
+
+  it('joins nothing at Back, and opens a new window', async () => {
+    await openPage();
+    await receive();
+    await userEvent.click(await screen.findByRole('button', { name: 'Back' }));
+    expect(startAirdrop).toHaveBeenCalledTimes(2);
+    expect(joinWifi).not.toHaveBeenCalled();
+  });
+
+  it('comes back to the AirDrop page at Try again when the network could not be joined', async () => {
+    vi.mocked(joinWifi).mockResolvedValue({ ok: false, error: 'Wrong password.' });
+    await openPage();
+    await receive();
+    await userEvent.click(await screen.findByRole('button', { name: 'Join' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Wrong password.');
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Getting AirDrop ready…')).toBeInTheDocument();
+    expect(startAirdrop).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['not-wifi', 'There was no Wi-Fi code in that picture. Send another one.'],
+    ['unsupported', 'This kind of network is not supported.']
+  ] as const)('says so for a %s picture, and opens a new window for another', async (kind, line) => {
+    vi.mocked(readAirdropPicture).mockResolvedValue({ kind });
+    await openPage();
+    await receive();
+    expect(await screen.findByRole('alert')).toHaveTextContent(line);
+    expect(stopAirdrop).toHaveBeenCalledOnce();
+    expect(startAirdrop).toHaveBeenCalledTimes(2);
+    expect(joinWifi).not.toHaveBeenCalled();
+  });
+
+  it('asks for the picture again when it could not be fetched', async () => {
+    vi.mocked(readAirdropPicture).mockResolvedValueOnce(undefined);
+    await openPage();
+    await receive();
+    await poll();
+    expect(await screen.findByText('Attic')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['timeout', 'No picture arrived.'],
+    ['radio', 'AirDrop could not start.']
+  ] as const)('says when the window failed (%s), and opens another at Try again', async (reason, line) => {
+    await openPage();
+    onAirdrop(window_('failed', { reason }));
+    await poll();
+    expect(screen.getByRole('alert')).toHaveTextContent(line);
+    expect(screen.getByRole('button', { name: 'Set up Wi-Fi another way' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(startAirdrop).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('says AirDrop could not start when the kiosk refuses the window', async () => {
+    vi.mocked(startAirdrop).mockResolvedValue(undefined);
+    await open();
+    expect(await screen.findByRole('alert')).toHaveTextContent('AirDrop could not start.');
+  });
+
+  it('stays in the chapter when the kiosk cannot say which network it is on, its radio being busy', async () => {
+    const { rerender } = await openPage();
+    onWifi({ state: 'unknown' });
+    rerender(<SetupWizard />);
+    expect(current()).toBe('Wi-Fi');
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    // Nor while it asks about the network it was sent, the radio not yet back.
+    await receive();
+    expect(await screen.findByRole('button', { name: 'Join' })).toBeInTheDocument();
+    expect(current()).toBe('Wi-Fi');
+  });
+
+  it('ends the window when the wizard closes', async () => {
+    const { unmount } = await openPage();
+    unmount();
+    expect(stopAirdrop).toHaveBeenCalledOnce();
   });
 });
 
