@@ -1,6 +1,6 @@
 // cspell:ignore glemme Kunne ikke søke etter nettverk Feil passord Sjekk prøv igjen koble nettverket Hotspoten startes
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { forgetWifi, hotspotStatus, joinWifi, savedWifi, scanWifi, startHotspot, stopHotspot } from './kioskWifi';
+import { forgetWifi, hotspotStatus, joinWifi, scanWifi, startHotspot, stopHotspot } from './kioskWifi';
 
 function answer(status: number, body: unknown) {
   const fetchMock = vi.fn(() => Promise.resolve(Response.json(body, { status })));
@@ -29,25 +29,6 @@ describe('forgetting a network', () => {
     await expect(forgetWifi('Home', 'nb')).resolves.toEqual({ ok: false, error: 'Kunne ikke glemme nettverket.' });
     fail();
     await expect(forgetWifi('Home', 'en')).resolves.toEqual({ ok: false, error: null });
-  });
-});
-
-describe('savedWifi', () => {
-  it('lists the networks the kiosk keeps, or none', async () => {
-    const fetchMock = answer(200, { networks: ['Home', 7] });
-    await expect(savedWifi()).resolves.toEqual(['Home']);
-    expect(fetchMock).toHaveBeenCalledWith('http://127.0.0.1:7341/wifi/saved', { signal: null });
-    answer(200, { networks: [] });
-    await expect(savedWifi()).resolves.toEqual([]);
-  });
-
-  it('says nothing when the kiosk refused, answered something else or did not answer', async () => {
-    answer(403, {});
-    await expect(savedWifi()).resolves.toBeUndefined();
-    answer(200, { networks: 'Home' });
-    await expect(savedWifi()).resolves.toBeUndefined();
-    fail();
-    await expect(savedWifi()).resolves.toBeUndefined();
   });
 });
 

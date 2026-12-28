@@ -3,7 +3,6 @@
 // reports none.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
-import { deflateSync } from 'node:zlib';
 import { vi } from 'vitest';
 
 const node = (id: number, name: string, mediaClass: string, props: Record<string, unknown> = {}, params?: unknown) => ({
@@ -121,43 +120,3 @@ export function exchange(
   };
   return { request, response: response as unknown as ServerResponse, sent };
 }
-
-/** A number as a cpio header has it. */
-const octal = (value: number, digits: number) => value.toString(8).padStart(digits, '0');
-
-/** One entry of a cpio archive in the old portable format (odc), as an iPhone sends a file over AirDrop. */
-export function cpioEntry(name: string, data: Buffer = Buffer.alloc(0), mode = 0o10_0644): Buffer {
-  const nameBytes = Buffer.from(`${name}\0`);
-  // dev, ino, mode, uid, gid, nlink, rdev, mtime, and the sizes of the name and the data.
-  const fields = [1, 2, mode, 501, 20, 1, 0].map(value => octal(value, 6)).join('');
-  const header = `070707${fields}${octal(1_700_000_000, 11)}${octal(nameBytes.length, 6)}${octal(data.length, 11)}`;
-  return Buffer.concat([Buffer.from(header), nameBytes, data]);
-}
-
-/** The archive of these entries, with its trailer, padded to a multiple of 512 bytes. */
-export function cpioArchive(...entries: Buffer[]): Buffer {
-  const archive = Buffer.concat([...entries, cpioEntry('TRAILER!!!', undefined, 0)]);
-  return Buffer.concat([archive, Buffer.alloc((512 - (archive.length % 512)) % 512)]);
-}
-
-/** One DVZip block: `data` as it is, or packed with zlib. */
-export function dvzipBlock(data: Buffer, isPacked: boolean): Buffer {
-  const content = isPacked ? deflateSync(data) : data;
-  const word = Buffer.alloc(4);
-  word.writeUInt32BE(isPacked ? content.length : content.length + 0x80_00_00_00);
-  return Buffer.concat([word, content]);
-}
-
-/** Bytes that begin as a PNG does. */
-export const pngBytes = (size = 64): Buffer =>
-  Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(size - 8, 7)]);
-
-/** Bytes that begin as a JPEG does. */
-export const jpegBytes = (size = 64): Buffer =>
-  Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(size - 3, 7)]);
-
-/** What an iPhone asks before it sends a screenshot, as Python's plistlib writes it. */
-export const ASK_PLIST = Buffer.from(
-  'YnBsaXN0MDDYAQIDBAUGBwgJCgsXGBkaG1hCdW5kbGVJRFhGaWxlSWNvblVGaWxlc1VJdGVtc18QElNlbmRlckNvbXB1dGVyTmFtZVhTZW5kZXJJRF8QD1NlbmRlck1vZGVsTmFtZV8QEFNlbmRlclJlY29yZERhdGFfEBBjb20uYXBwbGUuZmluZGVyTxAX/9j/AAAAAAAAAAAAAAAAAAAAAAAAAAChDNUNDg8QERITFBUWW0ZpbGVCb21QYXRoXxAPRmlsZUlzRGlyZWN0b3J5WEZpbGVOYW1lWEZpbGVTaXplWEZpbGVUeXBlXi4vSU1HXzgwODEuUE5HCFxJTUdfODA4MS5QTkcSAAZKuVpwdWJsaWMucG5noFVQaG9uZVwwMTIzNDU2Nzg5YWJWaVBob25lQwECAwAIABkAIgArADEANwBMAFUAZwB6AI0ApwCpALQAwADSANsA5ADtAPwA/QEKAQ8BGgEbASEBLgE1AAAAAAAAAgEAAAAAAAAAHAAAAAAAAAAAAAAAAAAAATk=',
-  'base64'
-);

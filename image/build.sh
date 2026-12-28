@@ -6,9 +6,7 @@
 #   build.sh upstream                     prints Raspberry Pi OS Lite (arm64) from Imager's official list, as JSON
 #   build.sh base <upstream.json> <out>   Pi OS Lite plus image/packages.txt -> <out>/base.tar.zst (cached by CI: it
 #                                         changes only with packages.txt, the apt archives, Pi OS or the weekly refresh),
-#                                         and <out>/base.id, which names what it holds: Pi OS and each package's version.
-#                                         It also holds the AirDrop radio's programs (image/airdrop), compiled here
-#                                         for the layer's own kernels
+#                                         and <out>/base.id, which names what it holds: Pi OS and each package's version
 #   build.sh bundle <base.tar.zst> <artefacts> <ref> <out>
 #                                         base + rootfs/, units, accounts, persist.list, release.env and the built
 #                                         artefacts -> <out>/the-max-mix.raucb, signed with $RAUC_KEY (a file) for
@@ -52,18 +50,6 @@ DATA_MIB=256
 ROOT_UUID=6d61786d-6978-4000-8000-726f6f746673
 HASH_SEED=6d61786d-6978-4000-8000-686173687365
 BOOT_ID=4d4d4958
-
-# cspell:ignore cyfmac DCMAKE KVER
-# The AirDrop radio (rootfs/usr/local/lib/the-max-mix/airdrop-radio) needs three things no package has, each taken at
-# one commit: OWL, which speaks Apple's AWDL on a monitor interface; nexmon's build of the Wi-Fi driver, which gives the
-# Pi's chip that interface; and nexmon's firmware for the chip (bcm43455c0), as Kali packages both.
-OWL_URL=https://github.com/seemoo-lab/owl.git
-OWL_COMMIT=0ee3263f944ea721c355f826aa90d636d012a512
-NEXMON_DRIVER_URL=https://gitlab.com/kalilinux/packages/brcmfmac-nexmon-dkms.git
-NEXMON_DRIVER_COMMIT=8ab1aa9d6544f74e903a3cce7a0a1134669b9267
-NEXMON_FIRMWARE_URL=https://gitlab.com/kalilinux/packages/firmware-nexmon.git
-NEXMON_FIRMWARE_COMMIT=a99a6dec491b2da8df1ab418381874fb4d773272
-NEXMON_FIRMWARE_SHA256=37b46819372d624e9b8153d164857dc983b696919b0899bf8034a1bad65bf832
 
 started=$SECONDS
 step() {
@@ -128,80 +114,6 @@ upstream() {
       | {os: $os, devices: [.imager.devices[] | select(.tags | any(IN($os.devices[])))]}'
 }
 
-# <url> at <commit> into <dir>, and nothing else of its history.
-fetch_commit() {
-  local url=$1 commit=$2 dir=$3
-  git init --quiet "$dir"
-  git -C "$dir" fetch --quiet --depth 1 "$url" "$commit"
-  git -C "$dir" -c advice.detachedHead=false checkout --quiet FETCH_HEAD
-  [[ $(git -C "$dir" rev-parse HEAD) == "$commit" ]]
-}
-
-# Puts the AirDrop radio's programs into <root>, at /usr/local/lib/the-max-mix/airdrop: OWL, nexmon's driver for each
-# kernel <root> has, and nexmon's firmware, with image/airdrop's patches. They are compiled in a copy of <root> that is
-# thrown away afterwards (an overlay), so the compilers' packages never reach the image. The driver is not installed
-# where the kernel would find it: the Pi runs its own driver, and airdrop-radio loads this one in its place for as long
-# as a receive window lasts. A kernel the patched driver no longer builds for fails the build here.
-airdrop() {
-  local root=$1
-  local src=$work/airdrop/src over=$work/airdrop/over build=$work/airdrop/root made=$work/airdrop/made
-  step "AirDrop radio: fetching OWL, nexmon's driver and its firmware"
-  mkdir -p "$src" "$over/upper" "$over/work" "$build" "$made"
-  fetch_commit "$OWL_URL" "$OWL_COMMIT" "$src/owl"
-  git -C "$src/owl" submodule --quiet update --init --depth 1
-  git -C "$src/owl" apply "$here/airdrop/owl.patch"
-  fetch_commit "$NEXMON_DRIVER_URL" "$NEXMON_DRIVER_COMMIT" "$src/driver"
-  git -C "$src/driver" apply "$here/airdrop/brcmfmac-nexmon.patch"
-  fetch_commit "$NEXMON_FIRMWARE_URL" "$NEXMON_FIRMWARE_COMMIT" "$src/firmware"
-  echo "$NEXMON_FIRMWARE_SHA256  $src/firmware/cypress/cyfmac43455-sdio-standard.bin" | sha256sum --check --strict -
-
-  mount -t overlay overlay -o "lowerdir=$root,upperdir=$over/upper,workdir=$over/work" "$build"
-  mounts+=("$build")
-  bind_system "$build"
-  mkdir "$build/tmp/airdrop"
-  cp -r "$src/owl" "$src/driver" "$build/tmp/airdrop/"
-  # The -dev packages of the libraries packages.txt installs for OWL. Pi OS Lite has the compiler and each kernel's
-  # headers itself.
-  in_root "$build" apt-get install --yes --no-install-recommends build-essential cmake \
-    libev-dev libnl-3-dev libnl-genl-3-dev libnl-route-3-dev libpcap-dev
-
-  step "AirDrop radio: building OWL"
-  in_root "$build" cmake -S /tmp/airdrop/owl -B /tmp/airdrop/owl/build -DCMAKE_BUILD_TYPE=Release
-  in_root "$build" cmake --build /tmp/airdrop/owl/build --target owl --parallel "$(nproc)"
-  install -D -m 0755 "$build/tmp/airdrop/owl/build/daemon/owl" "$made/owl"
-
-  local modules kernel
-  for modules in "$root"/lib/modules/*; do
-    kernel=${modules##*/}
-    step "AirDrop radio: building nexmon's driver for kernel $kernel"
-    in_root "$build" make --directory=/tmp/airdrop/driver KVER="$kernel" clean all
-    install -D -m 0644 "$build/tmp/airdrop/driver/brcmfmac.ko" "$made/$kernel/brcmfmac.ko"
-  done
-  unbind_system
-
-  install -D -m 0644 "$src/firmware/cypress/cyfmac43455-sdio-standard.bin" "$made/firmware/brcmfmac43455-sdio.bin"
-  # What the folder holds and where its source is, as the programs' licences ask of whoever passes them on.
-  cat > "$made/README" << EOF
-The programs of the kiosk's AirDrop radio (/usr/local/lib/the-max-mix/airdrop-radio). The patches and the build are in
-https://github.com/nvor-labs/the-max-mix, under image/ (airdrop/ and build.sh).
-
-owl
-  OWL, under the GNU General Public License, version 3 or later (/usr/share/common-licenses/GPL-3).
-  Source: $OWL_URL at $OWL_COMMIT, with image/airdrop/owl.patch.
-<kernel>/brcmfmac.ko
-  nexmon's brcmfmac driver, under the GNU General Public License, version 2 (/usr/share/common-licenses/GPL-2).
-  Source: $NEXMON_DRIVER_URL at $NEXMON_DRIVER_COMMIT, with image/airdrop/brcmfmac-nexmon.patch.
-firmware/brcmfmac43455-sdio.bin
-  nexmon's firmware for the bcm43455c0, a binary under Cypress's licence for passing its firmware on.
-  From $NEXMON_FIRMWARE_URL at $NEXMON_FIRMWARE_COMMIT (cypress/cyfmac43455-sdio-standard.bin; its
-  debian/copyright has the licence).
-EOF
-  chmod 0644 "$made/README"
-  # Into <root> only now: an overlay's lower folder must not change while it is mounted.
-  install -d -m 0755 "$root/usr/local/lib/the-max-mix"
-  cp -r "$made" "$root/usr/local/lib/the-max-mix/airdrop"
-}
-
 base() {
   local upstream_json=$1 out=$2
   work=$(mktemp -d)
@@ -261,8 +173,6 @@ base() {
     in_root "$root" dpkg-query -W -f '${Package} ${Version} ${Architecture}\n' | LC_ALL=C sort
   } > "$out/base.id"
   unbind_system
-  # While apt's lists and the runner's DNS are still in place, for the build's own packages.
-  airdrop "$root"
   mv -f "$work/resolv.conf" "$root/etc/resolv.conf"
   rm -rf "$root/var/lib/apt/lists/"*
 

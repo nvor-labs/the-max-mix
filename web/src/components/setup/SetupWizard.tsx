@@ -24,10 +24,8 @@ import { useLanguage } from '../../i18n/language';
 import { useT } from '../../i18n/translate';
 import { peopleOnKiosk } from '../../spotify/auth';
 import { finishKioskSetup, isKiosk } from '../../utils/kiosk';
-import { airdropStatus } from '../../utils/kioskAirdrop';
-import type { AirdropStatus } from '../../utils/kioskAirdrop';
 import { hasCamera } from '../../utils/kioskCamera';
-import { joinWifi, savedWifi } from '../../utils/kioskWifi';
+import { joinWifi } from '../../utils/kioskWifi';
 import { loadThemeColour } from '../../utils/themeColour';
 import QrCode from '../QrCode';
 import { useWifi } from '../settings/wifi';
@@ -40,7 +38,6 @@ import { ChapterLayout, Complete, Presence, Waiting } from './chapters';
 import type { Chapter } from './chapters';
 import PickInSpotify from './PickInSpotify';
 import ShareWifiCode from './ShareWifiCode';
-import { AirDropConfirm, AirDropPage } from './WifiByAirDrop';
 import { useRegistration } from './useRegistration';
 
 /** How often the Wi-Fi chapter asks the Pi which network it is on, so it moves on once the Pi has joined one. */
@@ -146,35 +143,23 @@ function SpotifyPick({ device }: Readonly<{ device: string }>) {
 }
 
 /**
- * The Wi-Fi chapter's pages that read the network from the QR code a phone shares it with.
- *
- * With a camera: how to show the code (an iPhone's way in the drawing and the lead, Android's in the line under it),
- * then (once OK'd) what the camera sees until it has read one. With AirDrop (`airdropName`, the kiosk's name there) an
- * iPhone can send a screenshot of the code instead, on a page behind a line under the camera's, or on the chapter's
- * first page where there is no camera and the kiosk keeps no network. A network sent that way is joined only once Join
- * is tapped.
- *
- * Once there is a network to join the page changes at once, so nobody keeps holding their phone up: a spinner while the
- * kiosk joins it (`scanned`), which turns into a tick with the network's name, and setup goes on at Continue. A network
- * it could not join gets the kiosk's reason and Try again, back where the code came from. Every other way to join one
- * (Settings › Wi-Fi's page) is behind the line at the bottom, and from there on the chapter stays on that page.
+ * The Wi-Fi chapter on a kiosk with a camera: how a phone shows its network as a QR code (an iPhone's way in the
+ * drawing and the lead, Android's in the line under it), then (once OK'd) what the camera sees until it has read a
+ * code. The page then changes at once, so nobody keeps holding their phone up: a spinner while the kiosk joins that
+ * network (`scanned`), which turns into a tick with the network's name, and setup goes on at Continue. A network it
+ * could not join gets the kiosk's reason and Try again, back at the camera. Every other way to join one (Settings ›
+ * Wi-Fi's page) is behind the line at the bottom, and from there on the chapter stays on that page.
  */
-function WifiByCode({
+function WifiByCamera({
   wifi,
-  hasKioskCamera,
-  airdropName,
   scanned,
   onJoined,
   onRead,
   onFailed,
   onContinue,
-  onScanSetup,
-  onAirdrop
+  onScanSetup
 }: Readonly<{
   wifi: WifiState;
-  hasKioskCamera: boolean;
-  /** Undefined on a kiosk without AirDrop. */
-  airdropName: string | undefined;
   scanned: ScannedNetwork | null;
   onJoined: () => void;
   onRead: (ssid: string) => void;
@@ -182,22 +167,11 @@ function WifiByCode({
   onContinue: () => void;
   /** Whether the other page's Scan code dialog is open, which says how its own join went before the chapter ends. */
   onScanSetup: (isActive: boolean) => void;
-  /** Whether the AirDrop page or its question is open, when the kiosk's Wi-Fi may be busy with it. */
-  onAirdrop: (isOpen: boolean) => void;
 }>) {
   const t = useT();
   const language = useLanguage();
-  const [step, setStep] = useState<'show' | 'scan' | 'airdrop' | 'other'>(hasKioskCamera ? 'show' : 'airdrop');
+  const [step, setStep] = useState<'show' | 'scan' | 'other'>('show');
   const [joining, setJoining] = useState<{ isJoined: boolean; error?: string }>({ isJoined: false });
-  // A network that arrived by AirDrop, waiting for Join.
-  const [sent, setSent] = useState<ReadNetwork | null>(null);
-  // The window, then the question about what it got: the radio is busy, or only just coming back.
-  const isByAirdrop = step === 'airdrop' && scanned === null;
-  useEffect(() => {
-    if (!isByAirdrop) return;
-    onAirdrop(true);
-    return () => onAirdrop(false);
-  }, [isByAirdrop, onAirdrop]);
   // Continue is tapped; the Pi may still be getting its address.
   if (scanned?.isConfirmed) return <Waiting />;
   if (scanned) {
@@ -225,32 +199,6 @@ function WifiByCode({
       setJoining({ isJoined: false, error: result.error ?? t('wifi.unreachable') });
     }
   };
-  if (sent) {
-    const joinSent = () => {
-      setSent(null);
-      void join(sent);
-    };
-    return <AirDropConfirm ssid={sent.ssid} onJoin={joinSent} onBack={() => setSent(null)} />;
-  }
-  const otherWays = (
-    <button type="button" className="setup-wizard-other" onClick={() => setStep('other')}>
-      {t('setup.wifi_other')}
-    </button>
-  );
-  if (step === 'airdrop') {
-    return (
-      <AirDropPage name={airdropName ?? BRAND_NAME} onNetwork={setSent}>
-        <div className="setup-wizard-others">
-          {hasKioskCamera && (
-            <button type="button" className="setup-wizard-other" onClick={() => setStep('show')}>
-              {t('common.back')}
-            </button>
-          )}
-          {otherWays}
-        </div>
-      </AirDropPage>
-    );
-  }
   return (
     <div className="setup-wizard-center setup-wizard-wifi">
       <p className="setup-wizard-lead">
@@ -273,14 +221,9 @@ function WifiByCode({
           <WifiScanView onRead={network => void join(network)} />
         </div>
       )}
-      <div className="setup-wizard-others">
-        {airdropName !== undefined && (
-          <button type="button" className="setup-wizard-other" onClick={() => setStep('airdrop')}>
-            {t('setup.airdrop_link')}
-          </button>
-        )}
-        {otherWays}
-      </div>
+      <button type="button" className="setup-wizard-other" onClick={() => setStep('other')}>
+        {t('setup.wifi_other')}
+      </button>
     </div>
   );
 }
@@ -289,10 +232,8 @@ function WifiByCode({
  * A new kiosk's first-time setup, over the whole app, laid out like Settings: the chapters down the left, each ticked
  * once it is done, and the current one on the right. It can't be left half done.
  *
- * - Wi-Fi: on a kiosk with a camera, showing it the QR code a phone shares its network with, or sending it a picture of
- *   that code with AirDrop (WifiByCode); without one, AirDrop where the kiosk has it and keeps no network. Otherwise,
- *   or from the line under those, every way to join a network (Settings › Wi-Fi's page). It moves on once the Pi is on
- *   one.
+ * - Wi-Fi: on a kiosk with a camera, showing it the QR code a phone shares its network with; otherwise, or from the
+ *   line under that, every way to join a network (Settings › Wi-Fi's page). It moves on once the Pi is on one.
  *   Setup comes back to it if the kiosk loses its network before Presence.
  * - Account, Spotify, Soloist and Location share one QR code, of countdown-server's pairing page. The owner scans it
  *   once, on Account; the others only say what happens on the phone, with the code behind a line for whoever lost the
@@ -364,13 +305,11 @@ export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFi
   const [scanned, setScanned] = useState<ScannedNetwork | null>(null);
   const [isScanDialogOpen, setIsScanDialogOpen] = useState(false);
   const isWaitingForContinue = (scanned !== null && !scanned.isConfirmed) || isScanDialogOpen;
-  // The AirDrop page takes the radio, so the service may then fail to say which network the kiosk is on.
-  const [isAirdropOpen, setIsAirdropOpen] = useState(false);
   // Off the Pi's service (it can't say), there is no Wi-Fi to set up here.
   if (
     !wifiDone &&
     !isWaitingForContinue &&
-    ((wifi.state === 'connected' && wifi.address !== null) || (!isAirdropOpen && wifi.state === 'unknown'))
+    ((wifi.state === 'connected' && wifi.address !== null) || wifi.state === 'unknown')
   ) {
     setWifiDone(true);
   }
@@ -390,44 +329,6 @@ export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFi
     });
     return () => controller.abort();
   }, [wifiDone]);
-  // Undefined until the service has said whether it takes AirDrop.
-  const [airdrop, setAirdrop] = useState<AirdropStatus | 'none'>();
-  useEffect(() => {
-    if (wifiDone) return;
-    const controller = new AbortController();
-    void airdropStatus(controller.signal).then(status => {
-      if (!controller.signal.aborted) setAirdrop(status?.available ? status : 'none');
-    });
-    return () => controller.abort();
-  }, [wifiDone]);
-  const airdropName = airdrop === undefined || airdrop === 'none' ? undefined : (airdrop.name ?? BRAND_NAME);
-  // Whether the kiosk keeps a network, which it joins again by itself: after a restart, or when its router is back.
-  // Undefined until its service has answered for this visit to the chapter; no answer counts as one kept.
-  const [keepsNetwork, setKeepsNetwork] = useState<boolean | undefined>();
-  const [isWifiChapterOpen, setIsWifiChapterOpen] = useState(!wifiDone);
-  if (isWifiChapterOpen === wifiDone) {
-    setIsWifiChapterOpen(!wifiDone);
-    setKeepsNetwork(undefined);
-  }
-  useEffect(() => {
-    if (wifiDone) return;
-    const controller = new AbortController();
-    void savedWifi(controller.signal).then(saved => {
-      if (!controller.signal.aborted) setKeepsNetwork(saved === undefined || saved.length > 0);
-    });
-    return () => controller.abort();
-  }, [wifiDone]);
-  // With no camera the AirDrop page leads, and takes the radio as it shows: the kiosk can then join nothing until the
-  // window ends. So it leads only on a kiosk that keeps no network, and waits until that kiosk has said it is on none
-  // at all: not while it is still asked, or getting an address.
-  const [hasBeenOffline, setHasBeenOffline] = useState(false);
-  if (!hasBeenOffline && wifi.state === 'disconnected') setHasBeenOffline(true);
-  const mayLeadWithAirdrop = hasKioskCamera === false && airdropName !== undefined;
-  const isLeadingWithAirdrop = mayLeadWithAirdrop && keepsNetwork === false;
-  const isChoosingWifiPage =
-    hasKioskCamera === undefined ||
-    (!hasKioskCamera && airdrop === undefined) ||
-    (mayLeadWithAirdrop && (keepsNetwork === undefined || (!keepsNetwork && !hasBeenOffline)));
 
   const [people] = useState(peopleOnKiosk);
   const person = people.find(someone => someone.active) ?? people[0];
@@ -546,26 +447,22 @@ export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFi
   }, [isFinishingFromProduction, isSeeding, finish]);
 
   let page: ReactNode;
-  if (current === 'wifi' && isChoosingWifiPage) {
+  if (current === 'wifi' && hasKioskCamera === undefined) {
     page = <Waiting />;
   } else if (current === 'wifi') {
-    page =
-      hasKioskCamera || isLeadingWithAirdrop ? (
-        <WifiByCode
-          wifi={wifi}
-          hasKioskCamera={hasKioskCamera}
-          airdropName={airdropName}
-          scanned={scanned}
-          onJoined={recheckWifi}
-          onRead={ssid => setScanned({ ssid, isConfirmed: false })}
-          onFailed={() => setScanned(null)}
-          onContinue={() => setScanned(joined => joined && { ...joined, isConfirmed: true })}
-          onScanSetup={setIsScanDialogOpen}
-          onAirdrop={setIsAirdropOpen}
-        />
-      ) : (
-        <WifiSettings wifi={wifi} onJoined={recheckWifi} />
-      );
+    page = hasKioskCamera ? (
+      <WifiByCamera
+        wifi={wifi}
+        scanned={scanned}
+        onJoined={recheckWifi}
+        onRead={ssid => setScanned({ ssid, isConfirmed: false })}
+        onFailed={() => setScanned(null)}
+        onContinue={() => setScanned(joined => joined && { ...joined, isConfirmed: true })}
+        onScanSetup={setIsScanDialogOpen}
+      />
+    ) : (
+      <WifiSettings wifi={wifi} onJoined={recheckWifi} />
+    );
   } else if (isAsking || wasDone || isRestarting || isFinishingFromProduction) {
     page = <Waiting />;
   } else if (current === 'location') {

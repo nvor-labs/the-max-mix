@@ -97,61 +97,18 @@ Nothing else starts wayvnc. Its package enables a server of its own, which liste
 - When it does not work, `systemctl status kiosk-vnc.socket` and `journalctl -u kiosk-wayvnc -u 'kiosk-vnc@*'` say
   what happened.
 
-## AirDrop during setup
-
-In the setup wizard's Wi-Fi chapter an iPhone can send the kiosk a screenshot of its network's QR code with AirDrop.
-AirDrop runs over AWDL, Apple's own use of a Wi-Fi radio, which needs a radio that hears every frame and sends frames
-of its own making. The Pi's driver and firmware do neither. So for the few minutes of a receive window the chip gets
-other ones, and the Pi has no Wi-Fi:
-
-- `kiosk-airdrop.service` runs [`airdrop-radio`](rootfs/usr/local/lib/the-max-mix/airdrop-radio) as root. It unloads
-  the Pi's Wi-Fi driver, loads [nexmon](https://github.com/seemoo-lab/nexmon)'s build of it with nexmon's firmware for
-  the chip of the Pi 3 B+, 4 and 5 (bcm43455c0), and starts [OWL](https://github.com/seemoo-lab/owl), which speaks
-  AWDL and gives the kernel the network interface `awdl0`. OWL reads frames from anyone nearby, so it runs as `nobody`
-  with only the two rights it needs.
-- The unit is started by what needs it, the receiver that kiosk-server starts for a window, and stops when that has
-  gone (`StopWhenUnneeded=`). Stopping it, a start that fails, a firmware that halts and the unit's own limit of six
-  minutes all end the same way: the Pi's own driver is loaded again, and NetworkManager is back on its network about
-  ten seconds later.
-- Nothing in `/lib/modules` or `/lib/firmware` is replaced. The module, the firmware and OWL are in
-  `/usr/local/lib/the-max-mix/airdrop`, which only that unit uses, so every boot starts with the Pi's own Wi-Fi.
-- nexmon's firmware halts now and then while it sends (about once in 25 pictures, in the trial on a Pi 5). The unit
-  then ends as failed, and kiosk-server opens the window again.
-- The radio stays on one channel: 44, which iPhones sold in Europe use for AWDL on 5 GHz. `KIOSK_AIRDROP_CHANNEL` in
-  `kiosk.env` sets another. iPhones sold in the United States use 149 there, which has not been tried; 6, on 2.4 GHz,
-  worked from a Mac.
-
-The base step of [build.sh](build.sh) compiles these from source, each at one commit, with the patches in
-[airdrop/](airdrop):
-
-| What         | From                                                                                                                 | Patch                                                                            |
-| ------------ | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| OWL          | [Its repository](https://github.com/seemoo-lab/owl), which is archived                                               | [owl.patch](airdrop/owl.patch): what a current iPhone and nexmon's firmware need |
-| The driver   | nexmon's brcmfmac for kernel 6.12, as [Kali](https://gitlab.com/kalilinux/packages/brcmfmac-nexmon-dkms) packages it | [brcmfmac-nexmon.patch](airdrop/brcmfmac-nexmon.patch): builds for kernel 6.18   |
-| The firmware | Kali's [firmware-nexmon](https://gitlab.com/kalilinux/packages/firmware-nexmon), a binary, by its SHA-256            | none                                                                             |
-
-The driver is built for each kernel the base layer has, against that kernel's headers, in a copy of the layer that is
-thrown away, so the compilers' packages stay out of the image. A Raspberry Pi OS kernel that the patched driver no
-longer builds for fails the image build at that step: the patch then has to follow the kernel's change. Both patches
-say at their top what they change and why.
-
-OWL is under the GNU General Public License, version 3 or later, and the driver under version 2; each patch is under
-its program's licence, not this repository's. The firmware is a binary that Cypress lets others pass on. The image has
-a `README` beside the programs that names each one's source.
-
 ## The Pi's own settings
 
 `/data/the-max-mix/kiosk.env` holds what differs from one Pi to the next, as `KEY=value` lines (a systemd
 `EnvironmentFile`). Every key may be missing.
 
-| Key                     | Read by                                       | Meaning                                             |
-| ----------------------- | --------------------------------------------- | --------------------------------------------------- |
-| `KIOSK_SSH`             | ssh.service (drop-in)                         | `off` keeps sshd from starting                      |
-| `KIOSK_TAILSCALE`       | tailscaled.service (drop-in)                  | `off` keeps Tailscale from starting                 |
-| `KIOSK_ROTATION`        | kiosk.service, `screen-setup.ts --rotation`   | 0, 90, 180 or 270, for a screen it does not know    |
-| `KIOSK_SCALE`           | kiosk.service, `screen-setup.ts --scale`      | Such as 1.5, for a screen it does not know          |
-| `KIOSK_VIDEO_MODE`      | kiosk.service, `screen-setup.ts --video-mode` | Such as 1280x800@60, for a screen with a wrong EDID |
-| `KIOSK_AIRDROP_CHANNEL` | kiosk-airdrop.service                         | The AirDrop radio's channel, in place of 44         |
+| Key                | Read by                                       | Meaning                                             |
+| ------------------ | --------------------------------------------- | --------------------------------------------------- |
+| `KIOSK_SSH`        | ssh.service (drop-in)                         | `off` keeps sshd from starting                      |
+| `KIOSK_TAILSCALE`  | tailscaled.service (drop-in)                  | `off` keeps Tailscale from starting                 |
+| `KIOSK_ROTATION`   | kiosk.service, `screen-setup.ts --rotation`   | 0, 90, 180 or 270, for a screen it does not know    |
+| `KIOSK_SCALE`      | kiosk.service, `screen-setup.ts --scale`      | Such as 1.5, for a screen it does not know          |
+| `KIOSK_VIDEO_MODE` | kiosk.service, `screen-setup.ts --video-mode` | Such as 1280x800@60, for a screen with a wrong EDID |
 
 Tailscale needs no `sudo tailscale up` by hand: once the setup has paired the Pi, `kiosk-tailscale-join.service` asks
 the production countdown-server for a short-lived auth key and joins the owner's tailnet, where the node waits for

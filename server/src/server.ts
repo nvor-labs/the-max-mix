@@ -7,7 +7,6 @@
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import { perform } from './actions.ts';
-import { Airdrop, endHotspot, shareRadio } from './airdrop.ts';
 import { appFiles } from './app-files.ts';
 import { journalLog } from './app-log.ts';
 import { FADE_MS, setBrightness } from './backlight.ts';
@@ -15,7 +14,7 @@ import { BluetoothMonitor } from './bluetooth-monitor.ts';
 import { Bluetooth } from './bluetooth.ts';
 import { Camera } from './camera.ts';
 import { isAnsweringPing } from './classic-ping.ts';
-import type { Deps, Wifi } from './deps.ts';
+import type { Deps } from './deps.ts';
 import { handoverFile } from './handover.ts';
 import { errorJournal, readHealthReport, reportedFile, updateJournal } from './health-report.ts';
 import { callService, followEntities, sessionFile } from './home-assistant.ts';
@@ -106,9 +105,7 @@ function nameKioskOnStart(monitor: { note: (message: string) => void }, retryMs 
 
 export function serveSpeakers(
   origin: string,
-  deps: Pick<Deps, 'graph' | 'route' | 'setVolume'> & {
-    /** NetworkManager, and whether it has a Wi-Fi device it can use: not while AirDrop has the radio. */
-    wifi: Wifi & { isReady: () => Promise<boolean> };
+  deps: Pick<Deps, 'graph' | 'route' | 'setVolume' | 'wifi'> & {
     /** Where "Pair my phone" notes the phones it paired. */
     phonesFile: string;
     /** The web app's folder (KIOSK_APP_DIR), or '' for none. */
@@ -129,7 +126,7 @@ export function serveSpeakers(
     healthErrorsFile: string;
     /** Where the device that finished its setup is kept (setup-done.ts). */
     setupDoneFile: string;
-    /** Gets what to stop before the service ends: the setup hotspot, AirDrop and the tablet's stream. */
+    /** Gets what to stop before the service ends: the setup hotspot and the tablet's stream. */
     onShutdown?: (stop: () => Promise<void>) => void;
   },
   update?: Update
@@ -201,21 +198,8 @@ export function serveSpeakers(
     scan: () => deps.wifi.scan(),
     connect: request => deps.wifi.connect(request)
   });
-  const airdrop = new Airdrop({
-    name: deps.kioskName,
-    takeRadio: () => endHotspot(hotspot),
-    isWifiReady: () => deps.wifi.isReady()
-  });
-  const radio = shareRadio({
-    radioIsFree: () => airdrop.radioIsFree(),
-    wifiIsBack: () => airdrop.wifiIsBack(),
-    startHotspot: () => hotspot.start(),
-    scan: () => deps.wifi.scan(),
-    connect: request => deps.wifi.connect(request)
-  });
   deps.onShutdown?.(async () => {
     tabletStream.close();
-    airdrop.stop();
     const { state } = hotspot.status();
     if (state === 'running' || state === 'connected') await hotspot.stop();
   });
@@ -225,7 +209,6 @@ export function serveSpeakers(
   };
   const handler = handleRequest(origin, {
     ...deps,
-    wifi: { ...deps.wifi, scan: radio.scan, connect: radio.connect },
     perform,
     sonos: request => runSonosRequest(request, sonos, streamUrl),
     streamUrl,
@@ -315,13 +298,7 @@ export function serveSpeakers(
         bluetoothMonitor.note(message);
       }
     }),
-    airdrop,
-    hotspot: {
-      start: radio.startHotspot,
-      stop: () => hotspot.stop(),
-      status: () => hotspot.status(),
-      handlePortal: (request, response) => hotspot.handlePortal(request, response)
-    }
+    hotspot
   });
   const server = createServer((request, response) => void handler(request, response));
   attachUpdateSocket(server, origin, runAnUpdate, {

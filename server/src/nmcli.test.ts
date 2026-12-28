@@ -179,26 +179,6 @@ function client(connectReply: Result, savedAfter = WIFI_ROWS, activeAfter = 'ccc
   return { nmcli: new Nmcli(fake.run), ...fake };
 }
 
-describe('isWifiReady', () => {
-  it.each([
-    ['eth0’s and a Wi-Fi device that is on no network', 'ethernet:connected\nwifi:disconnected\n', true],
-    ['a Wi-Fi device that joins one', 'wifi:connecting (getting IP configuration)\n', true],
-    ['one that is not ready yet', 'wifi:unavailable\n', false],
-    ['one NetworkManager leaves alone', 'wifi:unmanaged\n', false],
-    ['only a Wi-Fi Direct device', 'wifi-p2p:disconnected\n', false],
-    ['none', 'ethernet:connected\nloopback:connected (externally)\n', false]
-  ])('with %s', async (_name, stdout, isReady) => {
-    const { run } = stub([[['nmcli', '-t', '-f', 'TYPE,STATE', 'device'], ok(stdout)]]);
-    await expect(new Nmcli(run).isWifiReady()).resolves.toBe(isReady);
-  });
-
-  it('is not when NetworkManager does not answer', async () => {
-    vi.spyOn(console, 'info').mockReturnValue();
-    const { run } = stub([[['nmcli'], { code: 8, stdout: '', stderr: 'not running' }]]);
-    await expect(new Nmcli(run).isWifiReady()).resolves.toBe(false);
-  });
-});
-
 describe('current', () => {
   it('names the network the Wi-Fi is on, without scanning', async () => {
     const { run, calls } = stub([[['nmcli', '-t', '-f', 'ACTIVE,SSID'], ok('no:Cafe\nyes:Home\\:Net\nno:Office\n')]]);

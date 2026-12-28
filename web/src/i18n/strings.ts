@@ -742,24 +742,6 @@ export const STRINGS = {
   'setup.wifi_show_code': { en: 'Show Network QR Code', nb: 'Vis QR-kode for nettverket' },
   'setup.wifi_hold': { en: 'Hold the code up to the camera.', nb: 'Hold koden opp mot kameraet.' },
   'setup.wifi_other': { en: 'Set up Wi-Fi another way', nb: 'Sett opp Wi-Fi på en annen måte' },
-  'setup.airdrop_link': { en: 'Send a screenshot with AirDrop', nb: 'Send et skjermbilde med AirDrop' },
-  'setup.airdrop_show': {
-    en: 'Send a screenshot of your Wi-Fi’s QR code from your iPhone with AirDrop.',
-    nb: 'Send et skjermbilde av QR-koden til Wi-Fi-nettverket fra iPhonen med AirDrop.'
-  },
-  'setup.airdrop_starting': { en: 'Getting AirDrop ready…', nb: 'Gjør AirDrop klar …' },
-  'setup.airdrop_waiting': {
-    en: 'Waiting for the screenshot. Tap {device} in the AirDrop list.',
-    nb: 'Venter på skjermbildet. Trykk på {device} i AirDrop-listen.'
-  },
-  'setup.airdrop_not_wifi': {
-    en: 'There was no Wi-Fi code in that picture. Send another one.',
-    nb: 'Det var ingen Wi-Fi-kode i bildet. Send et nytt.'
-  },
-  'setup.airdrop_timeout': { en: 'No picture arrived.', nb: 'Det kom ikke noe bilde.' },
-  'setup.airdrop_radio': { en: 'AirDrop could not start.', nb: 'AirDrop kunne ikke starte.' },
-  'setup.airdrop_join': { en: 'Join {ssid}?', nb: 'Koble til {ssid}?' },
-  'setup.airdrop_join_button': { en: 'Join', nb: 'Koble til' },
   'setup.presence': {
     en: 'Next, the app pairs with your phone over Bluetooth, so it knows when you’re home and can switch to your account.',
     nb: 'Nå pares appen med telefonen din over Bluetooth, så den vet når du er hjemme og kan bytte til kontoen din.'
