@@ -33,7 +33,7 @@ const BARS = [WifiZero, WifiZero, WifiLow, WifiHigh, Wifi] as const;
  * The network the kiosk is on, large at the top with its signal, its address and Forget (on a second tap, since it drops
  * the connection). Under it, Quick connect, the ways to join without typing here: Use your phone (sent over the kiosk's
  * own hotspot) and, on a kiosk with a camera, Scan Wi-Fi code (the QR code held up to it). Then the available networks,
- * strongest first, with Refresh beside their heading, and joining one: an open one at a tap, one with a password in a
+ * strongest first, with Refresh across from their heading, and joining one: an open one at a tap, one with a password in a
  * dialog with the on-screen keyboard. The last tile there, Other network, is for one that isn't listed (a hidden
  * network), whose name is typed. The kiosk keeps only the network it is on, so there is no list of saved ones. `onJoined`
  * follows every join and every forget, so the network shown is asked again. The kiosk's service lists, joins and

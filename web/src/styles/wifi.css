@@ -1,7 +1,7 @@
 /*
   Settings › Wi-Fi: the network the kiosk is on, large, with its signal, address and Forget; Quick connect's tiles;
-  then the available networks as a grid of two columns (one when the page is narrow), with Refresh by their heading and
-  Other network as the last tile.
+  then the available networks as a grid of two columns (one when the page is narrow), with Refresh across from their
+  heading and Other network as the last tile.
 */
 .wifi-current {
   display: flex;
@@ -47,9 +47,10 @@
 .wifi-available {
   container: wifi-available / inline-size;
 }
-/* Refresh, beside the Available networks heading: as tall as Settings' touch targets (60px). */
+/* Refresh, across from the Available networks heading, flush with the tiles' right edge: Settings' touch target, 60px. */
 .wifi-available .wifi-refresh {
   width: 60px;
+  margin-left: auto;
   min-height: 60px;
   padding: 0;
 }
