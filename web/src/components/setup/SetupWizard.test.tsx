@@ -24,7 +24,7 @@ import { finishKioskSetup } from '../../utils/kiosk';
 import { airdropStatus, readAirdropPicture, startAirdrop, stopAirdrop } from '../../utils/kioskAirdrop';
 import type { AirdropStatus } from '../../utils/kioskAirdrop';
 import { hasCamera } from '../../utils/kioskCamera';
-import { joinWifi } from '../../utils/kioskWifi';
+import { joinWifi, savedWifi } from '../../utils/kioskWifi';
 import { useWifi } from '../settings/wifi';
 import type { WifiState } from '../settings/wifi';
 import SetupWizard, { FINISH_REPORT_MS, NETWORK_POLL_MS } from './SetupWizard';
@@ -60,7 +60,7 @@ vi.mock('../../utils/kioskAirdrop', () => ({
   stopAirdrop: vi.fn()
 }));
 vi.mock('../../utils/kioskCamera', () => ({ hasCamera: vi.fn() }));
-vi.mock('../../utils/kioskWifi', () => ({ joinWifi: vi.fn() }));
+vi.mock('../../utils/kioskWifi', () => ({ joinWifi: vi.fn(), savedWifi: vi.fn() }));
 vi.mock('../settings/wifi', () => ({ useWifi: vi.fn() }));
 vi.mock('../settings/WifiScanView', () => ({
   default: ({ onRead }: { onRead: (network: object) => void }) => (
@@ -132,6 +132,7 @@ beforeEach(() => {
   vi.mocked(airdropStatus).mockResolvedValue(undefined);
   vi.mocked(stopAirdrop).mockResolvedValue(undefined);
   vi.mocked(joinWifi).mockResolvedValue({ ok: true });
+  vi.mocked(savedWifi).mockResolvedValue([]);
   onWifi({ state: 'connected', ssid: 'Home', address: 'an address' });
   vi.mocked(loadDeviceConfig).mockResolvedValue(null);
   vi.mocked(cachedDeviceConfig).mockReturnValue(null);
@@ -345,6 +346,36 @@ describe('SetupWizard, Wi-Fi by AirDrop', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Set up Wi-Fi another way' }));
     expect(screen.getByText('wifi-settings')).toBeInTheDocument();
     expect(stopAirdrop).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['keeps a network, which it joins again by itself', ['Attic']],
+    ['does not say which networks it keeps', undefined]
+  ])('leaves the radio alone on a kiosk without a camera that %s', async (_why, saved) => {
+    vi.mocked(savedWifi).mockResolvedValue(saved);
+    await open();
+    expect(await screen.findByText('wifi-settings')).toBeInTheDocument();
+    expect(startAirdrop).not.toHaveBeenCalled();
+    expect(screen.queryByText('Getting AirDrop ready…')).not.toBeInTheDocument();
+  });
+
+  it('asks again which networks the kiosk keeps when the chapter comes back, before any window', async () => {
+    const view = await openPage();
+    expect(savedWifi).toHaveBeenCalledOnce();
+    // The kiosk joins the network it was sent, and the chapter ends.
+    vi.mocked(savedWifi).mockResolvedValue(['Attic']);
+    onWifi({ state: 'connected', ssid: 'Attic', address: 'an address' });
+    view.rerender(<SetupWizard />);
+    await waitFor(() => expect(stopAirdrop).toHaveBeenCalled());
+    vi.mocked(startAirdrop).mockClear();
+    // Its router goes: the chapter is back, with a network the kiosk can join again by itself.
+    for (let missed = 0; missed < 4; missed += 1) {
+      onWifi({ state: 'disconnected', address: null });
+      view.rerender(<SetupWizard />);
+    }
+    expect(await screen.findByText('wifi-settings')).toBeInTheDocument();
+    expect(savedWifi).toHaveBeenCalledTimes(2);
+    expect(startAirdrop).not.toHaveBeenCalled();
   });
 
   it('waits behind a line under the camera, opening no window until it is tapped', async () => {

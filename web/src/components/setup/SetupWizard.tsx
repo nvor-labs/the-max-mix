@@ -27,7 +27,7 @@ import { finishKioskSetup, isKiosk } from '../../utils/kiosk';
 import { airdropStatus } from '../../utils/kioskAirdrop';
 import type { AirdropStatus } from '../../utils/kioskAirdrop';
 import { hasCamera } from '../../utils/kioskCamera';
-import { joinWifi } from '../../utils/kioskWifi';
+import { joinWifi, savedWifi } from '../../utils/kioskWifi';
 import { loadThemeColour } from '../../utils/themeColour';
 import QrCode from '../QrCode';
 import { useWifi } from '../settings/wifi';
@@ -151,7 +151,8 @@ function SpotifyPick({ device }: Readonly<{ device: string }>) {
  * With a camera: how to show the code (an iPhone's way in the drawing and the lead, Android's in the line under it),
  * then (once OK'd) what the camera sees until it has read one. With AirDrop (`airdropName`, the kiosk's name there) an
  * iPhone can send a screenshot of the code instead, on a page behind a line under the camera's, or on the chapter's
- * first page where there is no camera. A network sent that way is joined only once Join is tapped.
+ * first page where there is no camera and the kiosk keeps no network. A network sent that way is joined only once Join
+ * is tapped.
  *
  * Once there is a network to join the page changes at once, so nobody keeps holding their phone up: a spinner while the
  * kiosk joins it (`scanned`), which turns into a tick with the network's name, and setup goes on at Continue. A network
@@ -289,8 +290,9 @@ function WifiByCode({
  * once it is done, and the current one on the right. It can't be left half done.
  *
  * - Wi-Fi: on a kiosk with a camera, showing it the QR code a phone shares its network with, or sending it a picture of
- *   that code with AirDrop (WifiByCode); without one, AirDrop where the kiosk has it. Otherwise, or from the line under
- *   those, every way to join a network (Settings › Wi-Fi's page). It moves on once the Pi is on one.
+ *   that code with AirDrop (WifiByCode); without one, AirDrop where the kiosk has it and keeps no network. Otherwise,
+ *   or from the line under those, every way to join a network (Settings › Wi-Fi's page). It moves on once the Pi is on
+ *   one.
  *   Setup comes back to it if the kiosk loses its network before Presence.
  * - Account, Spotify, Soloist and Location share one QR code, of countdown-server's pairing page. The owner scans it
  *   once, on Account; the others only say what happens on the phone, with the code behind a line for whoever lost the
@@ -399,13 +401,33 @@ export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFi
     return () => controller.abort();
   }, [wifiDone]);
   const airdropName = airdrop === undefined || airdrop === 'none' ? undefined : (airdrop.name ?? BRAND_NAME);
-  // With no camera the AirDrop page leads and takes the radio as it shows, so it waits until the kiosk has said it is on
-  // no network at all: not while it is still asked, or getting an address.
+  // Whether the kiosk keeps a network, which it joins again by itself: after a restart, or when its router is back.
+  // Undefined until its service has answered for this visit to the chapter; no answer counts as one kept.
+  const [keepsNetwork, setKeepsNetwork] = useState<boolean | undefined>();
+  const [isWifiChapterOpen, setIsWifiChapterOpen] = useState(!wifiDone);
+  if (isWifiChapterOpen === wifiDone) {
+    setIsWifiChapterOpen(!wifiDone);
+    setKeepsNetwork(undefined);
+  }
+  useEffect(() => {
+    if (wifiDone) return;
+    const controller = new AbortController();
+    void savedWifi(controller.signal).then(saved => {
+      if (!controller.signal.aborted) setKeepsNetwork(saved === undefined || saved.length > 0);
+    });
+    return () => controller.abort();
+  }, [wifiDone]);
+  // With no camera the AirDrop page leads, and takes the radio as it shows: the kiosk can then join nothing until the
+  // window ends. So it leads only on a kiosk that keeps no network, and waits until that kiosk has said it is on none
+  // at all: not while it is still asked, or getting an address.
   const [hasBeenOffline, setHasBeenOffline] = useState(false);
   if (!hasBeenOffline && wifi.state === 'disconnected') setHasBeenOffline(true);
+  const mayLeadWithAirdrop = hasKioskCamera === false && airdropName !== undefined;
+  const isLeadingWithAirdrop = mayLeadWithAirdrop && keepsNetwork === false;
   const isChoosingWifiPage =
     hasKioskCamera === undefined ||
-    (!hasKioskCamera && (airdrop === undefined || (airdrop !== 'none' && !hasBeenOffline)));
+    (!hasKioskCamera && airdrop === undefined) ||
+    (mayLeadWithAirdrop && (keepsNetwork === undefined || (!keepsNetwork && !hasBeenOffline)));
 
   const [people] = useState(peopleOnKiosk);
   const person = people.find(someone => someone.active) ?? people[0];
@@ -528,10 +550,10 @@ export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFi
     page = <Waiting />;
   } else if (current === 'wifi') {
     page =
-      hasKioskCamera || airdropName !== undefined ? (
+      hasKioskCamera || isLeadingWithAirdrop ? (
         <WifiByCode
           wifi={wifi}
-          hasKioskCamera={hasKioskCamera === true}
+          hasKioskCamera={hasKioskCamera}
           airdropName={airdropName}
           scanned={scanned}
           onJoined={recheckWifi}
