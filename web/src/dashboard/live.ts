@@ -78,8 +78,10 @@ export function mergeNotices(
 ): { notices: DeviceNotices; held: boolean } {
   if (previous?.postcode !== next.postcode) return { notices: next, held: false };
   let held = false;
-  const keep = <T>(now: T | null, before: T | null | undefined): T | null => {
-    if (now !== null || before === null || before === undefined) return now;
+  // An older countdown-server leaves some sources out, which counts as having none.
+  const keep = <T>(now: T | null | undefined, before: T | null | undefined): T | null => {
+    if (now !== null && now !== undefined) return now;
+    if (before === null || before === undefined) return null;
     held = true;
     return before;
   };
@@ -100,16 +102,13 @@ export function mergeNotices(
     tfl_roads: uk ? keep(next.tfl_roads, previous.tfl_roads) : next.tfl_roads,
     met_office: uk ? keep(next.met_office, previous.met_office) : next.met_office,
     bank_holidays: uk ? keep(next.bank_holidays, previous.bank_holidays) : next.bank_holidays,
-    // An older countdown-server leaves these two out.
-    floods: uk ? keep(next.floods ?? null, previous.floods) : (next.floods ?? null),
-    metalerts: next.country === 'NO' ? keep(next.metalerts ?? null, previous.metalerts) : (next.metalerts ?? null),
-    // An older countdown-server leaves it out too.
-    bins: keep(next.bins ?? null, previous.bins),
-    // An older countdown-server leaves it out.
-    tfl_network: keep(next.tfl_network ?? null, previous.tfl_network),
-    // And these two: the NWS's alerts are for a US postcode; the MTA's for the kiosk's New York stations.
-    nws: next.country === 'US' ? keep(next.nws ?? null, previous.nws) : (next.nws ?? null),
-    mta_alerts: keep(next.mta_alerts ?? null, previous.mta_alerts),
+    floods: keep(next.floods, uk ? previous.floods : null),
+    metalerts: keep(next.metalerts, next.country === 'NO' ? previous.metalerts : null),
+    bins: keep(next.bins, previous.bins),
+    tfl_network: keep(next.tfl_network, previous.tfl_network),
+    // The NWS's alerts are for a US postcode; the MTA's for the kiosk's New York stations.
+    nws: keep(next.nws, next.country === 'US' ? previous.nws : null),
+    mta_alerts: keep(next.mta_alerts, previous.mta_alerts),
     entur_stops: enturStops
   };
   return { notices, held };

@@ -110,7 +110,7 @@ export function useSpotifyQueue({
         if (isCancelled()) return;
         setQueue(data.queue);
         // The reply names the song that plays too, which the kiosk's player can leave without its name.
-        onCurrentTrack(data.currently_playing ?? null);
+        onCurrentTrack(data.currently_playing);
         setQueueStatus('ready');
         setQueueError(null);
         failures = 0;

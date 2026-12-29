@@ -538,7 +538,7 @@ export async function checkPerson(spotifyId: string): Promise<PersonStatus> {
 function forgetSpeakersOf(spotifyId: string): void {
   if (!spotifyId) return;
   try {
-    const stored: unknown = parseJson(localStorage.getItem(KNOWN_SPEAKERS_KEY) ?? 'null');
+    const stored = parseJson(localStorage.getItem(KNOWN_SPEAKERS_KEY) ?? 'null');
     if (!stored || typeof stored !== 'object' || Array.isArray(stored) || !Object.hasOwn(stored, spotifyId)) return;
     const others = Object.fromEntries(Object.entries(stored).filter(([id]) => id !== spotifyId));
     localStorage.setItem(KNOWN_SPEAKERS_KEY, JSON.stringify(others));

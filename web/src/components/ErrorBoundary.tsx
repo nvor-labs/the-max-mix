@@ -131,7 +131,7 @@ export default class ErrorBoundary extends Component<Props, State> {
   override render(): ReactNode {
     // What it holds was unmounted when it failed, so drawing it again mounts it afresh.
     const { failed, notLoaded } = this.state;
-    let fallback: ReactNode = this.props.fallback;
+    let fallback = this.props.fallback;
     if (fallback === undefined && this.props.onDismiss) {
       fallback = <FailedSheet notLoaded={notLoaded} onRetry={this.retry} onDismiss={this.dismiss} />;
     } else if (fallback === undefined) {
