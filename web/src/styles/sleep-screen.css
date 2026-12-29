@@ -10,10 +10,12 @@
   border: 0;
   padding: 0;
   background: #000;
+  transition: background 2s;
   touch-action: none;
 }
+/* The dialog fills the screen itself, so nothing shows of what is behind it. */
 .sleep-screen::backdrop {
-  background: #000;
+  background: transparent;
 }
 .sleep-screen-button {
   display: block;
@@ -23,18 +25,30 @@
   padding: 0;
   background: transparent;
 }
-/* Dimmed: half black over the page, faded in; going on to sleep turns it fully black. */
-.sleep-screen,
-.sleep-screen::backdrop {
-  transition: background 600ms;
+/*
+  Falling asleep, it fades to black (SLEEP_FADE_MS): from the page as it is where the backlight is turned down, or from
+  the half black of the dim layer it takes over from. Dimmed already, it only blackens.
+*/
+.sleep-screen-fades {
+  animation: sleep-screen-fade 2s ease-in-out;
 }
+.sleep-screen-fades-on {
+  animation: sleep-screen-fade-on 2s ease-in-out;
+}
+/* Woken: the page comes back out of the black. It takes no taps. */
+.wake-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+  animation: wake-layer 0.7s ease-out;
+}
+/* Dimmed: half black over the page, faded in. */
 .sleep-screen-dimmed {
   background: rgb(0 0 0 / 50%);
   animation: sleep-screen-dim 1s ease-out;
-}
-.sleep-screen-dimmed::backdrop,
-.sleep-screen-clear::backdrop {
-  background: transparent;
 }
 /* Dimmed but bright enough to see (components/SleepScreen's DimLayer): half black, and every tap goes through it. */
 .dim-layer {
@@ -52,5 +66,20 @@
 @keyframes sleep-screen-dim {
   from {
     background: transparent;
+  }
+}
+@keyframes sleep-screen-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes sleep-screen-fade-on {
+  from {
+    opacity: 0.5;
+  }
+}
+@keyframes wake-layer {
+  from {
+    opacity: 1;
   }
 }

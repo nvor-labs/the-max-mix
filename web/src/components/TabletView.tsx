@@ -66,7 +66,7 @@ import type { SettingsSection } from './SettingsPanel';
 import RestartCountdown from './RestartCountdown';
 import MusicPicker from './MusicPicker';
 import DebugConsole from './DebugConsole';
-import SleepScreen, { DimLayer } from './SleepScreen';
+import SleepLayers from './SleepScreen';
 import PodcastSpeakersSheet from './PodcastSpeakersSheet';
 import { tabPanelId } from './AppTabs';
 import DashboardScreen from './DashboardScreen';
@@ -893,10 +893,13 @@ export default function TabletView() {
 
         {/* Dimmed but bright enough to see, a tap goes through to the page: only a panel without a backlight shows a
           layer, half black, and it takes no taps. Darker, or asleep, the sleep screen catches the tap that wakes it. */}
-        {sleep.dimmed && dimTapThrough && !hasBacklight && <DimLayer />}
-        {(sleep.asleep || (sleep.dimmed && !dimTapThrough)) && (
-          <SleepScreen dimmed={sleep.dimmed} backlit={hasBacklight} onWake={sleep.wake} />
-        )}
+        <SleepLayers
+          asleep={sleep.asleep}
+          dimmed={sleep.dimmed}
+          backlit={hasBacklight}
+          dimTapThrough={dimTapThrough}
+          onWake={sleep.wake}
+        />
       </div>
     </LanguageContext>
   );

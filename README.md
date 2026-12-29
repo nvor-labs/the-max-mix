@@ -336,7 +336,7 @@ a newer one is out, **Update now** (which opens the update console), **Restart k
 Left alone with nothing playing, the kiosk switches to the Dashboard after a minute. Five minutes later it dims the
 Dashboard: on a panel with a backlight the Pi can set it turns the backlight down to under a third of the **Brightness**
 setting, and on any other (an HDMI screen has no brightness control) it puts a half-black layer over the page. After
-the **Screen sleep** time on top of that it goes to sleep (**Never** leaves it dimmed). Once someone owns the kiosk,
+the **Screen sleep** time on top of that it fades to black and goes to sleep (**Never** leaves it dimmed). Once someone owns the kiosk,
 the brightness, the screen sleep time and the quiet hours are kept on countdown-server with the rest of its settings. During **Quiet hours** (a start and end time, which may run past
 midnight) the screen sleeps a minute after the last touch, on any tab. Music playing keeps the screen on and bright, in
 quiet hours too, and music starting brings it back. The tap that wakes a sleeping screen presses nothing behind it, nor
