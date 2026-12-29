@@ -1,0 +1,63 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { page } from 'vitest/browser';
+import { render } from 'vitest-browser-react';
+import { answerFetches, boxOf, expectNoSideScroll, expectTouchTargets } from '../../test/visual';
+import { stubRuntimeConfig } from '../../config/runtimeConfig';
+import { setClaudeSetup } from '../../utils/claudeSetup';
+import SetupWizard from './SetupWizard';
+
+// About as much as he ever says: brief.md allows 25 words and three answers of four words.
+const REPLY = {
+  say: 'Point your phone’s camera at that enormous code and sign in with the account you were sent. I’ll stand here and look good, as usual, darling.',
+  chips: ['I’m all signed in', 'It really won’t scan', 'Help me, handsome']
+};
+
+describe('ClaudeGuide', () => {
+  afterEach(() => {
+    history.replaceState(null, '', location.pathname);
+    vi.restoreAllMocks();
+  });
+
+  // The 10.1 inch screen, the 7 inch one, and the Touch Display 2 on its side.
+  it.each([
+    [1280, 800],
+    [1024, 600],
+    [800, 1280]
+  ])('keeps clear of the code to scan at %i x %i, all of him and his answers on the screen', async (width, height) => {
+    await page.viewport(width, height);
+    history.replaceState(null, '', '?kiosk=1');
+    setClaudeSetup(true);
+    stubRuntimeConfig('countdownServer', 'https://app.countdown.build');
+    answerFetches(request => (request.url().endsWith('/claude/turn') ? { json: REPLY } : null));
+    const screen = await render(<SetupWizard onFinished={() => {}} />);
+    await screen.getByRole('button', { name: 'Start' }).click();
+    const guide = screen.getByRole('complementary', { name: 'Claude' });
+    const bubble = guide.getByRole('status');
+    await expect.element(bubble).toHaveTextContent(REPLY.say);
+    await vi.waitFor(() => {
+      expect(
+        document
+          .getAnimations()
+          .some(({ playState, effect }) => playState === 'running' && effect?.getComputedTiming().iterations === 1)
+      ).toBe(false);
+    });
+
+    const picture = screen.getByRole('img', { name: /QR code/ });
+    await expect.element(picture).toBeVisible();
+    const code = boxOf(picture);
+    for (const part of [
+      bubble,
+      ...REPLY.chips.map(name => guide.getByRole('button', { name })),
+      guide.getByRole('button', { name: 'Hide what Claude says' })
+    ]) {
+      const box = boxOf(part);
+      const isClear = box.left >= code.right || box.top >= code.bottom;
+      expect(isClear).toBe(true);
+      expect(box.top).toBeGreaterThanOrEqual(0);
+      expect(box.left).toBeGreaterThanOrEqual(0);
+      expect(box.top).toBeLessThan(height);
+    }
+    expectTouchTargets(guide.element());
+    expectNoSideScroll();
+  });
+});

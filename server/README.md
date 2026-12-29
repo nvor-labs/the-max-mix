@@ -172,15 +172,16 @@ Lights tab offers as the Tapo app's seven presets.
 
 ## The setup's guide
 
-The Pi's side of a setup that Claude guides once the kiosk is on a network, for a kiosk whose debug console has **Set up
-with Claude** ticked. The setup wizard does not use it yet. The code is in `src/claude/`, and what Claude is told to do
-and how it talks is in [brief.md](src/claude/brief.md).
+On a kiosk whose debug console has **Set up with Claude** ticked, Claude guides the setup once the kiosk is on a network:
+a character who leans in from the edge of the setup wizard, with a speech bubble and a few answers to tap
+(`web/src/components/setup/ClaudeGuide.tsx`). The Pi's side is in `src/claude/`, and what Claude is told to do and how he
+talks is in [brief.md](src/claude/brief.md). The wizard under him is the ordinary one, so it works without him.
 
 - **The screen** (`page.ts`). Chromium's DevTools port (9222, on 127.0.0.1) gives the open page's accessibility tree,
   which becomes a few lines of text. What is typed into a box, the query of the page's address and anything that looks
   like a key are left out.
 - **The conversation** (`guide.ts`). Each `POST /claude/turn` sends the brief, the conversation so far, the screen as it
-  is now and what the person said to the Claude API, and answers what Claude says. `"start": true` begins a new one; it
+  is now and the answer the person tapped to the Claude API, and answers what Claude says and up to three answers to tap. `"start": true` begins a new one; it
   is kept in memory only.
 - **The key.** `ANTHROPIC_API_KEY` in the Pi's `kiosk.env` ([image/README.md](../image/README.md#the-pis-own-settings)).
   Without one the request is answered 503.
@@ -344,7 +345,7 @@ with what Spotify, a lyrics source or a URL says.
 | `POST /wifi/hotspot`                   | Starts the setup hotspot: name, password, address, QR codes                                                  |
 | `POST /wifi/hotspot/stop`              | Ends it and puts the earlier network back                                                                    |
 | `GET /wifi/hotspot`                    | `{"state": "running" \| "connected" \| "joining" \| "joined" \| "failed" \| "idle"}`                         |
-| `POST /claude/turn`                    | `{"said"?, "start"?}` to Claude, the setup's guide: `{"say"}` ([The setup's guide](#the-setups-guide))       |
+| `POST /claude/turn`                    | `{"said"?, "start"?}` to Claude: `{"say", "chips"}` ([The setup's guide](#the-setups-guide))                 |
 | `POST /oauth/client`                   | Keeps the screen's OAuth client on an API ([Tokens](#tokens-for-countdown-server); the local app only)       |
 | `GET /oauth/token?api=`                | `{"accessToken", "expiresAt"}` for that API (404: no client; 502: refused; 503: unreachable)                 |
 | `POST /oauth/reset`                    | Forgets the client on `{"api"}`                                                                              |

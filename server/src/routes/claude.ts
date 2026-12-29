@@ -1,7 +1,8 @@
 // The requests to Claude, who guides the person through the setup (claude/guide.ts):
 //   POST /claude/turn       {"said"?, "start"?: true}   shows Claude what is on the screen now, with what the person said,
-//                           if anything; "start" begins a new conversation: 200 {"say"}, what Claude says to them. 503
-//                           when the Pi has no API key, 502 when Claude could not be reached
+//                           if anything; "start" begins a new conversation: 200 {"say", "chips"}, what Claude says to them
+//                           and up to three answers to tap. 503 when the Pi has no API key, 502 when Claude could not
+//                           be reached
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { GuideError } from '../claude/guide.ts';
 import type { Turn } from '../claude/guide.ts';
@@ -22,7 +23,7 @@ export async function postClaudeTurn(request: IncomingMessage, response: ServerR
     return;
   }
   try {
-    sendJson(response, 200, { say: await deps.claude.turn(turn) });
+    sendJson(response, 200, await deps.claude.turn(turn));
   } catch (error) {
     if (!(error instanceof GuideError)) throw error;
     console.warn(`Claude: ${error.message}`);

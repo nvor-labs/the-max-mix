@@ -23,6 +23,7 @@ import { useSoloistSignIn } from '../../hooks/useSoloistSignIn';
 import { useLanguage } from '../../i18n/language';
 import { useT } from '../../i18n/translate';
 import { peopleOnKiosk } from '../../spotify/auth';
+import { getClaudeSetup } from '../../utils/claudeSetup';
 import { finishKioskSetup, isKiosk } from '../../utils/kiosk';
 import { hasCamera } from '../../utils/kioskCamera';
 import { joinWifi } from '../../utils/kioskWifi';
@@ -34,6 +35,7 @@ import WifiJoinProgress from '../settings/WifiJoinProgress';
 import WifiScanView from '../settings/WifiScanView';
 import type { ReadNetwork } from '../settings/WifiScanView';
 import WifiSettings from '../settings/WifiSettings';
+import ClaudeGuide from './ClaudeGuide';
 import { ChapterLayout, Complete, Presence, Waiting } from './chapters';
 import type { Chapter } from './chapters';
 import PickInSpotify from './PickInSpotify';
@@ -275,6 +277,8 @@ export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFi
     quiet: false
   });
   const [registered] = useState(() => deviceCredentials() !== null);
+  // Claude beside the chapters after Wi-Fi, when the debug console says so (ClaudeGuide).
+  const [isClaudeSetup] = useState(() => isKiosk() && getClaudeSetup());
   // A Pi moved here from production (stable to beta), which has been through all of this there.
   const [fromProduction] = useState(hasProductionIdentity);
   // A kiosk nobody owns yet opens on the welcome, which says what is coming; once owned (the page reloads on the way),
@@ -448,6 +452,7 @@ export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFi
     void finish();
   }, [isFinishingFromProduction, isSeeding, finish]);
 
+  const isWaiting = isAsking || wasDone || isRestarting || isFinishingFromProduction;
   let page: ReactNode;
   if (current === 'wifi' && hasKioskCamera === undefined) {
     page = <Waiting />;
@@ -465,7 +470,7 @@ export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFi
     ) : (
       <WifiSettings wifi={wifi} onJoined={recheckWifi} />
     );
-  } else if (isAsking || wasDone || isRestarting || isFinishingFromProduction) {
+  } else if (isWaiting) {
     page = <Waiting />;
   } else if (current === 'location') {
     // They picked the kiosk in Spotify, so the phone is in Spotify's app, not the wizard, which says Soloist is signed in
@@ -525,15 +530,19 @@ export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFi
     );
   }
 
+  // Claude needs the network, and has nothing to add to joining one.
+  const isGuided = isClaudeSetup && current !== 'wifi';
+
   return (
     <div className="tablet-container" data-colour={loadThemeColour()}>
       <main
-        className="app-modal-panel settings-panel setup-wizard text-left select-none"
+        className={`app-modal-panel settings-panel setup-wizard text-left select-none${isGuided ? ' has-guide' : ''}`}
         aria-label={t('pairing.title')}
       >
         <ChapterLayout label={t('pairing.title')} chapters={CHAPTERS} current={current} done={done}>
           {page}
         </ChapterLayout>
+        {isGuided && <ClaudeGuide scene={isWaiting ? null : `${current} ${step ?? ''}`} isNew={!registered} />}
       </main>
     </div>
   );

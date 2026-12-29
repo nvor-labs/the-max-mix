@@ -14,7 +14,8 @@ function claude(...answers: (string | Error)[]) {
     requests.push(request);
     const answer = answers.shift() ?? '';
     if (answer instanceof Error) return Promise.reject(answer);
-    const content = [{ type: 'text', text: answer, citations: null }] as ContentBlock[];
+    const text = answer && JSON.stringify({ say: answer, chips: [' Done ', 'Done', '', 'Help', 'Why?', 'Later'] });
+    const content = [{ type: 'text', text, citations: null }] as ContentBlock[];
     return Promise.resolve({ content, stop_reason: 'end_turn' as const });
   };
   return { requests, send };
@@ -33,8 +34,8 @@ describe('Guide', () => {
   it('shows Claude the brief, the screen and what the person said, and keeps the conversation', async () => {
     const { requests, send } = claude('Scan it.', 'With the camera.');
     const guide = new Guide({ readPage, send });
-    expect(await guide.turn({ start: true, said: null })).toBe('Scan it.');
-    expect(await guide.turn({ start: false, said: 'How?' })).toBe('With the camera.');
+    expect(await guide.turn({ start: true, said: null })).toEqual({ say: 'Scan it.', chips: ['Done', 'Help', 'Why?'] });
+    expect(await guide.turn({ start: false, said: 'How?' })).toMatchObject({ say: 'With the camera.' });
     expect(requests[0]?.system).toContain('# Your brief');
     expect(spoken(requests[0])).toEqual([['user', SCREEN]]);
     expect(spoken(requests[1])).toEqual([
@@ -58,7 +59,7 @@ describe('Guide', () => {
     const guide = new Guide({ readPage, send });
     await expect(guide.turn({ start: true, said: null })).rejects.toThrow('overloaded');
     await expect(guide.turn({ start: false, said: null })).rejects.toBeInstanceOf(GuideError);
-    expect(await guide.turn({ start: false, said: null })).toBe('Hello.');
+    expect(await guide.turn({ start: false, said: null })).toMatchObject({ say: 'Hello.' });
     expect(requests[2]?.messages).toHaveLength(1);
   });
 

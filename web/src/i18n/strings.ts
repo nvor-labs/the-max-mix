@@ -764,6 +764,11 @@ export const STRINGS = {
     en: 'The app will restart when you tap Done.',
     nb: 'Appen starter på nytt når du trykker på Ferdig.'
   },
+  // Claude, who guides the setup when the debug console says so (components/setup/ClaudeGuide.tsx).
+  'claude.thinking': { en: 'Claude is thinking', nb: 'Claude tenker' },
+  'claude.hide': { en: 'Hide what Claude says', nb: 'Skjul det Claude sier' },
+  'claude.show': { en: 'Show what Claude says', nb: 'Vis det Claude sier' },
+  'claude.wake': { en: 'Wake Claude', nb: 'Vekk Claude' },
 
   // The kiosk's on-screen keyboard (keyboard/keyboard.ts).
   'keyboard.label': { en: 'On-screen keyboard', nb: 'Skjermtastatur' },
