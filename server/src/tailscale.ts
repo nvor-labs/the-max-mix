@@ -23,16 +23,30 @@ export async function backendState(run: Run): Promise<string | null> {
   return parseBackendState(result.stdout);
 }
 
+/** The Pi's node on the owner's tailnet. */
+export interface TailscaleNode {
+  /** The id Tailscale's API takes. */
+  id: string;
+  /** Its full name, which is its address on the tailnet too; null when Tailscale gives none. */
+  name: string | null;
+}
+
 /**
- * The Pi's node on the owner's tailnet, by the id Tailscale's API takes; null while it is on none, or Tailscale would not
- * say. A logged-out Pi is on none, whatever node it was on before: countdown-server removes nodes the Pi has left by this.
+ * The Pi's node on the owner's tailnet; null while it is on none, or Tailscale would not say. A logged-out Pi is on none,
+ * whatever node it was on before: countdown-server removes nodes the Pi has left by this.
  */
-export async function tailscaleNodeId(run: Run): Promise<string | null> {
+export async function tailscaleNode(run: Run): Promise<TailscaleNode | null> {
   const { stdout } = await run([TAILSCALE, 'status', '--json']);
   const state = parseBackendState(stdout);
   if (state !== 'Running' && state !== 'NeedsMachineAuth') return null;
-  const id = (JSON.parse(stdout) as { Self?: { ID?: unknown } }).Self?.ID;
-  return typeof id === 'string' && /^[0-9A-Za-z]{1,64}$/.test(id) ? id : null;
+  const self = (JSON.parse(stdout) as { Self?: { ID?: unknown; DNSName?: unknown } }).Self;
+  const id = self?.ID;
+  if (typeof id !== 'string' || !/^[0-9A-Za-z]{1,64}$/.test(id)) return null;
+  // As DNS writes a full name, with a dot at its end.
+  const name = typeof self?.DNSName === 'string' ? self.DNSName.replace(/\.$/, '') : '';
+  const labels = name.split('.');
+  const isFull = labels.length > 1 && labels.every(label => /^[0-9a-z-]{1,63}$/.test(label));
+  return { id, name: isFull && name.length <= 253 ? name : null };
 }
 
 /** What the debug console shows: "waiting" is a node that joined and waits for its approval in the admin console. */

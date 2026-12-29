@@ -68,3 +68,9 @@ export function registryFile(file: string): {
     }
   };
 }
+
+/** The Pi's device ID in `file`, as the contract has them, for the health report; null when it has none. */
+export async function registryId(file: string): Promise<string | null> {
+  const id = (await registryFile(file).read())?.deviceId;
+  return id !== undefined && /^[0-9a-f]{12}$/.test(id) ? id : null;
+}

@@ -5,7 +5,14 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import touchscreen from '../../vendor/countdown-api/src/countdown_api/fixtures/touchscreen.json' with { type: 'json' };
 import { registryChannel } from './image-update-io.ts';
-import { parseHandedIdentity, parseIdentity, parseRegistryChannel, REGISTRY_API, registryFile } from './registry.ts';
+import {
+  parseHandedIdentity,
+  parseIdentity,
+  parseRegistryChannel,
+  REGISTRY_API,
+  registryFile,
+  registryId
+} from './registry.ts';
 
 const IDENTITY = { deviceId: 'a1b2-c3', secret: 'ab'.repeat(32) };
 const folders: string[] = [];
@@ -59,6 +66,17 @@ describe('registryFile', () => {
     await expect(store.read()).resolves.toEqual(IDENTITY);
     expect((await stat(file)).mode & 0o777).toBe(0o600);
     expect(JSON.parse(await readFile(file, 'utf8'))).toEqual(IDENTITY);
+  });
+});
+
+describe('registryId', () => {
+  it('is the ID alone, and null for one the contract would refuse or none', async () => {
+    const file = path.join(await folder(), 'registry.json');
+    await expect(registryId(file)).resolves.toBeNull();
+    await registryFile(file).write({ ...IDENTITY, deviceId: 'a1b2c3d4e5f6' });
+    await expect(registryId(file)).resolves.toBe('a1b2c3d4e5f6');
+    await registryFile(file).write(IDENTITY);
+    await expect(registryId(file)).resolves.toBeNull();
   });
 });
 

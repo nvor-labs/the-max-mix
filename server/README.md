@@ -61,7 +61,8 @@ The app also gets `serial`, the Pi's serial number (`serial.ts`), which it regis
 flash, a reset or **Register again**, has a new secret, so it registers as a new device, and the serial number is how
 countdown-server knows it is the same Pi. Its owner's phone then offers to replace the earlier registration. The health
 report says the serial number too, with the Pi's Tailscale node, so the server can take the node of a replaced
-registration off the tailnet.
+registration off the tailnet. The node's name there and the Pi's device ID on the production server go with them, for
+Devi, which shows which Pi a tablet runs on and moves it between the update channels.
 
 The screen mode on the kernel command line (`video=HDMI-A-1:1280x800@60`, which sets the console's mode and the one an
 HDMI screen with no EDID gets): the boot partition comes from the image, so `screen-setup.ts --cmdline=/boot/firmware/cmdline.txt` writes it at every kiosk start: `KIOSK_VIDEO_MODE`

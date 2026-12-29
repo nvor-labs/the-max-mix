@@ -4,7 +4,8 @@
 //
 // A report is the version running; the Pi's vitals (vitals.ts); its Tailscale state (tailscale.ts), which the app puts
 // in the report's status with what only the app knows; which Pi it is (serial.ts) and its node on the tailnet, for when it
-// is set up again; what the kiosk logged as a warning or worse since the last report
+// is set up again, and for Devi, which reaches it by the node's name; its ID on the production registry (registry.ts),
+// which keeps its update channel; what the kiosk logged as a warning or worse since the last report
 // countdown-server took; and, when the last nightly update failed or was rolled back and no report has carried it yet,
 // that failure with the update's journal lines. Once countdown-server has taken a report with a failure or errors, the
 // app says so (POST /health/report/ack), and the failure's time and the last line's journal cursor are kept
@@ -14,7 +15,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { writeAtomic } from './atomic-file.ts';
 import type { UpdateHistory } from './image-update.ts';
-import type { TailscaleState } from './tailscale.ts';
+import type { TailscaleNode, TailscaleState } from './tailscale.ts';
 import type { Vitals } from './vitals.ts';
 
 /** How many journal lines a failure carries at most, and how many errors a report does: the contract's maxItems. */
@@ -91,6 +92,10 @@ export interface HealthReport {
   serial?: string;
   /** Its node on the owner's tailnet; left out while it is on none. */
   tailscale_node_id?: string;
+  /** That node's full name there, which is its address too. */
+  tailscale_name?: string;
+  /** Its ID on the production registry, whichever server the app reports to; left out until it has one. */
+  registry_device_id?: string;
 }
 
 /** What countdown-server took with a report, as the app says (POST /health/report/ack): each is kept, and goes once. */
@@ -248,7 +253,9 @@ export interface HealthSources {
   startedAt: number;
   vitals: () => Promise<Vitals>;
   tailscale: () => Promise<TailscaleState>;
-  tailscaleNodeId: () => Promise<string | null>;
+  tailscaleNode: () => Promise<TailscaleNode | null>;
+  /** Its ID on the production registry (registryId). */
+  registryId: () => Promise<string | null>;
   serial: () => Promise<string | null>;
 }
 
@@ -294,11 +301,12 @@ async function newFailure(nightly: UpdateHistory['nightly'], sources: HealthSour
 
 /** The Pi's half of the report. */
 export async function readHealthReport(sources: HealthSources): Promise<HealthReport> {
-  const [{ running, nightly }, vitals, tailscale, nodeId, serial, errors] = await Promise.all([
+  const [{ running, nightly }, vitals, tailscale, node, registryId, serial, errors] = await Promise.all([
     sources.history(),
     sources.vitals(),
     sources.tailscale(),
-    sources.tailscaleNodeId(),
+    sources.tailscaleNode(),
+    sources.registryId(),
     sources.serial(),
     newErrors(sources)
   ]);
@@ -308,7 +316,9 @@ export async function readHealthReport(sources: HealthSources): Promise<HealthRe
     vitals,
     tailscale,
     ...(serial !== null && { serial }),
-    ...(nodeId !== null && { tailscale_node_id: nodeId }),
+    ...(node !== null && { tailscale_node_id: node.id }),
+    ...(typeof node?.name === 'string' && { tailscale_name: node.name }),
+    ...(registryId !== null && { registry_device_id: registryId }),
     ...errors
   };
 }
