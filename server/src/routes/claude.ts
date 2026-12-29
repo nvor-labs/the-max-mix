@@ -10,19 +10,19 @@ import type { Deps } from '../deps.ts';
 import { parseJsonBody, sendJson } from '../http.ts';
 import { knownApi } from '../oauth-client.ts';
 
+/** Where the kiosk is registered. The secret is sent there, so only a countdown-server's API is one. */
+function parseDevice(api: unknown, secret: unknown): Turn['device'] | null {
+  const server = knownApi(api);
+  return server !== null && typeof secret === 'string' && /^[0-9a-f]{64}$/.test(secret) ? { server, secret } : null;
+}
+
 /** The turn in a body, or null when it is not one. */
 function parseTurn(body: unknown): Turn | null {
   if (typeof body !== 'object' || body === null) return null;
   const { server: api, secret, said = '', start = false } = body as Record<string, unknown>;
-  // The secret is sent there, so only to a countdown-server's API.
-  const server = knownApi(api);
-  return server === null ||
-    typeof secret !== 'string' ||
-    !/^[0-9a-f]{64}$/.test(secret) ||
-    typeof said !== 'string' ||
-    typeof start !== 'boolean'
-    ? null
-    : { device: { server, secret }, start, said: said.trim() || null };
+  if (typeof said !== 'string' || typeof start !== 'boolean') return null;
+  const device = parseDevice(api, secret);
+  return device && { device, start, said: said.trim() || null };
 }
 
 export async function postClaudeTurn(request: IncomingMessage, response: ServerResponse, deps: Deps): Promise<void> {
