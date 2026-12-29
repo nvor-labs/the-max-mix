@@ -524,16 +524,16 @@ export default function TabletView() {
     // The Speakers panel is on the Spotify tab, the podcasts' sheet on Podcasts; neither is seen on a dimmed screen. While
     // the kiosk plays, rooms may play along whichever tab shows, and the volume and label must follow them as they change.
     visible: !sleep.asleep && (kioskPlaying || (!sleep.dimmed && (podcastSpeakersOpen || screen === 'spotify'))),
-    browserDeviceId: browserDeviceId ?? null,
+    browserDeviceId,
     playingDeviceId: playbackState?.device?.id ?? null,
-    sonosName: sonos.name ?? null,
+    sonosName: sonos.name,
     transfer: transferPlayback,
     playOnSonos,
     leaveSonos: sonos.leave,
     setTabletVolume: setVolume
   });
   // While Sonos rooms play along with this tablet, its slider moves their volume (useAlongVolume).
-  const alongRoom = onKiosk && !followingSonos ? (speakers.alongRoom ?? null) : null;
+  const alongRoom = onKiosk && !followingSonos ? speakers.alongRoom : null;
   const along = useAlongVolume(alongRoom);
   // As Soloist's, an episode plays at full level while Sonos rooms play along, and the slider moves their volume.
   const setPodcastFullLevel = podcastPlayer.setFullLevel;
@@ -669,7 +669,7 @@ export default function TabletView() {
           }}
           speakers={speakers}
           onKiosk={onKiosk}
-          browserDeviceId={browserDeviceId ?? null}
+          browserDeviceId={browserDeviceId}
         />
         {hasPodcasts && (
           <TabShownContext value={screen === 'podcasts'}>
@@ -694,7 +694,7 @@ export default function TabletView() {
                   <PodcastSpeakersSheet
                     selection={speakers}
                     onKiosk={onKiosk}
-                    browserDeviceId={browserDeviceId ?? null}
+                    browserDeviceId={browserDeviceId}
                     onClose={() => setPodcastSpeakersOpen(false)}
                   />
                 )}

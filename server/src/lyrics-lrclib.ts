@@ -189,4 +189,4 @@ export function lrclibSource(now: () => number = monotonicNow): LyricsSource {
   };
 }
 
-export const lrclib: LyricsSource = lrclibSource();
+export const lrclib = lrclibSource();

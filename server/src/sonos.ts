@@ -157,7 +157,7 @@ export function guarded(operations: SonosOperations): SonosOperations {
 }
 
 /** The library's calls, each rejecting only with a SonosError. */
-export const sonos: SonosOperations = guarded(library);
+export const sonos = guarded(library);
 
 /**
  * Carries out a POST /sonos/… request; rejects with a SonosError (a message safe to show) when that fails. `streamUrl`

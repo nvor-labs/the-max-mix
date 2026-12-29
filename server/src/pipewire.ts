@@ -141,7 +141,7 @@ export function volumeOf(info: Json): number | null {
   const params: unknown = asRecord(info['params'])['Props'];
   const entries: unknown[] = Array.isArray(params) ? params : [];
   for (const entry of entries) {
-    const channels: unknown = asRecord(entry)['channelVolumes'];
+    const channels = asRecord(entry)['channelVolumes'];
     if (!Array.isArray(channels) || channels.length === 0) continue;
     const values = channels as unknown[];
     if (values.some(value => typeof value !== 'number' || !Number.isFinite(value) || value < 0)) continue;

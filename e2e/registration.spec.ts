@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Locator, Page, Route } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { DEVICE_CONFIGS, fakeCountdownServer, fakeSetup, SPOTIFY_REDIRECT } from './fake-countdown.ts';
 import { openPhoneWizard, SETTINGS_SITE, WIZARD_ADDRESS } from './fake-phone.ts';
 import { fakeSignedOutSoloist } from './fake-soloist.ts';
@@ -33,13 +33,13 @@ async function fakePairing(page: Page) {
   let isPaired = false;
   // Anything else of the API's, e.g. the config an unowned kiosk doesn't ask for: as for a secret it doesn't know.
   await page.route(`${API}/**`, route => route.fulfill({ status: 401, headers: CORS }));
-  await page.route(`${API}/api/devices/register`, (route: Route) => {
+  await page.route(`${API}/api/devices/register`, route => {
     const request = route.request();
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
     registrations.push(request.postDataJSON() as Record<string, unknown>);
     return route.fulfill({ status: 201, headers: CORS, json: { device_id: '0a1b2c3d4e5f' } });
   });
-  await page.route(`${API}/api/devices/account`, (route: Route) => {
+  await page.route(`${API}/api/devices/account`, route => {
     const request = route.request();
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
     accountAuthorizations.push(request.headers()['authorization'] ?? '');
@@ -66,7 +66,7 @@ async function fakePairing(page: Page) {
 async function fakePhonePairing(page: Page) {
   const report: { pairing: object } = { pairing: { state: 'idle' } };
   const asked: string[] = [];
-  await page.route('http://127.0.0.1:7341/bluetooth/**', (route: Route) => {
+  await page.route('http://127.0.0.1:7341/bluetooth/**', route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (request.method() === 'POST') {

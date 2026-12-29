@@ -17,7 +17,7 @@ const MAX_SPEAKERS = 20;
 type Stored = { legacy: unknown[] } | { byPerson: Record<string, unknown> };
 
 function readStored(): Stored {
-  const stored: unknown = parseJson(localStorage.getItem(KEY) ?? '{}');
+  const stored = parseJson(localStorage.getItem(KEY) ?? '{}');
   if (Array.isArray(stored)) return { legacy: stored };
   return { byPerson: stored && typeof stored === 'object' ? (stored as Record<string, unknown>) : {} };
 }

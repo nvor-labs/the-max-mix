@@ -160,4 +160,4 @@ export function musixmatchSource(now: () => number = monotonicNow): LyricsSource
   };
 }
 
-export const musixmatch: LyricsSource = musixmatchSource();
+export const musixmatch = musixmatchSource();

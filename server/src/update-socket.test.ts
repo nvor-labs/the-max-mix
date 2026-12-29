@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import { attachUpdateSocket } from './update-socket.ts';
 import type { Update } from './update-socket.ts';
-import type { Send } from './update.ts';
 
 const ORIGIN = 'https://the-max-mix.countdown.build';
 const servers: Server[] = [];
@@ -42,7 +41,7 @@ function listen(url: string, origin: string | null = ORIGIN) {
 
 describe('the update WebSocket', () => {
   it('streams what the update sends, then closes', async () => {
-    const url = await start((send: Send) => {
+    const url = await start(send => {
       send({ type: 'status', state: 'installing' });
       send({ type: 'log', line: '2026-11-04T20:00:00+0000 kiosk-update[1]: Update progress: 10% Checking' });
       send({ type: 'status', state: 'done', message: 'Nothing needed a restart.' });

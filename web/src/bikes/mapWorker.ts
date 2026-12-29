@@ -4,4 +4,4 @@
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 
 /** Where the app serves MapLibre's worker. */
-export const MAP_WORKER_URL: string = workerUrl;
+export const MAP_WORKER_URL = workerUrl;
