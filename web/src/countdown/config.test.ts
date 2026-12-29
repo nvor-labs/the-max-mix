@@ -140,7 +140,9 @@ describe('serverClient', () => {
     localStorage.setItem('maxmix.deviceId', fixture.device_id);
     localStorage.setItem('maxmix.deviceSecret', SECRET);
     const renewals = () =>
-      vi.mocked(fetch).mock.calls.filter(([input]) => (input as URL).href.endsWith('/api/devices/oauth-client'));
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(([input]) => input instanceof URL && input.href.endsWith('/api/devices/oauth-client'));
     await loadDeviceConfig();
     await loadDeviceConfig();
     expect(renewals()).toHaveLength(1);
