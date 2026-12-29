@@ -4,9 +4,14 @@
 // in a root-only file. The key never passes through the browser or kiosk-server, and is never logged: the journal is
 // readable by the kiosk user and its lines are sent in health reports. The key is not pre-approved, so the node then
 // waits for the admin's approval in Tailscale's console.
+// It asks with an access token of the Pi's client on the production server, which kiosk-server keeps beside the
+// identity (oauth-client.ts) and this exchanges at production's Pocket ID itself, and with the identity's secret while
+// there is no client or no token can be had (device-auth.ts). Neither is ever logged.
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { deviceAuth, deviceAuthFromFile } from './device-auth.ts';
+import type { SendAsDevice } from './device-auth.ts';
 import { useJournalPriorities } from './journal.ts';
 import { REGISTRY_API, REGISTRY_FILE, registryFile } from './registry.ts';
 import type { RegistryIdentity } from './registry.ts';
@@ -27,17 +32,26 @@ const RUNTIME_DIR = '/run/kiosk-tailscale-join';
 export type KeyAnswer = { key: string } | { status: number } | { error: 'unreachable' | 'no-key' };
 
 /**
- * Asks the registry for an auth key (POST /api/devices/tailscale/key, 200 {"key"}). Any other answer is its status:
- * 401 unknown secret, 409 not a paired touchscreen, 429 throttled, 502 Tailscale failed, 503 or 404 not set up there.
+ * Asks the registry for an auth key (POST /api/devices/tailscale/key, 200 {"key"}), as `sendAsDevice` sends it: the
+ * helper's own (joinIO) asks with a token of the Pi's production client, and with the secret while there is no client or
+ * no token can be had; with none given, always with the secret. Only a 401 is asked again, and that one made no key.
+ * Any other answer is its status: 401 unknown device (once the secret got one too), 409 not a paired touchscreen, 429
+ * throttled, 502 Tailscale failed, 503 or 404 not set up there.
  */
-export async function requestKey(secret: string, request: typeof fetch = fetch): Promise<KeyAnswer> {
+export async function requestKey(
+  secret: string,
+  request: typeof fetch = fetch,
+  sendAsDevice: SendAsDevice = deviceAuth()
+): Promise<KeyAnswer> {
   try {
-    const response = await request(`${REGISTRY_API}/api/devices/tailscale/key`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${secret}` },
-      redirect: 'error',
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
-    });
+    const response = await sendAsDevice(REGISTRY_API, secret, bearer =>
+      request(`${REGISTRY_API}/api/devices/tailscale/key`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${bearer}` },
+        redirect: 'error',
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
+      })
+    );
     if (response.status !== 200) return { status: response.status };
     const key = ((await response.json()) as { key?: unknown } | null)?.key;
     return typeof key === 'string' && key !== '' ? { key } : { error: 'no-key' };
@@ -161,22 +175,28 @@ export async function join(io: JoinIO): Promise<number> {
   return 1;
 }
 
+const log = (line: string) => {
+  console.log(line);
+};
+
+const warn = (line: string) => {
+  console.warn(line);
+};
+
 /** The real Pi. */
 function joinIO(): JoinIO {
   const run = runCommand;
+  // The production client's tokens, from the file kiosk-server keeps: this runs without that service.
+  const sendAsDevice = deviceAuthFromFile({ log, warn });
   return {
     identity: registryFile(REGISTRY_FILE).read,
     state: () => backendState(run),
-    requestKey: secret => requestKey(secret),
+    requestKey: secret => requestKey(secret, fetch, sendAsDevice),
     keyFile: keyFile(process.env['RUNTIME_DIRECTORY'] ?? RUNTIME_DIR),
     up: file => tailscaleUp(file, run),
     sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
-    log: line => {
-      console.log(line);
-    },
-    warn: line => {
-      console.warn(line);
-    }
+    log,
+    warn
   };
 }
 

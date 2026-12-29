@@ -1,8 +1,10 @@
 # Joins the owner's tailnet by itself (kiosk-tailscale-join.ts): with the identity the setup's pairing handed over, it
-# asks the production countdown-server for a short-lived auth key and runs `tailscale up`. Started by kiosk-server once
-# the Pi is paired (POST /registry, which polkit lets the kiosk user start) and by 50-kiosk-online when the network
-# comes up; a Pi that is not paired, or is on the tailnet already, ends at once. The node then waits for the admin's
-# approval in Tailscale's console. Requisite: with KIOSK_TAILSCALE=off tailscaled does not run, and neither does this.
+# asks the production countdown-server for a short-lived auth key and runs `tailscale up`. It asks with an access token
+# of the Pi's OAuth client there once kiosk-server keeps one, which it gets from production's Pocket ID, and with the
+# identity's secret until then. Started by kiosk-server once the Pi is paired (POST /registry, which polkit lets the
+# kiosk user start) and by 50-kiosk-online when the network comes up; a Pi that is not paired, or is on the tailnet
+# already, ends at once. The node then waits for the admin's approval in Tailscale's console. Requisite: with
+# KIOSK_TAILSCALE=off tailscaled does not run, and neither does this.
 [Unit]
 Description=Join the owner's tailnet
 After=tailscaled.service
@@ -16,8 +18,11 @@ RuntimeDirectoryMode=0700
 UMask=0077
 ExecStart=/usr/local/lib/the-max-mix/app-node kiosk-tailscale-join.ts
 TimeoutStartSec=3min
-# It reads the pairing in the kiosk user's home and the app on /data, talks to tailscaled over its socket and to
-# countdown-server, and writes only in the folder above.
+# It reads the pairing and the OAuth client in the kiosk user's home (registry.json and oauth-client.json, in one
+# folder) and the app on /data, talks to tailscaled over its socket, to countdown-server and to its Pocket ID
+# (api.countdown.run and id.countdown.run), and writes only in the folder above. Nothing below hides /home
+# (ProtectSystem=strict leaves it readable, and there is no ProtectHome=) or limits the hosts (no IPAddressAllow=):
+# whoever adds either has to let those two files and those two hosts through.
 # cspell:ignore Tunables
 ProtectSystem=strict
 PrivateTmp=yes

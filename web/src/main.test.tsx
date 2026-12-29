@@ -6,8 +6,18 @@ vi.mock('./App', () => ({
   default: ({ isSettingUp }: { isSettingUp: boolean }) => <p>{isSettingUp ? 'the setup' : 'the app'}</p>
 }));
 vi.mock('./countdown/registration', () => ({
-  needsSetup: vi.fn(() => false)
+  needsSetup: vi.fn(() => false),
+  isSeedFromProdPending: vi.fn(() => false),
+  matchIdentityToApi: vi.fn(),
+  restoreSetupDone: vi.fn(() => Promise.resolve()),
+  shareIdentity: vi.fn(() => Promise.resolve()),
+  shareOAuthClients: vi.fn(() => Promise.resolve())
 }));
+// What a kiosk starts beside the app, none of which these tests are about.
+vi.mock('./countdown/health', () => ({ startHealthReports: vi.fn() }));
+vi.mock('./countdown/soloist', () => ({ startSoloistPerson: vi.fn() }));
+vi.mock('./utils/handover', () => ({ startHandover: vi.fn(), takeHandover: vi.fn(() => Promise.resolve()) }));
+vi.mock('./utils/kioskWatch', () => ({ startKioskWatch: vi.fn() }));
 
 describe('main', () => {
   beforeEach(() => {
@@ -18,6 +28,11 @@ describe('main', () => {
   afterEach(() => {
     document.body.replaceChildren();
     document.head.querySelector('meta[name="kiosk-name"]')?.remove();
+    document.documentElement.classList.remove('hide-cursor');
+    history.replaceState(null, '', '/');
+    localStorage.clear();
+    sessionStorage.clear();
+    vi.clearAllMocks();
   });
 
   it('renders the app', async () => {
@@ -48,5 +63,23 @@ describe('main', () => {
     vi.mocked(registration.needsSetup).mockReturnValueOnce(true);
     await import('./main');
     expect(await screen.findByText('the setup')).toBeInTheDocument();
+  });
+
+  it("on the kiosk, gets the Pi the device's OAuth client at every start, once the kiosk has its identity", async () => {
+    history.replaceState(null, '', '/?kiosk=1');
+    const registration = await import('./countdown/registration');
+    await import('./main');
+    expect(await screen.findByText('the app')).toBeInTheDocument();
+    expect(registration.shareOAuthClients).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(registration.shareOAuthClients).mock.invocationCallOrder[0]).toBeGreaterThan(
+      vi.mocked(registration.matchIdentityToApi).mock.invocationCallOrder[0] ?? Infinity
+    );
+  });
+
+  it('asks nothing of a Pi in a browser that is not the kiosk', async () => {
+    const registration = await import('./countdown/registration');
+    await import('./main');
+    expect(await screen.findByText('the app')).toBeInTheDocument();
+    expect(registration.shareOAuthClients).not.toHaveBeenCalled();
   });
 });

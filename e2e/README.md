@@ -50,7 +50,9 @@ opens Settings on a section; `spotify-tab.ts` opens the app (which starts on the
 both the kiosk and its owner's phone follow: `fake-phone.ts` serves a second page the phone's half of the wizard
 (`web/src/wizard/`, built into `web/dist-wizard` by `npm run build`) from the fake settings site, with the routes it
 asks answered from that setup and from `fake-wizard.ts`: countdown-api's own examples of those routes
-(`setup_wizard.json` and `locate.json`), which the wizard's unit and visual tests answer with too.
+(`setup_wizard.json` and `locate.json`), which the wizard's unit and visual tests answer with too. `fake-countdown.ts`'s
+`fakeOAuthClient` is the server's making of a kiosk's OAuth client (countdown-api's `device_oauth_client.json`), which
+the kiosk in `registration.spec.ts` asks for until it is owned, and hands to a fake of the Pi's `/oauth` routes there.
 
 ## Screenshots: the visual tests
 

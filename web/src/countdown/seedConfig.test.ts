@@ -8,6 +8,7 @@ import { seedConfigFromProduction } from './seedConfig';
 
 const RUN = 'https://api.countdown.run';
 const BUILD = 'https://api.countdown.build';
+const PI = 'http://127.0.0.1:7341';
 const SECRET = 'beta-secret';
 
 // A new device on the dev server, with its defaults: production's config differs from it in a few sections only.
@@ -44,15 +45,18 @@ interface Saved {
 
 /**
  * The dev server: its config and version, which each section saved moves on, as countdown-server's PUT does. `refuse`
- * answers a section's save with that status instead.
+ * answers a section's save with that status instead. `token` is the one the Pi keeps for the dev server's device,
+ * which every call then carries in place of the secret.
  */
 function devServer({
   config = DEV,
-  refuse = {}
-}: { config?: TouchscreenConfig; refuse?: Record<string, number> } = {}) {
+  refuse = {},
+  token = null
+}: { config?: TouchscreenConfig; refuse?: Record<string, number>; token?: string | null } = {}) {
   let current: TouchscreenConfig = structuredClone(config);
   let version = 1;
   const saved: Saved[] = [];
+  const origins = new Set<string>();
   const reply = (status: number, body?: unknown) =>
     new Response(body === undefined ? null : JSON.stringify(body), {
       status,
@@ -60,8 +64,13 @@ function devServer({
     });
   const fetch = vi.fn((input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init);
-    expect(request.headers.get('Authorization')).toBe(`Bearer ${SECRET}`);
-    const { pathname } = new URL(request.url);
+    const { origin, pathname, search } = new URL(request.url);
+    origins.add(origin);
+    if (origin === PI) {
+      expect(pathname + search).toBe(`/oauth/token?api=${encodeURIComponent(BUILD)}`);
+      return Promise.resolve(token ? Response.json({ accessToken: token }) : new Response(null, { status: 404 }));
+    }
+    expect(request.headers.get('Authorization')).toBe(`Bearer ${token ?? SECRET}`);
     if (pathname === '/api/devices/config' && request.method === 'GET') return Promise.resolve(reply(200, current));
     const section = /^\/api\/devices\/config\/(\w+)$/.exec(pathname)?.[1];
     if (!section || request.method !== 'PUT') return Promise.resolve(reply(404));
@@ -76,7 +85,7 @@ function devServer({
     });
   });
   vi.stubGlobal('fetch', fetch);
-  return { fetch, saved, config: () => current };
+  return { fetch, saved, origins, config: () => current };
 }
 
 beforeEach(() => {
@@ -90,6 +99,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  history.replaceState(null, '', '/');
 });
 
 describe('seedConfigFromProduction', () => {
@@ -106,6 +116,23 @@ describe('seedConfigFromProduction', () => {
     expect(seeded).toEqual(PRODUCTION);
     expect(cachedDeviceConfig()).toEqual(PRODUCTION);
     expect(isSeedFromProdPending()).toBe(false);
+  });
+
+  it('reads and writes the dev server with the token the Pi keeps for its device there, and asks production nothing', async () => {
+    history.replaceState(null, '', '/?kiosk=1');
+    movedFromProduction();
+    const server = devServer({ token: 'a-dev-token' });
+    await expect(seedConfigFromProduction()).resolves.toEqual(PRODUCTION);
+    expect(server.saved).toHaveLength(4);
+    expect(server.origins).toEqual(new Set([PI, BUILD]));
+  });
+
+  it('copies with the secret on a kiosk whose Pi has no client for the dev server', async () => {
+    history.replaceState(null, '', '/?kiosk=1');
+    movedFromProduction();
+    const server = devServer();
+    await expect(seedConfigFromProduction()).resolves.toEqual(PRODUCTION);
+    expect(server.saved).toHaveLength(4);
   });
 
   it('leaves the weather without a place, the notice board without a postcode, and sections production never had', async () => {

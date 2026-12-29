@@ -28,9 +28,13 @@ function stream() {
   };
 }
 
-/** A client whose fetch answers each call with the next of `answers` (a stream or a status). */
-function feedClient(answers: (ReturnType<typeof stream> | number)[]) {
+/**
+ * A client whose fetch answers each call with the next of `answers` (a stream or a status). `tokens` are what the Pi
+ * answers each time it is asked for the kiosk's token, in turn ('' for none); without them the client has no token.
+ */
+function feedClient(answers: (ReturnType<typeof stream> | number)[], tokens?: string[]) {
   const calls: { url: string; init: RequestInit | undefined }[] = [];
+  const token = vi.fn<() => Promise<string>>(() => Promise.resolve(tokens?.shift() ?? ''));
   const fetch = vi.fn((input: string | URL | Request, init?: RequestInit) => {
     calls.push({ url: input instanceof Request ? input.url : input.toString(), init });
     const answer = answers.shift();
@@ -43,7 +47,9 @@ function feedClient(answers: (ReturnType<typeof stream> | number)[]) {
     return Promise.resolve(new Response(answer.body, { headers: { 'Content-Type': 'text/event-stream' } }));
   });
   const client: Client = { baseUrl: 'https://api.countdown.build', secret: 'device-secret', fetch };
-  return { client, calls, fetch };
+  /** Who each stream was asked for as, in turn. */
+  const bearers = () => calls.map(call => new Headers(call.init?.headers).get('Authorization'));
+  return { client: tokens ? { ...client, token } : client, calls, fetch, token, bearers };
 }
 
 function listen() {
@@ -182,6 +188,53 @@ describe('openFeed', () => {
 
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(statuses).toEqual(['down', 'open']);
+    close();
+  });
+
+  it("opens each stream with the kiosk's token, asked for anew before every connection", async () => {
+    vi.useFakeTimers();
+    const first = stream();
+    const { client, fetch, token, bearers } = feedClient([first, stream()], ['a-token', 'the-next-token']);
+    const { statuses, handlers } = listen();
+    const close = openFeed(client, handlers);
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(bearers()).toEqual(['Bearer a-token']);
+    // The server ends the stream (its ten minutes are up), and the token's hour may be up by the next.
+    first.end();
+    await vi.advanceTimersByTimeAsync(3000);
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(bearers()).toEqual(['Bearer a-token', 'Bearer the-next-token']);
+    expect(token).toHaveBeenCalledTimes(2);
+    expect(statuses).toEqual(['open', 'open']);
+    close();
+  });
+
+  it('opens the stream with the secret while the Pi has no token, and does not ask twice when that is refused', async () => {
+    vi.useFakeTimers();
+    const { client, fetch, token, bearers } = feedClient([401, stream()], ['', '']);
+    const { statuses, handlers } = listen();
+    const close = openFeed(client, handlers);
+
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(token).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(bearers()).toEqual(['Bearer device-secret', 'Bearer device-secret']);
+    expect(statuses).toEqual(['down', 'open']);
+    close();
+  });
+
+  it('takes a token given as text, as the generated client does', async () => {
+    const { client, bearers } = feedClient([stream()]);
+    const { statuses, handlers } = listen();
+    const close = openFeed({ ...client, token: 'a-fixed-token' }, handlers);
+    await vi.waitFor(() => {
+      expect(statuses).toEqual(['open']);
+    });
+    expect(bearers()).toEqual(['Bearer a-fixed-token']);
     close();
   });
 

@@ -4,8 +4,12 @@
 // lights never comes from the page; anything not on it is refused here, since Home Assistant lets an ordinary user
 // switch every entity. This follows the allowed lights while it is signed in, and tells the app of each change (GET
 // /lights/events), so its buttons stay right when a light is switched some other way.
+// The config is read with one of the screen's access tokens once it has a client on that server, and with the device
+// secret while it has none or no token can be had (device-auth.ts). Neither is ever logged.
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { COUNTDOWN_APIS } from './app-files.ts';
+import { deviceAuth } from './device-auth.ts';
+import type { SendAsDevice } from './device-auth.ts';
 import {
   AccessTokens,
   applyEntityEvent,
@@ -25,6 +29,7 @@ import type {
   SessionStore,
   TokenResult
 } from './home-assistant.ts';
+import type { GetBearerToken } from './oauth-client.ts';
 import { monotonicNow } from './watchdog.ts';
 
 const FETCH_TIMEOUT_MS = 15_000;
@@ -102,21 +107,31 @@ export function validConfigRequest(
 /** The config's lights; null when the config has none; `failed` when the config could not be read. */
 export type FetchConfig = (request: ConfigRequest) => Promise<LightsConfig | null | 'failed'>;
 
-/** Reads the kiosk's config from countdown-server (GET /api/devices/config) for its lights. */
-export const fetchLightsConfig: FetchConfig = async ({ server, secret }) => {
+/**
+ * Reads the kiosk's config from countdown-server (GET /api/devices/config) for its lights, as `sendAsDevice` sends it:
+ * with a token while the screen has a client on that server, else with the device secret, which is all it sends when
+ * none is given.
+ */
+export async function fetchLightsConfig(
+  { server, secret }: ConfigRequest,
+  sendAsDevice: SendAsDevice = deviceAuth()
+): ReturnType<FetchConfig> {
+  const url = new URL('/api/devices/config', server);
   try {
-    const response = await fetch(new URL('/api/devices/config', server), {
-      headers: { Authorization: `Bearer ${secret}` },
-      redirect: 'error',
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
-    });
+    const response = await sendAsDevice(server, secret, bearer =>
+      fetch(url, {
+        headers: { Authorization: `Bearer ${bearer}` },
+        redirect: 'error',
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
+      })
+    );
     if (!response.ok) return 'failed';
     const config = (await response.json()) as { lights?: unknown } | null;
     return parseLightsConfig(config?.lights);
   } catch {
     return 'failed';
   }
-};
+}
 
 /** What to do to a light: turn it on or off, or on at a brightness (1 to 100 percent), a colour, or both. */
 export interface SetRequest {
@@ -192,11 +207,18 @@ export interface LightsOptions {
   follow: Follow;
   call: CallService;
   fetchConfig?: FetchConfig;
+  /**
+   * The screen's access tokens (oauth-client.ts's getBearerToken). With it, the config is read with a token while the
+   * screen has a client on the request's server; without it, or with no client there, with the device secret.
+   */
+  getBearerToken?: GetBearerToken | undefined;
   exchange?: (url: string, clientId: string, code: string) => Promise<TokenResult>;
   refresh?: (session: Session) => Promise<TokenResult>;
   retryMs?: number;
   /** A monotonic clock (monotonicNow), which times a sign-in. */
   now?: () => number;
+  /** Hears when the config is read with the secret although the screen has a client (device-auth.ts). */
+  warn?: (line: string) => void;
 }
 
 /** Who signs in, as Home Assistant's login knows an app: its address, and where on it the login comes back to. */
@@ -215,7 +237,7 @@ const UNKNOWN: Entity = { s: 'unavailable', a: {} };
 
 /** The kiosk's lights: the allowed ones, their states while signed in, and switching them. */
 export class Lights {
-  readonly #options: Required<LightsOptions>;
+  readonly #options: Required<Omit<LightsOptions, 'getBearerToken' | 'warn'>>;
   readonly #listeners = new Set<(status: LightsStatus) => void>();
   readonly #entities = new Map<string, Entity>();
   #config: LightsConfig | null = null;
@@ -229,9 +251,22 @@ export class Lights {
   /** Counts the starts, so what an earlier one was waiting for is dropped when it arrives. */
   #run = 0;
 
-  constructor(options: LightsOptions) {
+  constructor({
+    getBearerToken,
+    warn = line => {
+      console.warn(line);
+    },
+    ...options
+  }: LightsOptions) {
+    const sendAsDevice = deviceAuth({
+      getBearerToken,
+      onFallback: (line, reason) => {
+        // Whoever hands the tokens out says so itself when Pocket ID cannot be reached, as when the Pi is offline.
+        if (reason !== 'unreachable') warn(`lights: ${line}`);
+      }
+    });
     this.#options = {
-      fetchConfig: fetchLightsConfig,
+      fetchConfig: request => fetchLightsConfig(request, sendAsDevice),
       exchange: exchangeCode,
       refresh: refreshAccess,
       retryMs: RETRY_MS,
