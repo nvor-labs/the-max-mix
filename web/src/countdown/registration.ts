@@ -620,10 +620,10 @@ function credentialsOn(api: string): DeviceCredentials | null {
 /**
  * Gets the Pi the client of the kiosk's device on `api` from the server: asks the server for it, which makes it when
  * it has none (or no longer has it), and hands the answer to the Pi, which keeps it in place of any it had and drops
- * that one's token. For a Pi with no client for the API, or one whose client Pocket ID refuses. The server is asked at
- * most once in CLIENT_RENEWAL_INTERVAL_MS for an API, and calls in that time share the one asking. Nothing comes of a
- * failure (nobody owns the screen, the server or the Pi can't be reached): the kiosk carries on with its secret, and
- * the next call after the interval, or the next start, asks again.
+ * that one's token. For a Pi with no client for the API, or one whose client Pocket ID refuses or the server doesn't
+ * know. The server is asked at most once in CLIENT_RENEWAL_INTERVAL_MS for an API, and calls in that time share the one
+ * asking. Nothing comes of a failure (nobody owns the screen, the server or the Pi can't be reached): the kiosk carries
+ * on with its secret, and the next call after the interval, or the next start, asks again.
  */
 function renewOAuthClient(api: string): Promise<void> {
   const last = renewals.get(api);
@@ -660,7 +660,7 @@ export async function kioskAccessToken({
  * The screens' API as a kiosk someone owns: each call goes with its access token, and with its secret while it has
  * none. A call refused with a token (401) goes once more with a new one, as the server may have stopped taking the one
  * the Pi kept, and then with the secret, as the Pi's own calls do (server/src/device-auth.ts), so that a server that
- * takes no tokens still has the kiosk.
+ * takes no tokens still has the kiosk. The server is then asked for the client again too (renewOAuthClient).
  */
 export function kioskClient(api: string, secret: string): Client {
   return {
@@ -680,7 +680,10 @@ export function kioskClient(api: string, secret: string): Client {
       const token = await kioskAccessToken({ refresh: true, api });
       if (!token) return askAgain(secret, first);
       const second = await askAgain(token, first);
-      return second.status === 401 ? askAgain(secret, second) : second;
+      if (second.status !== 401) return second;
+      // Pocket ID has the client and the server doesn't know it, as after its database was put back: it makes it again.
+      void renewOAuthClient(api);
+      return askAgain(secret, second);
     }
   };
 }

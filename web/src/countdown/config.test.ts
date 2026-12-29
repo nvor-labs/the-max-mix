@@ -134,6 +134,23 @@ describe('serverClient', () => {
     expect(askedWithNone).toEqual(['GET old', `GET ${SECRET}`]);
   });
 
+  it('asks the server for the client again, once a minute at most, when it refuses tokens Pocket ID gives for it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    refuse(['old', 'new'], 'old', 'new');
+    localStorage.setItem('maxmix.deviceId', fixture.device_id);
+    localStorage.setItem('maxmix.deviceSecret', SECRET);
+    const renewals = () =>
+      vi.mocked(fetch).mock.calls.filter(([input]) => (input as URL).href.endsWith('/api/devices/oauth-client'));
+    await loadDeviceConfig();
+    await loadDeviceConfig();
+    expect(renewals()).toHaveLength(1);
+    expect(new Headers(renewals()[0]?.[1]?.headers).get('Authorization')).toBe(`Bearer ${SECRET}`);
+    vi.setSystemTime(Date.now() + registration.CLIENT_RENEWAL_INTERVAL_MS);
+    await loadDeviceConfig();
+    expect(renewals()).toHaveLength(2);
+    vi.useRealTimers();
+  });
+
   it("takes the server's word for it when it refuses the secret", async () => {
     const asked = refuse(['old', 'new', SECRET], 'old', 'new');
     await expect(loadDeviceConfig()).resolves.toBeNull();
