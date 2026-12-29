@@ -294,7 +294,7 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
     claude: {
       turn: turn => {
         claudeTurns.push(turn);
-        if (turn.said === 'no key') return Promise.reject(new GuideError('no-key', 'no key'));
+        if (turn.said === 'too soon') return Promise.reject(new GuideError('unregistered', 'not yet'));
         if (turn.said === 'offline') return Promise.reject(new GuideError('failed', 'unreachable'));
         return Promise.resolve({ say: 'Scan the code.', chips: ['Done'] });
       }
@@ -631,31 +631,37 @@ describe('POST /soloist/person', () => {
 });
 
 describe('POST /claude/turn', () => {
+  const device = { server: 'https://api.countdown.run', secret: 'ab'.repeat(32) };
+
   it('passes on what the person said, and answers what Claude says', async () => {
     const { deps, claudeTurns } = fakes();
     const base = await start(deps);
-    const response = await post(base, '/claude/turn', { body: { start: true, said: ' Hi ' } });
+    const response = await post(base, '/claude/turn', { body: { ...device, start: true, said: ' Hi ' } });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ say: 'Scan the code.', chips: ['Done'] });
-    expect((await post(base, '/claude/turn')).status).toBe(200);
+    expect((await post(base, '/claude/turn', { body: device })).status).toBe(200);
     expect(claudeTurns).toEqual([
-      { start: true, said: 'Hi' },
-      { start: false, said: null }
+      { device, start: true, said: 'Hi' },
+      { device, start: false, said: null }
     ]);
   });
 
-  it('says when there is no key and when Claude could not be reached', async () => {
+  it('says when countdown-server does not know the kiosk yet and when Claude could not be reached', async () => {
     silence('warn');
     const base = await start(fakes().deps);
-    expect((await post(base, '/claude/turn', { body: { said: 'no key' } })).status).toBe(503);
-    expect((await post(base, '/claude/turn', { body: { said: 'offline' } })).status).toBe(502);
+    expect((await post(base, '/claude/turn', { body: { ...device, said: 'too soon' } })).status).toBe(409);
+    expect((await post(base, '/claude/turn', { body: { ...device, said: 'offline' } })).status).toBe(502);
   });
 
-  it('refuses a bad body, and another origin', async () => {
+  it('refuses a bad body, a server the secret must not go to, and another origin', async () => {
     const { deps, claudeTurns } = fakes();
     const base = await start(deps);
-    expect((await post(base, '/claude/turn', { body: { said: 5 } })).status).toBe(400);
-    const elsewhere = await post(base, '/claude/turn', { origin: 'https://evil.example', body: { said: 'Hi' } });
+    const bad = [{ said: 5 }, { server: 'https://evil.example' }, { secret: 'short' }];
+    const answers = await Promise.all(
+      bad.map(change => post(base, '/claude/turn', { body: { ...device, ...change } }))
+    );
+    expect(answers.map(answer => answer.status)).toEqual([400, 400, 400]);
+    const elsewhere = await post(base, '/claude/turn', { origin: 'https://evil.example', body: device });
     expect(elsewhere.status).toBe(403);
     expect(claudeTurns).toEqual([]);
   });

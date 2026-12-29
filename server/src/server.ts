@@ -14,9 +14,10 @@ import { BluetoothMonitor } from './bluetooth-monitor.ts';
 import { Bluetooth } from './bluetooth.ts';
 import { Camera } from './camera.ts';
 import { isAnsweringPing } from './classic-ping.ts';
-import { Guide } from './claude/guide.ts';
+import { claudeThroughServer, Guide } from './claude/guide.ts';
 import { readPage } from './claude/page.ts';
 import type { Deps } from './deps.ts';
+import { deviceAuth } from './device-auth.ts';
 import { handoverFile } from './handover.ts';
 import { errorJournal, readHealthReport, reportedFile, updateJournal } from './health-report.ts';
 import { callService, followEntities, sessionFile } from './home-assistant.ts';
@@ -191,6 +192,13 @@ export function serveSpeakers(
     call: callService(),
     getBearerToken: oauth.getBearerToken
   });
+  const claudeAuth = deviceAuth({
+    getBearerToken: oauth.getBearerToken,
+    onFallback: line => {
+      console.warn(`Claude: ${line}`);
+    }
+  });
+  const claude = new Guide({ readPage: () => readPage(), send: claudeThroughServer(claudeAuth) });
   const soloist = new SoloistBridge();
   const soloistPlayer = new SoloistPlayer({
     stateDir: deps.soloistStateDir,
@@ -284,7 +292,7 @@ export function serveSpeakers(
     },
     soloist: request => soloistPlayer.play(request),
     stopSoloist: () => soloistPlayer.stop(),
-    claude: new Guide({ readPage: () => readPage() }),
+    claude,
     lights: {
       configure: request => lights.configure(request),
       status: () => lights.status(),

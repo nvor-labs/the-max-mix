@@ -102,14 +102,13 @@ Nothing else starts wayvnc. Its package enables a server of its own, which liste
 `/data/the-max-mix/kiosk.env` holds what differs from one Pi to the next, as `KEY=value` lines (a systemd
 `EnvironmentFile`). Every key may be missing.
 
-| Key                 | Read by                                       | Meaning                                             |
-| ------------------- | --------------------------------------------- | --------------------------------------------------- |
-| `KIOSK_SSH`         | ssh.service (drop-in)                         | `off` keeps sshd from starting                      |
-| `KIOSK_TAILSCALE`   | tailscaled.service (drop-in)                  | `off` keeps Tailscale from starting                 |
-| `KIOSK_ROTATION`    | kiosk.service, `screen-setup.ts --rotation`   | 0, 90, 180 or 270, for a screen it does not know    |
-| `KIOSK_SCALE`       | kiosk.service, `screen-setup.ts --scale`      | Such as 1.5, for a screen it does not know          |
-| `KIOSK_VIDEO_MODE`  | kiosk.service, `screen-setup.ts --video-mode` | Such as 1280x800@60, for a screen with a wrong EDID |
-| `ANTHROPIC_API_KEY` | kiosk-server (`claude/guide.ts`)              | A Claude API key, for a setup guided by Claude      |
+| Key                | Read by                                       | Meaning                                             |
+| ------------------ | --------------------------------------------- | --------------------------------------------------- |
+| `KIOSK_SSH`        | ssh.service (drop-in)                         | `off` keeps sshd from starting                      |
+| `KIOSK_TAILSCALE`  | tailscaled.service (drop-in)                  | `off` keeps Tailscale from starting                 |
+| `KIOSK_ROTATION`   | kiosk.service, `screen-setup.ts --rotation`   | 0, 90, 180 or 270, for a screen it does not know    |
+| `KIOSK_SCALE`      | kiosk.service, `screen-setup.ts --scale`      | Such as 1.5, for a screen it does not know          |
+| `KIOSK_VIDEO_MODE` | kiosk.service, `screen-setup.ts --video-mode` | Such as 1280x800@60, for a screen with a wrong EDID |
 
 Tailscale needs no `sudo tailscale up` by hand: once the setup has paired the Pi, `kiosk-tailscale-join.service` asks
 the production countdown-server for a short-lived auth key and joins the owner's tailnet, where the node waits for
