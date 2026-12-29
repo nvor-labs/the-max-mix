@@ -183,8 +183,9 @@ talks is in [brief.md](src/claude/brief.md). The wizard under him is the ordinar
 - **The conversation** (`guide.ts`). Each `POST /claude/turn` sends the brief, the conversation so far, the screen as it
   is now and the answer the person tapped to the Claude API, and answers what Claude says and up to three answers to tap. `"start": true` begins a new one; it
   is kept in memory only.
-- **The key.** `ANTHROPIC_API_KEY` in the Pi's `kiosk.env` ([image/README.md](../image/README.md#the-pis-own-settings)).
-  Without one the request is answered 503.
+- **The key.** No kiosk has one. The call goes to countdown-server (`/api/devices/claude`) with the kiosk's own token or
+  device secret, which the app passes along, and countdown-server passes it on to Claude with its key. The request
+  answers 409 while countdown-server does not know the kiosk yet, and the app asks again.
 
 ## Bluetooth monitor
 
@@ -345,7 +346,7 @@ with what Spotify, a lyrics source or a URL says.
 | `POST /wifi/hotspot`                   | Starts the setup hotspot: name, password, address, QR codes                                                  |
 | `POST /wifi/hotspot/stop`              | Ends it and puts the earlier network back                                                                    |
 | `GET /wifi/hotspot`                    | `{"state": "running" \| "connected" \| "joining" \| "joined" \| "failed" \| "idle"}`                         |
-| `POST /claude/turn`                    | `{"said"?, "start"?}` to Claude: `{"say", "chips"}` ([The setup's guide](#the-setups-guide))                 |
+| `POST /claude/turn`                    | What Claude says next in the setup: `{"say", "chips"}` ([The setup's guide](#the-setups-guide))              |
 | `POST /oauth/client`                   | Keeps the screen's OAuth client on an API ([Tokens](#tokens-for-countdown-server); the local app only)       |
 | `GET /oauth/token?api=`                | `{"accessToken", "expiresAt"}` for that API (404: no client; 502: refused; 503: unreachable)                 |
 | `POST /oauth/reset`                    | Forgets the client on `{"api"}`                                                                              |

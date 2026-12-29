@@ -1,11 +1,13 @@
 // Claude as the guide through the kiosk's setup: a conversation in which every turn shows Claude what is on the screen
 // (page.ts) and what the person said, and answers what Claude says to them, with a few answers to tap. What Claude is
-// told to do is in brief.md.
+// told to do is in brief.md. The Claude API is called through countdown-server, which has the key: no kiosk has one.
 // The conversation is kept here rather than in the app, whose page reloads several times on the way through the setup.
 import { readFile } from 'node:fs/promises';
 import type { Message, MessageCreateParamsNonStreaming, MessageParam } from '@anthropic-ai/sdk/resources/messages';
 import { MAX_CHIPS } from '../../../shared/src/guide.ts';
 import type { GuideReply } from '../../../shared/src/guide.ts';
+import { deviceAuth } from '../device-auth.ts';
+import type { SendAsDevice } from '../device-auth.ts';
 import { describeError } from '../http.ts';
 import type { PageView } from './page.ts';
 
@@ -30,33 +32,71 @@ const REPLY_SCHEMA = {
   additionalProperties: false
 };
 
+/** The kiosk on countdown-server: the API's origin (oauth-client.ts's knownApi) and the device secret there. */
+interface GuideDevice {
+  server: string;
+  secret: string;
+}
+
 /** One turn, as the app asks for it. */
 export interface Turn {
+  device: GuideDevice;
   /** Forget what was said before: a new setup. */
   start: boolean;
   /** What the person said, or null when only the screen changed. */
   said: string | null;
 }
 
-/** Why Claude said nothing: the Pi has no API key, or the call failed. */
+/**
+ * Why Claude said nothing: countdown-server doesn't know the kiosk, which it registers with as the setup's first page
+ * after Wi-Fi opens, or the call failed.
+ */
 export class GuideError extends Error {
-  readonly reason: 'no-key' | 'failed';
+  readonly reason: 'unregistered' | 'failed';
 
-  constructor(reason: 'no-key' | 'failed', message: string) {
+  constructor(reason: 'unregistered' | 'failed', message: string) {
     super(message);
     this.reason = reason;
   }
 }
 
-type Send = (request: MessageCreateParamsNonStreaming) => Promise<Pick<Message, 'content' | 'stop_reason'>>;
+type Send = (
+  request: MessageCreateParamsNonStreaming,
+  device: GuideDevice
+) => Promise<Pick<Message, 'content' | 'stop_reason'>>;
 
-/** Sends the request with the Pi's own key, ANTHROPIC_API_KEY in kiosk.env. */
-export const sendToClaude: Send = async request => {
-  if (!process.env['ANTHROPIC_API_KEY']) throw new GuideError('no-key', 'The Pi has no ANTHROPIC_API_KEY');
-  // Loaded here because the library takes 30 MB of memory, which a kiosk that never asks Claude keeps.
-  const { default: Anthropic } = await import('@anthropic-ai/sdk');
-  return new Anthropic({ timeout: TIMEOUT_MS, maxRetries: 1 }).messages.create(request);
-};
+/**
+ * Sends the request to Claude through countdown-server (POST /api/devices/claude/v1/messages, sendClaudeMessage), as
+ * `sendAsDevice` sends it. The path is Anthropic's own under another base, so Anthropic's library makes the call.
+ */
+export function claudeThroughServer(sendAsDevice: SendAsDevice = deviceAuth()): Send {
+  return async (request, { server, secret }) => {
+    // Loaded here because the library takes 30 MB of memory, which a kiosk that never asks Claude keeps.
+    const { default: Anthropic, APIError } = await import('@anthropic-ai/sdk');
+    const client = new Anthropic({
+      baseURL: `${server}/api/devices/claude`,
+      // What the library wants to be given; each call goes with the bearer sendAsDevice has for it.
+      authToken: secret,
+      apiKey: null,
+      timeout: TIMEOUT_MS,
+      maxRetries: 1,
+      fetch: (url, init) =>
+        sendAsDevice(server, secret, bearer => {
+          const headers = new Headers(init?.headers);
+          headers.set('Authorization', `Bearer ${bearer}`);
+          return fetch(url, { ...init, headers, redirect: 'error' });
+        })
+    });
+    try {
+      return await client.messages.create(request);
+    } catch (error) {
+      if (error instanceof APIError && error.status === 401) {
+        throw new GuideError('unregistered', `${server} does not know this kiosk`);
+      }
+      throw error;
+    }
+  };
+}
 
 /** The page's words can't end the tags they are put in. */
 const escape = (text: string) => text.replaceAll('<', '&lt;');
@@ -88,7 +128,7 @@ export class Guide {
 
   constructor(options: { readPage: () => Promise<PageView>; send?: Send }) {
     this.#readPage = options.readPage;
-    this.#send = options.send ?? sendToClaude;
+    this.#send = options.send ?? claudeThroughServer();
   }
 
   async #page(): Promise<PageView | null> {
@@ -100,7 +140,7 @@ export class Guide {
     }
   }
 
-  async #take({ start, said }: Turn): Promise<GuideReply> {
+  async #take({ start, said, device }: Turn): Promise<GuideReply> {
     if (start) this.#messages = [];
     const messages: MessageParam[] = [
       ...this.#messages,
@@ -108,15 +148,18 @@ export class Guide {
     ];
     let answer: Awaited<ReturnType<Send>>;
     try {
-      answer = await this.#send({
-        model: MODEL,
-        max_tokens: MAX_TOKENS,
-        output_config: { effort: 'low', format: { type: 'json_schema', schema: REPLY_SCHEMA } },
-        // The brief and the conversation so far are the same on every turn, so only the new turn is paid for in full.
-        cache_control: { type: 'ephemeral' },
-        system: await readFile(BRIEF, 'utf8'),
-        messages
-      });
+      answer = await this.#send(
+        {
+          model: MODEL,
+          max_tokens: MAX_TOKENS,
+          output_config: { effort: 'low', format: { type: 'json_schema', schema: REPLY_SCHEMA } },
+          // The brief and the conversation so far are the same on every turn, so only the new turn is paid for in full.
+          cache_control: { type: 'ephemeral' },
+          system: await readFile(BRIEF, 'utf8'),
+          messages
+        },
+        device
+      );
     } catch (error) {
       throw error instanceof GuideError ? error : new GuideError('failed', describeError(error));
     }

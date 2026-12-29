@@ -1,13 +1,21 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deferred } from '../../test/deferred';
-import { SETTLE_MS } from '../../hooks/useClaudeGuide';
+import { stubRuntimeConfig } from '../../config/runtimeConfig';
+import { SETTLE_MS, UNREGISTERED_RETRY_MS } from '../../hooks/useClaudeGuide';
 import ClaudeGuide from './ClaudeGuide';
 
 const fetchMock = vi.fn<typeof fetch>();
 const says = (say: string, chips: string[] = []) => Promise.resolve(Response.json({ say, chips }));
-/** What the kiosk's service was asked, in order. */
-const turns = () => fetchMock.mock.calls.map(([, init]) => JSON.parse(init?.body as string) as unknown);
+const SERVER = 'https://api.countdown.build';
+/** What the kiosk's service was asked, in order, each with where the kiosk is registered. */
+const turns = () =>
+  fetchMock.mock.calls.map(([, init]) => {
+    const { server, secret, ...turn } = JSON.parse(init?.body as string) as Record<string, unknown>;
+    expect(server).toBe(SERVER);
+    expect(secret).toMatch(/^[0-9a-f]{64}$/);
+    return turn;
+  });
 const settle = () => act(() => vi.advanceTimersByTimeAsync(SETTLE_MS));
 const tap = async (name: string) => {
   fireEvent.click(screen.getByRole('button', { name }));
@@ -17,6 +25,7 @@ const tap = async (name: string) => {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal('fetch', fetchMock.mockReset());
+  stubRuntimeConfig('countdownApi', SERVER);
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -83,7 +92,7 @@ describe('ClaudeGuide', () => {
   it('sleeps when he can’t be reached, and a tap asks him again', async () => {
     fetchMock
       .mockRejectedValueOnce(new Error('no service'))
-      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(new Response(null, { status: 502 }))
       .mockImplementationOnce(() => says('Morning.'));
     render(<ClaudeGuide scene="account" isNew />);
     await settle();
@@ -93,5 +102,15 @@ describe('ClaudeGuide', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Morning.');
     // The conversation starts with the first turn that got through.
     expect(turns()).toEqual([{ start: true }, { start: true }, { start: true }]);
+  });
+
+  it('asks again while countdown-server does not know the kiosk yet', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 409 })).mockImplementationOnce(() => says('Scan it.'));
+    render(<ClaudeGuide scene="account" isNew />);
+    await settle();
+    expect(screen.getByRole('img', { name: 'Claude is thinking' })).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(UNREGISTERED_RETRY_MS));
+    expect(screen.getByRole('status')).toHaveTextContent('Scan it.');
+    expect(turns()).toEqual([{ start: true }, { start: true }]);
   });
 });

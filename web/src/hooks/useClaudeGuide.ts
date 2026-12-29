@@ -1,21 +1,37 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { GuideReply } from '../../../shared/src/guide';
+import { deviceSecret } from '../countdown/registration';
+import { countdownApi } from '../countdown/server';
 import { KIOSK_SERVICE } from '../utils/kioskService';
 
 /** How long a new page of the setup gets to settle before Claude is shown it: some last only a moment. */
 export const SETTLE_MS = 700;
 
-async function takeTurn(turn: { start?: boolean; said?: string }): Promise<GuideReply | null> {
+/** How long to wait, and how often, while countdown-server doesn't know the kiosk yet (useRegistration). */
+export const UNREGISTERED_RETRY_MS = 2000;
+const UNREGISTERED_TRIES = 6;
+
+/** Asks the kiosk's service for a turn, which asks Claude through countdown-server; null when he could not be reached. */
+async function takeTurn(
+  turn: { start?: boolean; said?: string },
+  isCurrent: () => boolean,
+  triesLeft = UNREGISTERED_TRIES
+): Promise<GuideReply | null> {
+  const server = countdownApi();
+  if (!server) return null;
   try {
     const response = await fetch(`${KIOSK_SERVICE}/claude/turn`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(turn)
+      body: JSON.stringify({ server, secret: deviceSecret(), ...turn })
     });
-    return response.ok ? ((await response.json()) as GuideReply) : null;
+    if (response.ok) return (await response.json()) as GuideReply;
+    if (response.status !== 409 || triesLeft <= 1) return null;
   } catch {
     return null;
   }
+  await new Promise(resolve => setTimeout(resolve, UNREGISTERED_RETRY_MS));
+  return isCurrent() ? takeTurn(turn, isCurrent, triesLeft - 1) : null;
 }
 
 /**
@@ -36,7 +52,10 @@ export function useClaudeGuide(scene: string | null, isNew: boolean) {
     turnRef.current += 1;
     const turn = turnRef.current;
     setState('thinking');
-    const next = await takeTurn({ ...(shouldStartRef.current && { start: true }), ...(said && { said }) });
+    const next = await takeTurn(
+      { ...(shouldStartRef.current && { start: true }), ...(said && { said }) },
+      () => turn === turnRef.current
+    );
     if (next) shouldStartRef.current = false;
     if (turn !== turnRef.current) return;
     if (next) setReply(next);

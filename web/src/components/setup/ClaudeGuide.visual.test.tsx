@@ -28,6 +28,7 @@ describe('ClaudeGuide', () => {
     history.replaceState(null, '', '?kiosk=1');
     setClaudeSetup(true);
     stubRuntimeConfig('countdownServer', 'https://app.countdown.build');
+    stubRuntimeConfig('countdownApi', 'https://api.countdown.build');
     answerFetches(request => (request.url().endsWith('/claude/turn') ? { json: REPLY } : null));
     const screen = await render(<SetupWizard onFinished={() => {}} />);
     await screen.getByRole('button', { name: 'Start' }).click();

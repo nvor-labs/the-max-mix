@@ -86,7 +86,8 @@ THE MAX MIX is a client-only app: static files that run in the browser. The kios
   `qrcode-generator`, `ws` and `yaml`, and what they depend on) are installed with `npm ci` from a committed lockfile
   (`server/package-lock.json`, integrity-checked and watched by Renovate) with install scripts off.
 - **Claude.** `POST /claude/turn` sends what the kiosk's screen shows, as text, and the answer the person tapped to
-  Anthropic's API, with the key in the Pi's `kiosk.env`. It is answered to the app's origin alone, and is meant for the setup. What
+  Anthropic's API, through countdown-server, which has the API key: no kiosk holds one. The call goes with the kiosk's own token or
+  device secret, to a countdown-server's API alone. It is answered to the app's origin alone, and is meant for the setup. What
   is typed into a box is never read, only that it is filled in, the page's address goes without its query, and long
   strings of letters and digits are hidden (`server/src/claude/page.ts`). Claude can only answer: it has no tools, and
   nothing it says is run. The DevTools port the screen is read from (9222) is on 127.0.0.1, open to any program on the
