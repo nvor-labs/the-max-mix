@@ -1,18 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SetupStatus } from 'countdown-api';
+import oauthClient from '../../../vendor/countdown-api/src/countdown_api/fixtures/device_oauth_client.json';
 import touchscreen from '../../../vendor/countdown-api/src/countdown_api/fixtures/touchscreen.json';
 import { SCOPES } from '../spotify/auth';
 import { stubRuntimeConfig } from '../config/runtimeConfig';
 import {
+  askForOAuthClient,
+  CLIENT_RENEWAL_INTERVAL_MS,
   deviceCredentials,
   deviceSecret,
   clearSeedFromProdPending,
   finishSetup,
   forgetRegistration,
   forgetSetupVerifier,
+  giveOAuthClient,
   hasProductionIdentity,
   isSeedFromProdPending,
   keepDeviceId,
+  kioskAccessToken,
   kioskScreen,
   matchIdentityToApi,
   needsSetup,
@@ -21,13 +26,15 @@ import {
   pairingToken,
   productionConfigSnapshot,
   registerScreen,
+  resetOAuthClient,
   restoreSetupDone,
   secretHash,
   sendSetupReport,
   setupStart,
   setupStatus,
   setupVerifier,
-  shareIdentity
+  shareIdentity,
+  shareOAuthClients
 } from './registration';
 import { countdownServer } from './server';
 
@@ -46,11 +53,32 @@ function answers(answer: Response | Error) {
     .mockImplementation(() => (answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer.clone())));
 }
 
+/** What a test's server and Pi answer one request with, by its address and method. */
+type Serve = (url: URL, method: string) => Response | Error;
+
+/** Where a request goes. */
+const addressOf = (input: RequestInfo | URL) => (input instanceof Request ? input.url : String(input));
+
+/** A fetch that answers each request as `serve` says, and keeps what it was asked as "METHOD address". */
+function serves(serve: Serve) {
+  const asked: string[] = [];
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+    const url = new URL(addressOf(input));
+    const method = init?.method ?? 'GET';
+    asked.push(`${method} ${url.href}`);
+    const answer = serve(url, method);
+    return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
+  });
+  return { asked, fetch };
+}
+
 function visit(search: string) {
   history.replaceState(null, '', `/${search}`);
 }
 
 beforeEach(() => {
+  // As a page just loaded: nothing kept, and no client asked for yet.
+  forgetRegistration();
   localStorage.clear();
   visit('');
   stubRuntimeConfig('countdownServer', 'https://countdown.build');
@@ -58,6 +86,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
@@ -506,6 +535,41 @@ describe('the setup on the server', () => {
     expect(JSON.parse(init?.body as string)).toEqual(touchscreen.setup_start);
   });
 
+  it('reports with the secret alone on the kiosk too while nobody owns it, whatever client the Pi keeps', async () => {
+    visit('?kiosk=1');
+    const secret = deviceSecret();
+    const { asked, fetch } = serves(url =>
+      Response.json(url.origin === 'http://127.0.0.1:7341' ? { accessToken: 'a-token' } : STATUS)
+    );
+    await sendSetupReport(touchscreen.setup_start);
+    await setupStatus();
+    expect(asked).toEqual([
+      'PUT https://api.countdown.build/api/devices/setup',
+      'GET https://api.countdown.build/api/devices/setup'
+    ]);
+    expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get('Authorization')).toBe(`Bearer ${secret}`);
+    expect(new Headers(fetch.mock.calls[1]?.[1]?.headers).get('Authorization')).toBe(`Bearer ${secret}`);
+  });
+
+  it("reports and asks with the kiosk's token once someone owns it, and with the secret while the Pi has none", async () => {
+    visit('?kiosk=1');
+    const secret = deviceSecret();
+    localStorage.setItem('maxmix.deviceId', '0a1b2c3d4e5f');
+    let hasClient = true;
+    const { fetch } = serves(url => {
+      if (url.origin !== 'http://127.0.0.1:7341') return Response.json(STATUS);
+      return hasClient ? Response.json({ accessToken: 'a-token' }) : new Response(null, { status: 404 });
+    });
+    const sentAs = () => new Headers(fetch.mock.calls.at(-1)?.[1]?.headers).get('Authorization');
+    expect(await sendSetupReport({ phone_paired: true })).toEqual(STATUS);
+    expect(sentAs()).toBe('Bearer a-token');
+    expect(await setupStatus()).toEqual(STATUS);
+    expect(sentAs()).toBe('Bearer a-token');
+    hasClient = false;
+    expect(await setupStatus()).toEqual(STATUS);
+    expect(sentAs()).toBe(`Bearer ${secret}`);
+  });
+
   it('answers null when the server cannot be told now', async () => {
     deviceSecret();
     answers(Response.json({ error: 'unknown device' }, { status: 401 }));
@@ -545,6 +609,473 @@ describe('the setup on the server', () => {
     expect(await setupStatus()).toBeNull();
     expect(await sendSetupReport({}, new AbortController().signal)).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+// The Pi's service, and what it answers with no client for an API.
+const PI = 'http://127.0.0.1:7341';
+const BUILD = 'https://api.countdown.build';
+const RUN = 'https://api.countdown.run';
+const tokenUrl = (api: string, refresh = false) =>
+  `${PI}/oauth/token?api=${encodeURIComponent(api)}${refresh ? '&refresh=1' : ''}`;
+const token = (accessToken: string) => Response.json({ accessToken, expiresAt: 1_800_000_000_000 });
+const noClient = () => new Response(null, { status: 404 });
+// Pocket ID won't have the client the Pi keeps, and Pocket ID gave the Pi no answer to go by.
+const refused = () => Response.json({ error: 'refused' }, { status: 502 });
+const unreachable = () => Response.json({ error: 'unreachable' }, { status: 503 });
+
+describe('askForOAuthClient', () => {
+  // countdown-api's example of every answer the route gives (device_oauth_client.json).
+  const { answers: ANSWERS, secret: SECRET } = oauthClient;
+  const CLIENT_ID = ANSWERS.created.answer.client_id;
+  const answered = (answer: { status: number; headers: Record<string, string>; answer?: object }) =>
+    answer.answer
+      ? Response.json(answer.answer, { status: answer.status, headers: answer.headers })
+      : new Response(null, { status: answer.status, headers: answer.headers });
+
+  it('asks with the secret and no body, and answers the client the server made', async () => {
+    const fetch = answers(answered(ANSWERS.created));
+    expect(await askForOAuthClient(SECRET)).toEqual({ state: 'created', api: BUILD, clientId: CLIENT_ID });
+    const [url, init] = fetch.mock.calls[0] ?? [];
+    expect((url as URL).href).toBe(`${BUILD}/api/devices/oauth-client`);
+    expect(init?.method).toBe('POST');
+    expect(init?.body).toBeUndefined();
+    expect(new Headers(init?.headers).get('Authorization')).toBe(`Bearer ${SECRET}`);
+  });
+
+  it('always asks with the secret, never a token, even once the Pi has one', async () => {
+    visit('?kiosk=1');
+    localStorage.setItem('maxmix.deviceId', oauthClient.device_id);
+    const { asked, fetch } = serves(url => (url.origin === PI ? token('a-token') : answered(ANSWERS.created)));
+    await askForOAuthClient(SECRET);
+    expect(asked).toEqual([`POST ${BUILD}/api/devices/oauth-client`]);
+    expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get('Authorization')).toBe(`Bearer ${SECRET}`);
+  });
+
+  it('reads each of the refusals', async () => {
+    answers(answered(ANSWERS.not_paired));
+    expect(await askForOAuthClient(SECRET)).toEqual({ state: 'waiting' });
+    answers(answered(ANSWERS.unknown_secret));
+    expect(await askForOAuthClient(SECRET)).toEqual({ state: 'unregistered' });
+    answers(answered(ANSWERS.no_oauth));
+    expect(await askForOAuthClient(SECRET)).toEqual({ state: 'no-oauth' });
+    answers(answered(ANSWERS.unavailable));
+    expect(await askForOAuthClient(SECRET)).toEqual({ state: 'unavailable', retryAfterMs: 5000 });
+  });
+
+  it('has no wait to go by when the page cannot read Retry-After', async () => {
+    answers(new Response(null, { status: 503 }));
+    expect(await askForOAuthClient(SECRET)).toEqual({ state: 'unavailable', retryAfterMs: null });
+    answers(new Response(null, { status: 503, headers: { 'Retry-After': 'Wed, 30 Dec 2026 10:00:00 GMT' } }));
+    expect(await askForOAuthClient(SECRET)).toEqual({ state: 'unavailable', retryAfterMs: null });
+  });
+
+  it('cannot tell when the server cannot be reached, answers anything else, or names no client', async () => {
+    // A server from before this route fails the browser's preflight, which the page sees as this.
+    answers(new TypeError('Failed to fetch'));
+    expect(await askForOAuthClient(SECRET)).toEqual({ state: 'unknown' });
+    answers(new Response(null, { status: 500 }));
+    expect(await askForOAuthClient(SECRET)).toEqual({ state: 'unknown' });
+    answers(Response.json({ client_id: '' }));
+    expect(await askForOAuthClient(SECRET)).toEqual({ state: 'unknown' });
+    stubRuntimeConfig('countdownApi', '');
+    expect(await askForOAuthClient(SECRET)).toEqual({ state: 'unknown' });
+  });
+
+  it('asks another server, for the device the kiosk is there, when it is named', async () => {
+    const fetch = answers(answered(ANSWERS.created));
+    expect(await askForOAuthClient(SECRET, RUN)).toEqual({ state: 'created', api: RUN, clientId: CLIENT_ID });
+    expect((fetch.mock.calls[0]?.[0] as URL).href).toBe(`${RUN}/api/devices/oauth-client`);
+  });
+});
+
+describe('kioskAccessToken', () => {
+  it("reads the token the Pi keeps for the kiosk's API", async () => {
+    visit('?kiosk=1');
+    const { asked } = serves(() => token('a-token'));
+    expect(await kioskAccessToken()).toBe('a-token');
+    expect(asked).toEqual([`GET ${tokenUrl(BUILD)}`]);
+  });
+
+  it('asks for a new one with refresh, and for another API by its origin', async () => {
+    visit('?kiosk=1');
+    const { asked } = serves(url => token(url.searchParams.has('refresh') ? 'a-new-token' : 'a-token'));
+    expect(await kioskAccessToken({ refresh: true })).toBe('a-new-token');
+    expect(await kioskAccessToken({ api: RUN })).toBe('a-token');
+    expect(asked).toEqual([`GET ${tokenUrl(BUILD, true)}`, `GET ${tokenUrl(RUN)}`]);
+  });
+
+  it('has none off the kiosk or without an API, and asks nobody', async () => {
+    const { fetch } = serves(() => token('a-token'));
+    expect(await kioskAccessToken()).toBe('');
+    visit('?kiosk=1');
+    stubRuntimeConfig('countdownApi', '');
+    expect(await kioskAccessToken({ refresh: true })).toBe('');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('has none when the Pi has no client, cannot reach Pocket ID, is down, or answers anything but a token', async () => {
+    visit('?kiosk=1');
+    const answersOfNone = [
+      noClient(),
+      refused(),
+      unreachable(),
+      new Response(null, { status: 400 }),
+      new Response(null, { status: 403 }),
+      new Response(null, { status: 204 }),
+      Response.json({ accessToken: '' }),
+      Response.json({}),
+      new Response('not json'),
+      new TypeError('Failed to fetch')
+    ];
+    for (const answer of answersOfNone) {
+      answers(answer);
+      // eslint-disable-next-line no-await-in-loop
+      expect(await kioskAccessToken()).toBe('');
+    }
+  });
+
+  it('asks the Pi once for calls made together, and again for the next', async () => {
+    visit('?kiosk=1');
+    const { fetch } = serves(() => token('a-token'));
+    expect(await Promise.all([kioskAccessToken(), kioskAccessToken(), kioskAccessToken()])).toEqual([
+      'a-token',
+      'a-token',
+      'a-token'
+    ]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    // A refused token's new one is not the read under way for the one the Pi keeps.
+    await Promise.all([kioskAccessToken(), kioskAccessToken({ refresh: true }), kioskAccessToken({ refresh: true })]);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('kioskAccessToken, when Pocket ID refuses the client the Pi keeps', () => {
+  const ASK = `POST ${BUILD}/api/devices/oauth-client`;
+  const HAND_OVER = `POST ${PI}/oauth/client`;
+
+  /** A kiosk someone owns, with a clock the test moves. */
+  function paired() {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    visit('?kiosk=1');
+    localStorage.setItem('maxmix.deviceSecret', 'a-secret');
+    localStorage.setItem('maxmix.deviceId', '0a1b2c3d4e5f');
+  }
+
+  /**
+   * A Pi whose client Pocket ID refuses until it is handed one again, and a server that answers a kiosk asking for
+   * its client with `client()`.
+   */
+  function refusing(client: () => Response) {
+    let isReplaced = false;
+    return serves((url, method) => {
+      if (url.origin !== PI) return client();
+      if (method === 'POST') {
+        isReplaced = true;
+        return new Response(null, { status: 204 });
+      }
+      return isReplaced ? token('a-new-token') : refused();
+    });
+  }
+  const created = () => Response.json({ client_id: 'screen-0a1b2c3d4e5f' });
+
+  it('goes on with the secret, asks the server for the client again and hands it to the Pi, for a token the next time', async () => {
+    paired();
+    const { asked, fetch } = refusing(created);
+    expect(await kioskAccessToken()).toBe('');
+    await vi.waitFor(() => {
+      expect(asked).toEqual([`GET ${tokenUrl(BUILD)}`, ASK, HAND_OVER]);
+    });
+    expect(new Headers(fetch.mock.calls[1]?.[1]?.headers).get('Authorization')).toBe('Bearer a-secret');
+    expect(JSON.parse(fetch.mock.calls[2]?.[1]?.body as string)).toEqual({
+      api: BUILD,
+      deviceId: '0a1b2c3d4e5f',
+      clientId: 'screen-0a1b2c3d4e5f',
+      secret: 'a-secret'
+    });
+    expect(await kioskAccessToken()).toBe('a-new-token');
+  });
+
+  it('does the same for a new token that is refused, as for one a call was refused with', async () => {
+    paired();
+    const { asked } = refusing(created);
+    expect(await kioskAccessToken({ refresh: true })).toBe('');
+    await vi.waitFor(() => {
+      expect(asked).toEqual([`GET ${tokenUrl(BUILD, true)}`, ASK, HAND_OVER]);
+    });
+  });
+
+  it('asks the server no more than once a minute, however many calls find the client refused', async () => {
+    paired();
+    // Nobody owns the screen now: the server makes no client, and the Pi's stays refused.
+    const { asked } = refusing(() => new Response(null, { status: 409 }));
+    const asks = () => asked.filter(request => request === ASK).length;
+    await Promise.all([kioskAccessToken(), kioskAccessToken({ refresh: true })]);
+    await vi.waitFor(() => {
+      expect(asks()).toBe(1);
+    });
+    vi.setSystemTime(Date.now() + CLIENT_RENEWAL_INTERVAL_MS - 1000);
+    expect(await kioskAccessToken()).toBe('');
+    expect(await kioskAccessToken()).toBe('');
+    expect(asks()).toBe(1);
+
+    vi.setSystemTime(Date.now() + 1000);
+    expect(await kioskAccessToken()).toBe('');
+    await vi.waitFor(() => {
+      expect(asks()).toBe(2);
+    });
+    expect(asked).not.toContain(HAND_OVER);
+  });
+
+  it('does not keep the call waiting for the server', async () => {
+    paired();
+    // A server that never answers.
+    vi.spyOn(globalThis, 'fetch').mockImplementation(input =>
+      addressOf(input).startsWith(PI) ? Promise.resolve(refused()) : new Promise<Response>(() => {})
+    );
+    expect(await kioskAccessToken()).toBe('');
+  });
+
+  it('asks the server for nothing when Pocket ID only cannot be reached, or before anyone owns the kiosk', async () => {
+    paired();
+    const { asked } = serves(url => (url.origin === PI ? unreachable() : created()));
+    expect(await kioskAccessToken()).toBe('');
+    expect(await kioskAccessToken({ refresh: true })).toBe('');
+    expect(asked).toEqual([`GET ${tokenUrl(BUILD)}`, `GET ${tokenUrl(BUILD, true)}`]);
+
+    localStorage.removeItem('maxmix.deviceId');
+    const unowned = refusing(created);
+    expect(await kioskAccessToken()).toBe('');
+    expect(unowned.asked).toEqual([`GET ${tokenUrl(BUILD)}`]);
+  });
+});
+
+describe('giveOAuthClient', () => {
+  const CLIENT = { api: BUILD, deviceId: '0a1b2c3d4e5f', clientId: 'screen-0a1b2c3d4e5f', secret: 'a-secret' };
+
+  it('hands the client to the Pi, then checks that the Pi gets a new token with it', async () => {
+    visit('?kiosk=1');
+    const { asked, fetch } = serves((_url, method) =>
+      method === 'POST' ? new Response(null, { status: 204 }) : token('a-token')
+    );
+    expect(await giveOAuthClient(CLIENT)).toBe('ready');
+    expect(asked).toEqual([`POST ${PI}/oauth/client`, `GET ${tokenUrl(BUILD, true)}`]);
+    const init = fetch.mock.calls[0]?.[1];
+    expect(new Headers(init?.headers).get('Content-Type')).toBe('application/json');
+    expect(JSON.parse(init?.body as string)).toEqual(CLIENT);
+  });
+
+  it('is unwanted by a Pi that keeps no client for the API, or has no such route, and off the kiosk', async () => {
+    let status = 400;
+    const { asked } = serves(() => new Response(null, { status }));
+    expect(await giveOAuthClient(CLIENT)).toBe('unwanted');
+    expect(asked).toEqual([]);
+    visit('?kiosk=1');
+    expect(await giveOAuthClient(CLIENT)).toBe('unwanted');
+    status = 404;
+    expect(await giveOAuthClient(CLIENT)).toBe('unwanted');
+    status = 403;
+    expect(await giveOAuthClient(CLIENT)).toBe('unwanted');
+    // The token isn't asked for when the client wasn't kept.
+    expect(asked).toEqual(Array.from({ length: 3 }, () => `POST ${PI}/oauth/client`));
+  });
+
+  it('fails when the Pi cannot take the client now, or gets no token with it', async () => {
+    visit('?kiosk=1');
+    serves(() => new Response(null, { status: 503 }));
+    expect(await giveOAuthClient(CLIENT)).toBe('failed');
+    serves(() => new TypeError('Failed to fetch'));
+    expect(await giveOAuthClient(CLIENT)).toBe('failed');
+    // Kept, but Pocket ID can't be reached for its token, or refuses the client the server just made.
+    serves((_url, method) => new Response(null, { status: method === 'POST' ? 204 : 503 }));
+    expect(await giveOAuthClient(CLIENT)).toBe('failed');
+    const { asked } = serves((_url, method) => new Response(null, { status: method === 'POST' ? 204 : 502 }));
+    expect(await giveOAuthClient(CLIENT)).toBe('failed');
+    // Nobody owns the kiosk here yet, so it is the wizard that asks the server again, not this.
+    expect(asked).toEqual([`POST ${PI}/oauth/client`, `GET ${tokenUrl(BUILD, true)}`]);
+  });
+});
+
+describe('shareOAuthClients', () => {
+  const CREATED = () => Response.json(oauthClient.answers.created.answer);
+  /** A kiosk someone owns on the dev server. */
+  function paired() {
+    visit('?kiosk=1');
+    localStorage.setItem('maxmix.deviceSecret', 'beta-secret');
+    localStorage.setItem('maxmix.deviceId', 'beta-device');
+  }
+  /** The body of the request to `address`, as JSON. */
+  const sentTo = (fetch: ReturnType<typeof serves>['fetch'], address: string) =>
+    JSON.parse(fetch.mock.calls.find(([input]) => addressOf(input) === address)?.[1]?.body as string) as unknown;
+
+  it('asks the server for the client of a kiosk whose Pi has none, and hands it over', async () => {
+    paired();
+    const { asked, fetch } = serves((url, method) => {
+      if (url.origin === BUILD) return CREATED();
+      return method === 'POST' ? new Response(null, { status: 204 }) : noClient();
+    });
+    await shareOAuthClients();
+    expect(asked).toEqual([
+      `GET ${tokenUrl(BUILD)}`,
+      `POST ${BUILD}/api/devices/oauth-client`,
+      `POST ${PI}/oauth/client`
+    ]);
+    expect(new Headers(fetch.mock.calls[1]?.[1]?.headers).get('Authorization')).toBe('Bearer beta-secret');
+    expect(sentTo(fetch, `${PI}/oauth/client`)).toEqual({
+      api: BUILD,
+      deviceId: 'beta-device',
+      clientId: 'screen-0a1b2c3d4e5f',
+      secret: 'beta-secret'
+    });
+  });
+
+  it('asks the server for nothing once the Pi has a client, whether or not it can reach Pocket ID now', async () => {
+    paired();
+    let canReachPocketId = true;
+    const { asked } = serves(() => (canReachPocketId ? token('a-token') : unreachable()));
+    await shareOAuthClients();
+    canReachPocketId = false;
+    await shareOAuthClients();
+    expect(asked).toEqual([`GET ${tokenUrl(BUILD)}`, `GET ${tokenUrl(BUILD)}`]);
+  });
+
+  it('asks the server again for a client Pocket ID refuses, and hands it over in place of the one the Pi has', async () => {
+    paired();
+    const { asked, fetch } = serves((url, method) => {
+      if (url.origin === BUILD) return CREATED();
+      return method === 'POST' ? new Response(null, { status: 204 }) : refused();
+    });
+    // The app's first calls read the token as the start does: the server is asked once for them all.
+    await Promise.all([shareOAuthClients(), kioskAccessToken(), kioskAccessToken()]);
+    expect(asked).toEqual([
+      `GET ${tokenUrl(BUILD)}`,
+      `POST ${BUILD}/api/devices/oauth-client`,
+      `POST ${PI}/oauth/client`
+    ]);
+    expect(sentTo(fetch, `${PI}/oauth/client`)).toEqual({
+      api: BUILD,
+      deviceId: 'beta-device',
+      clientId: 'screen-0a1b2c3d4e5f',
+      secret: 'beta-secret'
+    });
+  });
+
+  it('hands nothing over while the server has no client for it, and asks again a minute on', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    paired();
+    const refusals = [404, 409, 503, 401];
+    const { asked } = serves(url =>
+      url.origin === BUILD ? new Response(null, { status: refusals.shift() ?? 500 }) : noClient()
+    );
+    const posts = () => asked.filter(request => request.startsWith('POST'));
+    await shareOAuthClients();
+    // The same page asks no sooner (a start is a page loaded anew, which asks at once: the tests' beforeEach).
+    await shareOAuthClients();
+    expect(posts()).toHaveLength(1);
+    for (let again = 0; again < 3; again += 1) {
+      vi.setSystemTime(Date.now() + CLIENT_RENEWAL_INTERVAL_MS);
+      // eslint-disable-next-line no-await-in-loop
+      await shareOAuthClients();
+    }
+    expect(posts()).toEqual(Array.from({ length: 4 }, () => `POST ${BUILD}/api/devices/oauth-client`));
+  });
+
+  it('does nothing off the kiosk, before the kiosk is paired, or when the Pi is down', async () => {
+    const { fetch } = serves(() => noClient());
+    localStorage.setItem('maxmix.deviceSecret', 'beta-secret');
+    localStorage.setItem('maxmix.deviceId', 'beta-device');
+    await shareOAuthClients();
+    visit('?kiosk=1');
+    localStorage.removeItem('maxmix.deviceId');
+    await shareOAuthClients();
+    expect(fetch).not.toHaveBeenCalled();
+
+    localStorage.setItem('maxmix.deviceId', 'beta-device');
+    const { asked } = serves(() => new TypeError('Failed to fetch'));
+    await expect(shareOAuthClients()).resolves.toBeUndefined();
+    expect(asked).toEqual([`GET ${tokenUrl(BUILD)}`]);
+  });
+
+  it("gets a beta app's Pi the client of the production identity it put away too, for the updater", async () => {
+    paired();
+    localStorage.setItem(
+      `maxmix.identityFor:${RUN}`,
+      JSON.stringify({ 'maxmix.deviceSecret': 'stable-secret', 'maxmix.deviceId': 'stable-device' })
+    );
+    const { asked, fetch } = serves((url, method) => {
+      // The Pi has the dev server's client, and none for production yet.
+      if (method === 'GET' && url.origin === PI) return url.searchParams.get('api') === RUN ? noClient() : token('t');
+      if (url.origin === PI) return new Response(null, { status: 204 });
+      return Response.json({ client_id: 'screen-stable-device' });
+    });
+    await shareOAuthClients();
+    expect(asked).toContain(`GET ${tokenUrl(BUILD)}`);
+    expect(asked.filter(request => request.startsWith('POST'))).toEqual([
+      `POST ${RUN}/api/devices/oauth-client`,
+      `POST ${PI}/oauth/client`
+    ]);
+    const asking = fetch.mock.calls.find(([input]) => addressOf(input).startsWith(RUN));
+    expect(new Headers(asking?.[1]?.headers).get('Authorization')).toBe('Bearer stable-secret');
+    expect(sentTo(fetch, `${PI}/oauth/client`)).toEqual({
+      api: RUN,
+      deviceId: 'stable-device',
+      clientId: 'screen-stable-device',
+      secret: 'stable-secret'
+    });
+  });
+
+  it("asks production again for a beta app's production client that Pocket ID refuses", async () => {
+    paired();
+    localStorage.setItem(
+      `maxmix.identityFor:${RUN}`,
+      JSON.stringify({ 'maxmix.deviceSecret': 'stable-secret', 'maxmix.deviceId': 'stable-device' })
+    );
+    const { asked, fetch } = serves((url, method) => {
+      if (method === 'GET' && url.origin === PI) return url.searchParams.get('api') === RUN ? refused() : token('t');
+      if (url.origin === PI) return new Response(null, { status: 204 });
+      return Response.json({ client_id: 'screen-stable-device' });
+    });
+    await shareOAuthClients();
+    expect(asked.filter(request => request.startsWith('POST'))).toEqual([
+      `POST ${RUN}/api/devices/oauth-client`,
+      `POST ${PI}/oauth/client`
+    ]);
+    expect(sentTo(fetch, `${PI}/oauth/client`)).toMatchObject({ api: RUN, deviceId: 'stable-device' });
+  });
+
+  it('asks production for nothing as the stable app, whose own identity is the production one', async () => {
+    stubRuntimeConfig('countdownApi', RUN);
+    paired();
+    localStorage.setItem(
+      `maxmix.identityFor:${BUILD}`,
+      JSON.stringify({ 'maxmix.deviceSecret': 'beta-secret', 'maxmix.deviceId': 'beta-device' })
+    );
+    const { asked } = serves(() => token('a-token'));
+    await shareOAuthClients();
+    expect(asked).toEqual([`GET ${tokenUrl(RUN)}`]);
+  });
+});
+
+describe('resetOAuthClient', () => {
+  it("has the Pi forget the client it keeps for the kiosk's API", async () => {
+    visit('?kiosk=1');
+    const fetch = answers(new Response(null, { status: 204 }));
+    await resetOAuthClient();
+    const [url, init] = fetch.mock.calls[0] ?? [];
+    expect(url).toBe(`${PI}/oauth/reset`);
+    expect(init?.method).toBe('POST');
+    expect(new Headers(init?.headers).get('Content-Type')).toBe('application/json');
+    expect(JSON.parse(init?.body as string)).toEqual({ api: BUILD });
+  });
+
+  it('gives up quietly when the Pi is down or has no such route, and asks nothing off the kiosk', async () => {
+    const fetch = answers(new TypeError('Failed to fetch'));
+    await expect(resetOAuthClient()).resolves.toBeUndefined();
+    expect(fetch).not.toHaveBeenCalled();
+    visit('?kiosk=1');
+    await expect(resetOAuthClient()).resolves.toBeUndefined();
+    answers(new Response(null, { status: 404 }));
+    await expect(resetOAuthClient()).resolves.toBeUndefined();
   });
 });
 

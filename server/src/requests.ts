@@ -13,6 +13,7 @@ import { speakerNames, speakerVolumes, volumeStatus } from './routes/audio.ts';
 import { postBluetooth, postPick, presenceStatus, sendDevices, sendMonitor } from './routes/bluetooth.ts';
 import { postClaudeTurn } from './routes/claude.ts';
 import { finishLightsSignIn, LIGHTS_CALLBACK, postLights, streamLights } from './routes/lights.ts';
+import { handleOAuth, isOAuthRequest } from './routes/oauth.ts';
 import { getSonos, postSonos, streamSonosEvents } from './routes/sonos.ts';
 import {
   ackStatus,
@@ -320,6 +321,11 @@ function appOnlyGet(
   return null;
 }
 
+/** Whether the request is one of the handover's, which handleHandover answers. */
+function isHandover({ method, url }: IncomingMessage): boolean {
+  return url === '/handover' ? method === 'GET' || method === 'POST' : method === 'POST' && url === '/handover/done';
+}
+
 export function handleRequest(origin: string, deps: Deps) {
   return async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
@@ -338,11 +344,10 @@ export function handleRequest(origin: string, deps: Deps) {
     try {
       if (request.method === 'OPTIONS') {
         response.writeHead(204).end();
-      } else if (
-        (request.method === 'GET' && request.url === '/handover') ||
-        (request.method === 'POST' && (request.url === '/handover' || request.url === '/handover/done'))
-      ) {
+      } else if (isHandover(request)) {
         await handleHandover(request, response, origin, deps.handover);
+      } else if (isOAuthRequest(request.method, request.url)) {
+        await handleOAuth(request, response, origin, deps.oauth);
       } else if (request.method === 'GET') {
         await handleGet(request, response, origin, deps);
       } else if (request.method === 'POST' && LOCAL_POSTS.has(request.url ?? '')) {

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { DEVICE_CONFIGS, fakeCountdownServer, fakeSetup, SPOTIFY_REDIRECT } from './fake-countdown.ts';
+import { DEVICE_CONFIGS, fakeCountdownServer, fakeOAuthClient, fakeSetup, SPOTIFY_REDIRECT } from './fake-countdown.ts';
 import { openPhoneWizard, SETTINGS_SITE, WIZARD_ADDRESS } from './fake-phone.ts';
 import { fakeSignedOutSoloist } from './fake-soloist.ts';
 import { PIXEL } from './fake-spotify.ts';
@@ -24,25 +24,25 @@ const SERVER_READ_MS = 2000;
 const BLUETOOTH_READ_MS = 1500;
 
 /**
- * Stands in for countdown-server's device registration (POST /api/devices/register) and its account route, which
- * answers 409 until someone has scanned the QR code and owns the kiosk (`pair()`). Returns what the kiosk sent.
+ * Stands in for countdown-server's device registration (POST /api/devices/register), its making of the kiosk's OAuth
+ * client, which answers 409 until someone has scanned the QR code and owns the kiosk (`pair()`), and its account route,
+ * refused until then too. Returns what the kiosk sent.
  */
 async function fakePairing(page: Page) {
   const registrations: Record<string, unknown>[] = [];
-  const accountAuthorizations: string[] = [];
   let isPaired = false;
   // Anything else of the API's, e.g. the config an unowned kiosk doesn't ask for: as for a secret it doesn't know.
   await page.route(`${API}/**`, route => route.fulfill({ status: 401, headers: CORS }));
+  const client = await fakeOAuthClient(page);
   await page.route(`${API}/api/devices/register`, route => {
     const request = route.request();
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
     registrations.push(request.postDataJSON() as Record<string, unknown>);
-    return route.fulfill({ status: 201, headers: CORS, json: { device_id: '0a1b2c3d4e5f' } });
+    return route.fulfill({ status: 201, headers: CORS, json: { device_id: client.deviceId } });
   });
   await page.route(`${API}/api/devices/account`, route => {
     const request = route.request();
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
-    accountAuthorizations.push(request.headers()['authorization'] ?? '');
     return route.fulfill(
       isPaired
         ? {
@@ -55,11 +55,39 @@ async function fakePairing(page: Page) {
   });
   return {
     registrations,
-    accountAuthorizations,
+    client,
     pair: () => {
       isPaired = true;
+      client.pair();
     }
   };
+}
+
+/** The token the fake Pi answers once it has the kiosk's OAuth client. */
+const ACCESS_TOKEN = 'e2e-not-a-real-access-token';
+
+/**
+ * The Pi's keeping of the kiosk's OAuth client (server/src/routes/oauth.ts): it has none, and so no token (404), until
+ * the app hands it one (POST /oauth/client), and from then on answers the token it would get from Pocket ID with it.
+ * Returns the clients it was handed, and each read of the token as its query.
+ */
+async function fakeKioskOAuth(page: Page) {
+  const clients: Record<string, unknown>[] = [];
+  const tokenReads: string[] = [];
+  await page.route('http://127.0.0.1:7341/oauth/**', route => {
+    const request = route.request();
+    const { pathname, search } = new URL(request.url());
+    if (pathname === '/oauth/client' && request.method() === 'POST') {
+      clients.push(request.postDataJSON() as Record<string, unknown>);
+      return route.fulfill({ status: 204 });
+    }
+    if (pathname !== '/oauth/token' || request.method() !== 'GET') return route.fulfill({ status: 404 });
+    tokenReads.push(search);
+    return route.fulfill(
+      clients.length > 0 ? { json: { accessToken: ACCESS_TOKEN, expiresAt: Date.now() + 3_600_000 } } : { status: 404 }
+    );
+  });
+  return { clients, tokenReads };
 }
 
 /** The Pi's Bluetooth while it looks for the phone: `report.pairing` is what the next GET /bluetooth/monitor says. */
@@ -200,6 +228,7 @@ test.describe('A new kiosk’s first-time setup', { tag: '@registration' }, () =
       route.fulfill({ json: isOnline ? { ssid: 'Home', address: 'kiosk.local' } : { ssid: null, address: null } })
     );
     const server = await fakePairing(page);
+    const pi = await fakeKioskOAuth(page);
     // The rest of the server, once someone owns the kiosk.
     const rest: { server?: Awaited<ReturnType<typeof fakeCountdownServer>> } = {};
     const setup = await fakeSetup(page, rest);
@@ -225,11 +254,18 @@ test.describe('A new kiosk’s first-time setup', { tag: '@registration' }, () =
     await skip(NETWORK_READ_MS);
 
     // One QR code from here on. The kiosk registers, tells the server what its first person's Spotify sign-in asks
-    // for (the challenge of a verifier it keeps), and waits for its owner.
+    // for (the challenge of a verifier it keeps), and waits for its owner: it asks for its OAuth client, as itself by
+    // its secret, which the server makes no sooner than someone owns it. The Pi is handed nothing meanwhile.
     const code = page.getByRole('img', { name: CODE });
     await expect(page.getByRole('region', { name: 'Account' })).toBeVisible();
     await expect(code).toBeVisible();
-    await expect.poll(() => server.accountAuthorizations.length).toBeGreaterThan(0);
+    await expect.poll(() => server.client.authorizations.length).toBeGreaterThan(0);
+    const secret = await page.evaluate(() => localStorage.getItem('maxmix.deviceSecret'));
+    expect(server.client.authorizations[0]).toBe(`Bearer ${secret}`);
+    expect(pi.clients).toHaveLength(0);
+    // The Pi has no token for it either, and isn't asked for one: its reports go with the secret.
+    expect(pi.tokenReads).toHaveLength(0);
+    await expect.poll(() => setup.authorizations.at(-1)).toBe(`Bearer ${secret}`);
     expect(server.registrations[0]).toMatchObject({ type: 'touchscreen', width: 1280, height: 800 });
     await expect.poll(() => setup.reports.length).toBeGreaterThan(0);
     const verifier = await page.evaluate(() => localStorage.getItem('maxmix.setupVerifier'));
@@ -252,6 +288,13 @@ test.describe('A new kiosk’s first-time setup', { tag: '@registration' }, () =
     await expect(page.getByText('Sign in to Spotify on your phone.')).toBeVisible();
     await expect(code).toHaveCount(0);
     await shot('3-spotify');
+    // The server made the kiosk's OAuth client, which the kiosk handed the Pi with its secret, and it had a new token
+    // from the Pi before it kept its device ID. From the reload on it asks the server as that token, not the secret.
+    const { clientId, deviceId } = server.client;
+    expect(pi.clients).toEqual([{ api: API, deviceId, clientId, secret }]);
+    expect(pi.tokenReads[0]).toBe(`?api=${encodeURIComponent(API)}&refresh=1`);
+    expect(await page.evaluate(() => localStorage.getItem('maxmix.deviceId'))).toBe(deviceId);
+    await expect.poll(() => setup.authorizations.at(-1)).toBe(`Bearer ${ACCESS_TOKEN}`);
     // The pairing page sends the phone on to the setup, whose wizard asks the server for the sign-in and goes to
     // Spotify with it. Back from there, it waits for the kiosk, which finishes the sign-in with the verifier it kept
     // and where Spotify sent the phone.
@@ -349,6 +392,8 @@ test.describe('A new kiosk’s first-time setup', { tag: '@registration' }, () =
     await expect(phone.getByRole('listitem')).toHaveText(['SE17 2PU', 'London', '1 stop']);
     await skip(SERVER_READ_MS);
     await expect.poll(() => page.evaluate(() => localStorage.getItem('maxmix.deviceConfig'))).toContain('SE17 2PU');
+    // Its config, like every call since it was paired, was asked for with the token.
+    expect(new Set(owned.authorizations)).toEqual(new Set([`Bearer ${ACCESS_TOKEN}`]));
     // Continue there shows how to get the phone ready for the kiosk's Bluetooth.
     await phone.getByRole('button', { name: 'Continue' }).click();
     await expect(phone.getByRole('heading', { name: 'Bluetooth', exact: true })).toBeVisible();

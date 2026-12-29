@@ -3,11 +3,16 @@
 // (POST /soloist/person), with the device secret; this fetches the kiosk's key from countdown-server (its key route
 // answers no web page, on purpose), holds it in memory only, and runs Soloist with it and the person's own data folder,
 // where Soloist keeps their Spotify session. The key is fetched again at every start, so a replaced key takes effect. Soloist takes the key on its command line, so its command is never logged.
+// The key is asked for with one of the screen's access tokens once it has a client on that server, and with the device
+// secret while it has none or no token can be had (device-auth.ts). Neither is ever logged.
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { COUNTDOWN_APIS } from './app-files.ts';
+import { deviceAuth } from './device-auth.ts';
+import type { SendAsDevice } from './device-auth.ts';
+import type { GetBearerToken } from './oauth-client.ts';
 
 // An absolute path, so nothing on PATH can stand in for it. kiosk-soloist-update installs it.
 const SOLOIST = '/usr/local/bin/soloist';
@@ -82,15 +87,24 @@ export function validSoloistRequest(
 export type KeyResult = { key: string } | { error: 'no-key' | 'not-paired' | 'unknown-device' | 'failed' };
 export type FetchKey = (request: SoloistRequest) => Promise<KeyResult>;
 
-/** Asks countdown-server for the kiosk's key (GET /api/devices/soloist/key). */
-export const fetchSoloistKey: FetchKey = async ({ server, secret }) => {
+/**
+ * Asks countdown-server for the kiosk's key (GET /api/devices/soloist/key), as `sendAsDevice` sends it: with a token
+ * while the screen has a client on that server, else with the device secret, which is all it sends when none is given.
+ * A 401 is `unknown-device` only once the secret got one too.
+ */
+export async function fetchSoloistKey(
+  { server, secret }: SoloistRequest,
+  sendAsDevice: SendAsDevice = deviceAuth()
+): Promise<KeyResult> {
   const url = new URL('/api/devices/soloist/key', server);
   try {
-    const response = await fetch(url, {
-      headers: { Authorization: `Bearer ${secret}` },
-      redirect: 'error',
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
-    });
+    const response = await sendAsDevice(server, secret, bearer =>
+      fetch(url, {
+        headers: { Authorization: `Bearer ${bearer}` },
+        redirect: 'error',
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
+      })
+    );
     if (response.status === 404) return { error: 'no-key' };
     if (response.status === 409) return { error: 'not-paired' };
     if (response.status === 401) return { error: 'unknown-device' };
@@ -100,7 +114,7 @@ export const fetchSoloistKey: FetchKey = async ({ server, secret }) => {
   } catch {
     return { error: 'failed' };
   }
-};
+}
 
 type Spawn = (args: string[]) => ChildProcess;
 
@@ -127,9 +141,16 @@ interface SoloistOptions {
   /** The name it goes by in Spotify Connect: the kiosk's (kiosk-name.ts), which people pick on their phone. */
   deviceName: string;
   fetchKey?: FetchKey;
+  /**
+   * The screen's access tokens (oauth-client.ts's getBearerToken). With it, the key is asked for with a token while the
+   * screen has a client on the request's server; without it, or with no client there, with the device secret.
+   */
+  getBearerToken?: GetBearerToken | undefined;
   spawn?: Spawn;
   restartMs?: number;
   log?: (line: string) => void;
+  /** Hears when the key is asked for with the secret although the screen has a client (device-auth.ts). */
+  warn?: (line: string) => void;
   /** Soloist's device id once it printed it, and null whenever it (re)starts or stops. */
   onDeviceId?: (id: string | null) => void;
 }
@@ -161,7 +182,19 @@ export class SoloistPlayer {
   constructor(options: SoloistOptions) {
     this.#stateDir = options.stateDir;
     this.#deviceName = options.deviceName;
-    this.#fetchKey = options.fetchKey ?? fetchSoloistKey;
+    const warn =
+      options.warn ??
+      (line => {
+        console.warn(line);
+      });
+    const sendAsDevice = deviceAuth({
+      getBearerToken: options.getBearerToken,
+      onFallback: (line, reason) => {
+        // Whoever hands the tokens out says so itself when Pocket ID cannot be reached, as when the Pi is offline.
+        if (reason !== 'unreachable') warn(`Soloist: ${line}`);
+      }
+    });
+    this.#fetchKey = options.fetchKey ?? (request => fetchSoloistKey(request, sendAsDevice));
     this.#spawn = options.spawn ?? spawnSoloist;
     this.#restartMs = options.restartMs ?? RESTART_MS;
     this.#onDeviceId =

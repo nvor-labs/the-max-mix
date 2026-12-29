@@ -19,6 +19,7 @@ import type { PairingStatus } from './phone-pairing.ts';
 import type { Choice, Graph } from './pipewire.ts';
 import type { PresenceStatus } from './presence.ts';
 import type { RegistryIdentity } from './registry.ts';
+import type { OAuthRoutesStore } from './routes/oauth.ts';
 import type { ScreenInfo } from './screen.ts';
 import type { SoloistRequest, SoloistState } from './soloist.ts';
 import type { SonosChange } from './sonos-events.ts';
@@ -61,6 +62,8 @@ export interface Deps {
   handover: HandoverStore;
   /** Keeps the Pi's identity on the production registry, for the updater (registry.ts). */
   registry: { save: (identity: RegistryIdentity) => Promise<void> };
+  /** The screen's OAuth client on each countdown-server, and its tokens (oauth-client.ts). */
+  oauth: OAuthRoutesStore;
   /** Whether the Pi is on the owner's tailnet (tailscale.ts); it never rejects. */
   tailscale: () => Promise<TailscaleState>;
   /** The web app installed on the Pi (app-files.ts): the file a GET of the URL asks for, or null. */

@@ -6,6 +6,8 @@ import path from 'node:path';
 import { appsOnData } from './app-store.ts';
 import { writeAtomic } from './atomic-file.ts';
 import { deviceTreeNumber } from './boot-slots.ts';
+import { deviceAuth, deviceAuthFromFile } from './device-auth.ts';
+import type { SendAsDevice } from './device-auth.ts';
 import { healthIO } from './health-io.ts';
 import { waitForHealth } from './health.ts';
 import { STATE_FILE } from './image-update.ts';
@@ -61,16 +63,23 @@ async function fetchText(url: string): Promise<string | null> {
 
 /**
  * The Pi's channel on the production registry: its touchscreen config (GET /api/devices/config) with the identity
- * kiosk-server keeps (registry.ts). Null with no identity yet, or when the registry doesn't know it (401) or says
- * nothing of a channel; rejects offline or on any other answer.
+ * kiosk-server keeps (registry.ts), as `sendAsDevice` sends it: the updater's (updateIO) asks with a token of the
+ * production client kiosk-server keeps beside the identity, and with the identity's secret while there is no client or
+ * no token can be had; with none given, always with the secret. Null with no identity yet, or when the registry doesn't
+ * know it (401, once the secret got one too) or says nothing of a channel; rejects offline or on any other answer.
  */
-export async function registryChannel(file = REGISTRY_FILE): Promise<RegistryChannel | null> {
+export async function registryChannel(
+  file = REGISTRY_FILE,
+  sendAsDevice: SendAsDevice = deviceAuth()
+): Promise<RegistryChannel | null> {
   const identity = await registryFile(file).read();
   if (!identity) return null;
-  const response = await fetch(`${REGISTRY_API}/api/devices/config`, {
-    headers: { Authorization: `Bearer ${identity.secret}` },
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
-  });
+  const response = await sendAsDevice(REGISTRY_API, identity.secret, bearer =>
+    fetch(`${REGISTRY_API}/api/devices/config`, {
+      headers: { Authorization: `Bearer ${bearer}` },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
+    })
+  );
   if (response.status === 401 || response.status === 404) return null;
   if (!response.ok) throw new Error(`The registry answered ${response.status}.`);
   return parseRegistryChannel(await response.json());
@@ -136,7 +145,18 @@ const warn = (line: string) => {
   console.warn(line);
 };
 
+/**
+ * A line for the journal at its ordinary priority that stays off stdout, where `kiosk-update check` prints its JSON:
+ * stderr goes to the journal too, and a line with no priority prefix is an ordinary one there (journal.ts).
+ */
+const note = (line: string) => {
+  process.stderr.write(`${line}\n`);
+};
+
 export function updateIO(rauc: Rauc, log: (line: string) => void = print): UpdateIO {
+  // The production client's tokens, from the file kiosk-server keeps: the updater runs without that service. Its lines
+  // come whether or not the run is one that logs, so none of them goes to stdout.
+  const sendAsDevice = deviceAuthFromFile({ log: note, warn });
   return {
     rauc,
     readText,
@@ -144,7 +164,7 @@ export function updateIO(rauc: Rauc, log: (line: string) => void = print): Updat
       await mkdir(path.dirname(STATE_FILE), { recursive: true, mode: 0o755 });
       await writeAtomic(STATE_FILE, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o644 });
     },
-    registry: () => registryChannel(),
+    registry: () => registryChannel(REGISTRY_FILE, sendAsDevice),
     fetchText,
     fetchBytes: fetchSmall,
     apps: appsOnData(runProgram),

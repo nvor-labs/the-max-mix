@@ -165,6 +165,14 @@ describe('appHeaders', () => {
     expect(policy).not.toContain('app.countdown');
   });
 
+  it("lets a beta app ask production for the Pi's OAuth client, and load nothing else from there", () => {
+    const beta = directivesOf(contentSecurityPolicy(['https://api.countdown.build']));
+    expect(beta('connect-src')).toEqual(
+      expect.arrayContaining(['https://api.countdown.build', 'https://api.countdown.run'])
+    );
+    expect(beta('img-src')).not.toContain('https://api.countdown.run');
+  });
+
   it('names both countdown-servers when the config names none', () => {
     const fallback = directivesOf(contentSecurityPolicy());
     for (const directive of ['connect-src', 'img-src']) {

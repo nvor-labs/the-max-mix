@@ -66,11 +66,14 @@ export function writeOpen(response: ServerResponse, chunk: string | Buffer): voi
 /**
  * Whether the request came from a page on the app's origin. A cross-origin request names its origin; when the app is the
  * copy this service serves itself (LOCAL_ORIGIN), its GETs are same-origin, and Chromium sends no Origin with those, only
- * Sec-Fetch-Site, which no page can set.
+ * Sec-Fetch-Site, which no page can set. A page on another name that was made to resolve to this machine (DNS rebinding)
+ * is same-origin too, but its requests carry that name as their Host, so the Host has to be this service's address.
  */
 export function isFromApp(request: IncomingMessage, origin: string): boolean {
   return request.headers.origin === undefined
-    ? origin === LOCAL_ORIGIN && request.headers['sec-fetch-site'] === 'same-origin'
+    ? origin === LOCAL_ORIGIN &&
+        request.headers['sec-fetch-site'] === 'same-origin' &&
+        request.headers.host?.split(':', 1)[0] === new URL(LOCAL_ORIGIN).hostname
     : request.headers.origin === origin;
 }
 

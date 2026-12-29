@@ -710,6 +710,10 @@ export const STRINGS = {
     nb: 'Denne veiviseren setter opp denne enheten, blant annet registrerer den hos våre tjenester og gir den tilgang til Spotify-kontoen din.'
   },
   'setup.scan': { en: 'Scan to proceed.', nb: 'Skann for å fortsette.' },
+  'setup.pairing_unfinished': {
+    en: 'Couldn’t finish adding this screen to your account. Trying again.',
+    nb: 'Fikk ikke lagt til denne skjermen på kontoen din. Prøver igjen.'
+  },
   'setup.soloist': {
     en: 'The app uses Spotify Soloist to play music from your Spotify account. Soloist needs an API key from you. Enter it on your phone, and we’ll store it securely.',
     nb: 'Appen bruker Spotify Soloist til å spille musikk fra Spotify-kontoen din. Soloist trenger en API-nøkkel fra deg. Skriv den inn på telefonen, så lagrer vi den sikkert.'
