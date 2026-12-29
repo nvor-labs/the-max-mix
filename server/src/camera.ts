@@ -27,11 +27,24 @@ const START_OF_IMAGE = Buffer.from([0xff, 0xd8]);
 const END_OF_IMAGE = Buffer.from([0xff, 0xd9]);
 
 /**
- * rpicam-vid's arguments. The sensor's full picture, since a code on a phone held at arm's length is small in it, and
- * darker than the camera would choose: a phone's screen is far brighter than the room, and its code washes out
- * otherwise (the-max-mix-max, 2026-11-26: none of 20 frames read as metered, 6 of 6 at -1.5).
+ * How a camera without settings of its own reads a code: darker than it would choose, as a phone's screen is far
+ * brighter than the room, and its code washes out otherwise (the ov5647 of the-max-mix-max, 2026-11-26: none of 20
+ * frames read as metered, 6 of 6 at -1.5).
  */
-export const STREAM_COMMAND: readonly string[] = [
+const DEFAULT_SCAN_SETTINGS: readonly string[] = ['--ev', '-1.5'];
+
+/** What reads a code best on a camera that was tried, by the start of its sensor's name. */
+const SCAN_SETTINGS: ReadonlyMap<string, readonly string[]> = new Map([
+  // The Camera Module 3 (imx708_noir on a Pi 4, 2026-12-29: 10 of 10 pictures read either way, but at a quality of 0.95
+  // rather than 0.71). Its brightness, sharpness and autofocus were best as they are by themselves.
+  ['imx708', ['--ev', '-0.5', '--metering', 'average', '--contrast', '1.5']]
+]);
+
+/**
+ * rpicam-vid's arguments for reading a code, with the settings for the camera with this sensor. The sensor's full
+ * picture, since a code on a phone held at arm's length is small in it.
+ */
+export const scanCommand = (sensor: string | undefined): readonly string[] => [
   'rpicam-vid',
   '--timeout',
   '0',
@@ -44,8 +57,7 @@ export const STREAM_COMMAND: readonly string[] = [
   '1944',
   '--framerate',
   '5',
-  '--ev',
-  '-1.5',
+  ...([...SCAN_SETTINGS].find(([name]) => sensor?.startsWith(name))?.[1] ?? DEFAULT_SCAN_SETTINGS),
   '--output',
   '-'
 ];
@@ -73,8 +85,6 @@ export const CLIP_STREAM_COMMAND: readonly string[] = [
 
 /** What the picture is for: reading a code (the full picture, slowly) or a video message (small and smooth). */
 export type CameraMode = 'scan' | 'clip';
-
-const COMMANDS: Record<CameraMode, readonly string[]> = { scan: STREAM_COMMAND, clip: CLIP_STREAM_COMMAND };
 
 /** What a webcam is asked for in each mode, as rpicam-vid is above; its driver takes the nearest it can do. */
 const WEBCAM_PICTURE: Record<CameraMode, { width: number; height: number; framerate: number }> = {
@@ -116,10 +126,11 @@ const startCommand: Start = ([file = '', ...args]) =>
   // eslint-disable-next-line sonarjs/no-os-command-from-path -- see above
   spawn(file, args, { env: COMMAND_ENV, stdio: ['ignore', 'pipe', 'ignore'] });
 
-/** Whether `rpicam-hello --list-cameras` printed a camera ("0 : ov5647 [2592x1944 …]"). */
-export function hasCamera(output: string): boolean {
-  return output.split('\n').some(line => /^\d+ : /.test(line.trimStart()));
-}
+/**
+ * The sensor of the first camera `rpicam-hello --list-cameras` printed ("0 : ov5647 [2592x1944 …]"), which is the one
+ * rpicam-vid reads; undefined when it printed none.
+ */
+export const cameraSensor = (output: string): string | undefined => /^ *\d+ : (\S+)/m.exec(output)?.[1];
 
 /** Cuts a stream of JPEGs, one after another, into frames. */
 export class FrameSplitter {
@@ -162,8 +173,10 @@ interface Quitting {
 }
 
 export class Camera {
-  /** Whether there is a camera on a ribbon cable. */
-  private found: Promise<boolean> | undefined;
+  /** The sensor of the camera on a ribbon cable, if there is one. */
+  private found: Promise<string | undefined> | undefined;
+  /** What `found` came to when last asked. */
+  private sensor: string | undefined;
   /** The webcam to read, when there is no camera on a ribbon cable. */
   private webcam: string | undefined;
   private readonly viewers = new Set<Viewer>();
@@ -184,22 +197,22 @@ export class Camera {
     this.maxWatchMs = maxWatchMs;
   }
 
-  private async find(): Promise<boolean> {
+  private async find(): Promise<string | undefined> {
     try {
       const result = await this.run(['rpicam-hello', '--list-cameras'], '', LIST_TIMEOUT_MS);
-      return result.code === 0 && hasCamera(`${result.stdout}\n${result.stderr}`);
+      return result.code === 0 ? cameraSensor(`${result.stdout}\n${result.stderr}`) : undefined;
     } catch {
-      return false;
+      return undefined;
     }
   }
 
-  /** Whether there is a camera on a ribbon cable. */
-  private hasRibbonCamera(): Promise<boolean> {
+  /** The sensor of the camera on a ribbon cable, if there is one. */
+  private ribbonSensor(): Promise<string | undefined> {
     if (this.found) return this.found;
     const found = this.find();
     this.found = found;
-    void found.then(isFound => {
-      if (isFound) return;
+    void found.then(sensor => {
+      if (sensor !== undefined) return;
       setTimeout(() => {
         if (this.found === found) this.found = undefined;
       }, RECHECK_MS);
@@ -224,8 +237,14 @@ export class Camera {
     }
   }
 
+  /** What reads the camera there is in `mode`. */
+  private command(mode: CameraMode): readonly string[] {
+    if (this.webcam !== undefined) return webcamCommand(this.webcam, mode);
+    return mode === 'clip' ? CLIP_STREAM_COMMAND : scanCommand(this.sensor);
+  }
+
   private turnOn(mode: CameraMode): void {
-    const process = this.start(this.webcam === undefined ? COMMANDS[mode] : webcamCommand(this.webcam, mode));
+    const process = this.start(this.command(mode));
     const splitter = new FrameSplitter();
     this.running = { process, mode };
     process.stdout.on('data', chunk => {
@@ -294,9 +313,9 @@ export class Camera {
    * is looked for every time.
    */
   async available(): Promise<boolean> {
-    const hasRibbon = await this.hasRibbonCamera();
-    this.webcam = hasRibbon ? undefined : await this.findWebcam();
-    return hasRibbon || this.webcam !== undefined;
+    this.sensor = await this.ribbonSensor();
+    this.webcam = this.sensor === undefined ? await this.findWebcam() : undefined;
+    return this.sensor !== undefined || this.webcam !== undefined;
   }
 
   /**
