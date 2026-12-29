@@ -239,7 +239,8 @@ function WifiByCamera({
  *   once, on Account; the others only say what happens on the phone, with the code behind a line for whoever lost the
  *   page (OnPhone). Their phone then goes through all of them: signing in to Countdown makes the kiosk theirs, then
  *   Spotify signs them in, then they save the kiosk's one Soloist key (skipped when it has one), then they say where
- *   the kiosk is.
+ *   the kiosk is. Account is done once the kiosk has its OAuth client from the server (useRegistration); while that
+ *   can't be had, a line under the lead says pairing couldn't be finished, and the kiosk keeps trying.
  * - Soloist has a second page: the key only starts it, and it signs in to their Spotify account the first time they
  *   pick the kiosk in Spotify's device list on their phone.
  * - Location is done on the phone alone, which knows where it is: the postcode, which sets the notice board and the
@@ -395,7 +396,8 @@ export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFi
     setWifiDone(false);
     setScanned(null);
   }
-  useRegistration(wifiDone && !registered, reloadPage);
+  // True while the kiosk has an owner on the server, yet couldn't be given its OAuth client: the Account page says so.
+  const isPairingUnfinished = useRegistration(wifiDone && !registered, reloadPage);
 
   // What only the kiosk knows of its setup, told to the server as each thing comes to be so.
   // Soloist goes by the kiosk's name in Spotify (server/src/kiosk-name.ts), which the server has had since the first
@@ -479,7 +481,10 @@ export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFi
   } else if (current === 'account') {
     page = (
       <div className="setup-wizard-center">
-        <p className="setup-wizard-lead">{t('setup.scan')}</p>
+        <p className="setup-wizard-lead">
+          {t('setup.scan')}
+          {isPairingUnfinished && <span className="setup-wizard-aside">{t('setup.pairing_unfinished')}</span>}
+        </p>
         {address ? (
           <QrCode text={address} className="setup-wizard-code" label={t('pairing.code')} />
         ) : (

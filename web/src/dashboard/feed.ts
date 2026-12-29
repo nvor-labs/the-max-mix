@@ -1,6 +1,10 @@
 // countdown-server's live feed (countdown-api's getFeed, GET /api/devices/feed): the kiosk's weather, arrivals and
 // notices as server-sent events, each sent as the stream opens and again whenever it changes. EventSource can't send
-// the device secret (it has no headers), so the stream is read with fetch and parsed here.
+// the kiosk's access token or its device secret (it has no headers), so the stream is read with fetch and parsed here.
+//
+// Each stream opens with the token the client answers then (config.ts's serverClient, from the Pi), so the feed outlives
+// any one token's hour, and with the device secret while there is none. A stream refused with a token (401) is opened
+// once more with a new one, as the server may have stopped taking the one the Pi kept.
 //
 // The server ends each stream after about ten minutes and pings every 15 s; openFeed opens the next one by itself, after
 // the stream's `retry`. A stream that fails to open, breaks, or goes quiet for longer than SILENCE_MS is dropped and
@@ -84,6 +88,20 @@ function toEvent(message: Message): FeedEvent | null {
 
 class Refused extends Error {}
 
+/**
+ * The client the feed is read as: countdown-api's, whose `token`, when a function, is asked for a new token (`refresh`)
+ * after one was refused, as serverClient's answers.
+ */
+interface FeedClient extends Client {
+  readonly token?: string | ((options?: { refresh?: boolean }) => Promise<string>);
+}
+
+/** The kiosk's token for a stream, a new one with `refresh`; an empty string when the client has none. */
+async function tokenOf(client: FeedClient, refresh = false): Promise<string> {
+  const token = typeof client.token === 'function' ? await client.token({ refresh }) : client.token;
+  return token ?? '';
+}
+
 interface Timers {
   setTimeout: (callback: () => void, ms: number) => unknown;
   clearTimeout: (handle: unknown) => void;
@@ -100,8 +118,15 @@ const WINDOW_TIMERS: Timers = {
  * Reads the feed for `client` until the returned function is called, opening each next stream itself. `timers` is for
  * the tests.
  */
-export function openFeed(client: Client, handlers: FeedHandlers, timers: Timers = WINDOW_TIMERS): () => void {
+export function openFeed(client: FeedClient, handlers: FeedHandlers, timers: Timers = WINDOW_TIMERS): () => void {
   const fetcher = client.fetch ?? ((input: string | URL | Request, init?: RequestInit) => fetch(input, init));
+  /** Asks for a stream as `bearer`: the kiosk's token, or its secret. */
+  const request = (bearer: string | undefined, signal: AbortSignal) =>
+    fetcher(getFeedUrl(client.baseUrl), {
+      headers: { Authorization: `Bearer ${bearer}`, Accept: 'text/event-stream' },
+      cache: 'no-store',
+      signal
+    });
   let closed = false;
   let controller: AbortController | null = null;
   let pending: unknown = null;
@@ -128,11 +153,13 @@ export function openFeed(client: Client, handlers: FeedHandlers, timers: Timers 
     };
     try {
       quiet();
-      const response = await fetcher(getFeedUrl(client.baseUrl), {
-        headers: { Authorization: `Bearer ${client.secret}`, Accept: 'text/event-stream' },
-        cache: 'no-store',
-        signal: attempt.signal
-      });
+      const token = await tokenOf(client);
+      let response = await request(token || client.secret, attempt.signal);
+      if (token && response.status === 401) {
+        // The server no longer takes the token the Pi kept: once more, with a new one (or, with none, the secret).
+        await response.body?.cancel();
+        response = await request((await tokenOf(client, true)) || client.secret, attempt.signal);
+      }
       if (response.status === 401 || response.status === 409) throw new Refused(`the feed answered ${response.status}`);
       if (!response.ok || !response.body) throw new Error(`the feed answered ${response.status}`);
       handlers.onStatus('open');

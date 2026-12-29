@@ -9,7 +9,8 @@ import {
   matchIdentityToApi,
   needsSetup,
   restoreSetupDone,
-  shareIdentity
+  shareIdentity,
+  shareOAuthClients
 } from './countdown/registration';
 import { seedConfigFromProduction } from './countdown/seedConfig';
 import { startSoloistPerson } from './countdown/soloist';
@@ -43,6 +44,8 @@ function startKioskServices(): void {
   startHealthReports();
   // The Pi's updater asks the production countdown-server for its channel as this kiosk (countdown/registration.ts).
   void shareIdentity();
+  // A kiosk paired before the Pi kept its OAuth client gets it from the server and hands it over, for its tokens.
+  void shareOAuthClients();
 }
 
 /** Starts the app, or the first-time setup wizard on a kiosk that hasn't been through it. */

@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { setRuntimeConfig } from '../config/runtimeConfig';
 import { fetchSpotify, resetSpotifyRateLimit } from '../spotify/http';
+import { deferred } from '../test/deferred';
 import { clearDebugLog, debugLog } from '../utils/debugLog';
 import { HTTP_GROUPS } from '../utils/httpLog';
 import DebugConsole from './DebugConsole';
@@ -129,22 +131,75 @@ describe('DebugConsole', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('on the kiosk, Register again forgets the device ID, secret and config and starts again', () => {
+  /** A kiosk registered with countdown.build, with the console open; `onReload` is what Register again ends with. */
+  function openOnRegisteredKiosk() {
     history.replaceState(null, '', '/?kiosk=1');
+    setRuntimeConfig({ countdownApi: 'https://api.countdown.build' });
     localStorage.setItem('maxmix.deviceSecret', 'not-a-real-secret');
     localStorage.setItem('maxmix.deviceId', '0a1b2c3d4e5f');
     localStorage.setItem('maxmix.deviceConfig', '{}');
     const onReload = vi.fn();
     render(<DebugConsole isOpen onClose={vi.fn()} status={[]} onReload={onReload} />);
+    return onReload;
+  }
+
+  function leaveKiosk() {
+    vi.unstubAllGlobals();
+    setRuntimeConfig({});
+    localStorage.clear();
+    history.replaceState(null, '', '/');
+  }
+
+  it('on the kiosk, Register again forgets the device ID, secret and config and starts again', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 204 })));
+    const onReload = openOnRegisteredKiosk();
     showStatus();
     expect(screen.getByText('Device ID').nextSibling).toHaveTextContent('0a1b2c3d4e5f');
     fireEvent.click(screen.getByRole('button', { name: /register again/i }));
     expect(localStorage.getItem('maxmix.deviceId')).toBeNull();
     expect(localStorage.getItem('maxmix.deviceSecret')).toBeNull();
     expect(localStorage.getItem('maxmix.deviceConfig')).toBeNull();
-    expect(onReload).toHaveBeenCalled();
-    localStorage.clear();
-    history.replaceState(null, '', '/');
+    await waitFor(() => {
+      expect(onReload).toHaveBeenCalled();
+    });
+    leaveKiosk();
+  });
+
+  it("on the kiosk, Register again has the Pi forget the device's OAuth client before it starts again", async () => {
+    const reset = deferred<Response>();
+    const fetchMock = vi.fn((input: string) =>
+      input.endsWith('/oauth/reset') ? reset.promise : Promise.resolve(new Response(null, { status: 404 }))
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const onReload = openOnRegisteredKiosk();
+    fireEvent.click(screen.getByRole('button', { name: /register again/i }));
+    await settle();
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://127.0.0.1:7341/oauth/reset',
+      expect.objectContaining({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ api: 'https://api.countdown.build' })
+      })
+    );
+    // The page isn't loaded again, which would cut the request off, until the Pi has answered.
+    expect(onReload).not.toHaveBeenCalled();
+    reset.resolve(new Response(null, { status: 204 }));
+    await waitFor(() => {
+      expect(onReload).toHaveBeenCalled();
+    });
+    leaveKiosk();
+  });
+
+  it('on the kiosk, Register again starts again when the Pi cannot forget the client', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    const onReload = openOnRegisteredKiosk();
+    fireEvent.click(screen.getByRole('button', { name: /register again/i }));
+    await waitFor(() => {
+      expect(onReload).toHaveBeenCalled();
+    });
+    expect(localStorage.getItem('maxmix.deviceId')).toBeNull();
+    leaveKiosk();
   });
 
   it.each([

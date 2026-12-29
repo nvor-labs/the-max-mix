@@ -2,7 +2,7 @@ import type { TouchscreenConfig } from 'countdown-api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fixture from '../../../vendor/countdown-api/src/countdown_api/fixtures/touchscreen.json';
 import { stubRuntimeConfig } from '../config/runtimeConfig';
-import { cachedDeviceConfig, forgetDeviceConfig, loadDeviceConfig, saveConfigSection } from './config';
+import { cachedDeviceConfig, forgetDeviceConfig, loadDeviceConfig, saveConfigSection, serverClient } from './config';
 import * as registration from './registration';
 
 const SECRET = fixture.registration.secret;
@@ -34,6 +34,73 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  history.replaceState(null, '', '/');
+});
+
+describe('serverClient', () => {
+  const PI_TOKEN = 'http://127.0.0.1:7341/oauth/token?api=https%3A%2F%2Fcountdown.build';
+  /** The Pi answers `pi()` when asked for the token; the server answers the config. Keeps who was asked, and as whom. */
+  function serve(pi: () => Response | Error) {
+    const asked: [string, string | null][] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((...sent: Parameters<typeof globalThis.fetch>) => {
+        const request = new Request(...sent);
+        asked.push([request.url, request.headers.get('Authorization')]);
+        if (!request.url.startsWith('http://127.0.0.1:7341/')) return Promise.resolve(Response.json(fixture.config));
+        const answered = pi();
+        return answered instanceof Error ? Promise.reject(answered) : Promise.resolve(answered);
+      })
+    );
+    return asked;
+  }
+
+  it('is none before the kiosk is registered, or with no server', () => {
+    expect(serverClient()).toBeNull();
+    register();
+    expect(serverClient()).toMatchObject({ baseUrl: 'https://countdown.build', secret: SECRET });
+    stubRuntimeConfig('countdownApi', '');
+    expect(serverClient()).toBeNull();
+  });
+
+  it("sends the token the Pi keeps for the kiosk's device, read anew for each call", async () => {
+    history.replaceState(null, '', '/?kiosk=1');
+    register();
+    let token = 'a-token';
+    const asked = serve(() => Response.json({ accessToken: token, expiresAt: 1_800_000_000_000 }));
+    await expect(loadDeviceConfig()).resolves.toEqual(fixture.config);
+    token = 'the-next-token';
+    await loadDeviceConfig();
+    expect(asked).toEqual([
+      [PI_TOKEN, null],
+      ['https://countdown.build/api/devices/config', 'Bearer a-token'],
+      [PI_TOKEN, null],
+      ['https://countdown.build/api/devices/config', 'Bearer the-next-token']
+    ]);
+  });
+
+  it('sends the secret while the Pi has no client, cannot reach Pocket ID, or cannot be reached itself', async () => {
+    history.replaceState(null, '', '/?kiosk=1');
+    register();
+    const answersOfNone = [
+      new Response(null, { status: 404 }),
+      Response.json({ error: 'unreachable' }, { status: 503 }),
+      new TypeError('Failed to fetch')
+    ];
+    for (const none of answersOfNone) {
+      const asked = serve(() => none);
+      // eslint-disable-next-line no-await-in-loop
+      await expect(loadDeviceConfig()).resolves.toEqual(fixture.config);
+      expect(asked.at(-1)).toEqual(['https://countdown.build/api/devices/config', `Bearer ${SECRET}`]);
+    }
+  });
+
+  it('asks no Pi for a token in a browser that is not the kiosk, and sends the secret', async () => {
+    register();
+    const asked = serve(() => Response.json({ accessToken: 'a-token' }));
+    await loadDeviceConfig();
+    expect(asked).toEqual([['https://countdown.build/api/devices/config', `Bearer ${SECRET}`]]);
+  });
 });
 
 describe('loadDeviceConfig', () => {
