@@ -15,8 +15,7 @@ let current: AppStatus | null = null;
 const listeners = new Set<() => void>();
 
 /** Whether two statuses say the same. Each is made in one place, so their fields come in the same order. */
-export const isSameStatus = (a: AppStatus | null, b: AppStatus | null): boolean =>
-  JSON.stringify(a) === JSON.stringify(b);
+const isSameStatus = (a: AppStatus | null, b: AppStatus | null): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /** The status now, or null while the app has none. */
 export const getAppStatus = (): AppStatus | null => current;
