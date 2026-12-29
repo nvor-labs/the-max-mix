@@ -140,6 +140,7 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
   const soloistRequests: SoloistRequest[] = [];
   const soloistStops: true[] = [];
   const claudeTurns: Turn[] = [];
+  const popups: string[] = [];
   const lightCalls: unknown[] = [];
   const lightListeners = new Set<(status: LightsStatus) => void>();
   const routed: Choice[][] = [];
@@ -299,6 +300,18 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
         return Promise.resolve({ say: 'Scan the code.', chips: ['Done'] });
       }
     },
+    popup: {
+      open: url => {
+        popups.push(url);
+        return Promise.resolve();
+      },
+      close: () => {
+        popups.pop();
+        return Promise.resolve();
+      },
+      status: () =>
+        Promise.resolve(popups.length > 0 ? { url: 'https://accounts.spotify.com/login', title: 'Log in' } : null)
+    },
     lights: {
       configure: request => {
         lightCalls.push(request);
@@ -391,6 +404,7 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
     finishedDevices,
     soloistRequests,
     claudeTurns,
+    popups,
     soloistStops,
     lightCalls,
     lightListeners,
@@ -664,6 +678,36 @@ describe('POST /claude/turn', () => {
     const elsewhere = await post(base, '/claude/turn', { origin: 'https://evil.example', body: device });
     expect(elsewhere.status).toBe(403);
     expect(claudeTurns).toEqual([]);
+  });
+});
+
+/** What GET /popup answers. */
+async function popupStatus(base: string): Promise<unknown> {
+  const response = await fetch(`${base}/popup`, { headers: { Origin: ORIGIN } });
+  return response.json();
+}
+
+describe('/popup', () => {
+  const url = `https://app.countdown.build/spotify/sign-in?id=${'a1'.repeat(16)}`;
+
+  it('opens a Spotify sign-in, says where it stands, and closes it', async () => {
+    const { deps, popups } = fakes();
+    const base = await start(deps);
+    expect(await popupStatus(base)).toBeNull();
+    expect((await post(base, '/popup/open', { body: { url } })).status).toBe(204);
+    expect(popups).toEqual([url]);
+    expect(await popupStatus(base)).toEqual({ url: 'https://accounts.spotify.com/login', title: 'Log in' });
+    expect((await post(base, '/popup/close')).status).toBe(204);
+    expect(popups).toEqual([]);
+  });
+
+  it('opens nothing else, and answers no other page', async () => {
+    const { deps, popups } = fakes();
+    const base = await start(deps);
+    expect((await post(base, '/popup/open', { body: { url: 'https://evil.example/' } })).status).toBe(400);
+    expect((await post(base, '/popup/open', { origin: 'https://evil.example', body: { url } })).status).toBe(403);
+    expect((await fetch(`${base}/popup`, { headers: { Origin: 'https://evil.example' } })).status).toBe(403);
+    expect(popups).toEqual([]);
   });
 });
 

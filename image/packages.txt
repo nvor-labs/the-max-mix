@@ -7,6 +7,8 @@
 labwc
 kbd
 xkb-data
+# The keyboard beside a window over the app, for a page that is not the app's own (server/src/popup.ts).
+squeekboard
 # Screen sleep: swayidle notices when nobody touches the screen, wlr-randr turns and scales the output (kiosk-display).
 swayidle
 wlr-randr

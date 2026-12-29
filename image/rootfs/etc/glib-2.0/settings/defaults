@@ -1,0 +1,4 @@
+# Has squeekboard, the on-screen keyboard beside a window over the app (server/src/popup.ts), come up when a box is tapped.
+# Read only by a program started with GSETTINGS_BACKEND=keyfile.
+[org/gnome/desktop/a11y/applications]
+screen-keyboard-enabled=true

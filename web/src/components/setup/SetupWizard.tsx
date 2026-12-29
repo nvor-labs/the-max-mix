@@ -19,6 +19,8 @@ import { tellSoloistPerson } from '../../countdown/soloist';
 import { useSetupSignIn } from '../../hooks/usePhoneSignIn';
 import { useScreenSleep } from '../../hooks/useScreenSleep';
 import { useSetupStatus } from '../../hooks/useSetupStatus';
+import { useSignInWindow } from '../../hooks/useSignInWindow';
+import type { SignInWindowPage } from '../../hooks/useSignInWindow';
 import { useSoloistSignIn } from '../../hooks/useSoloistSignIn';
 import { useLanguage } from '../../i18n/language';
 import { useT } from '../../i18n/translate';
@@ -102,10 +104,14 @@ function SpotifySignIn({ signIn }: Readonly<{ signIn: ServerSignIn | undefined }
 /**
  * A chapter done on the phone, which was sent on to it from the one before (Spotify, the Soloist key, Location): what
  * happens there (for Location, only to go back to the wizard there, as they left it for Spotify), and that the kiosk
- * is waiting. The setup code is not shown again, as if it had to be scanned again; it is
- * behind a small line at the bottom, for whoever lost the page on their phone.
+ * is waiting (or `children`, what can be done here instead). The setup code is not shown again, as if it had to be
+ * scanned again; it is behind a small line at the bottom, for whoever lost the page on their phone.
  */
-function OnPhone({ lead, address }: Readonly<{ lead: string; address: string | null }>) {
+function OnPhone({
+  lead,
+  address,
+  children
+}: Readonly<{ lead: string; address: string | null; children?: ReactNode }>) {
   const t = useT();
   const [isShowingCode, setIsShowingCode] = useState(false);
   return (
@@ -114,7 +120,7 @@ function OnPhone({ lead, address }: Readonly<{ lead: string; address: string | n
       {isShowingCode && address ? (
         <QrCode text={address} className="setup-wizard-code" label={t('pairing.code')} />
       ) : (
-        <LoaderCircle className="w-10 h-10 animate-spin text-accent" aria-hidden="true" />
+        (children ?? <LoaderCircle className="w-10 h-10 animate-spin text-accent" aria-hidden="true" />)
       )}
       {!isShowingCode && (
         <button type="button" className="setup-wizard-other" onClick={() => setIsShowingCode(true)}>
@@ -122,6 +128,31 @@ function OnPhone({ lead, address }: Readonly<{ lead: string; address: string | n
         </button>
       )}
     </div>
+  );
+}
+
+/**
+ * The Spotify chapter with Claude beside it: Spotify's own sign-in opens in a window over the setup (useSignInWindow), and
+ * whoever closed it can open it again. The phone still offers its own, and whichever is done first ends the chapter.
+ * `onPage` hears what the window shows, for Claude to talk about.
+ */
+function SpotifyHere({
+  address,
+  onPage
+}: Readonly<{ address: string | null; onPage: (page: SignInWindowPage) => void }>) {
+  const t = useT();
+  const { page, open } = useSignInWindow(reloadPage);
+  useEffect(() => {
+    onPage(page);
+  }, [page, onPage]);
+  return (
+    <OnPhone lead={t('setup.spotify_here')} address={address}>
+      {page === 'closed' ? (
+        <button type="button" className="button search-dialog-confirm setup-wizard-button" onClick={open}>
+          {t('setup.spotify_open')}
+        </button>
+      ) : undefined}
+    </OnPhone>
   );
 }
 
@@ -279,6 +310,7 @@ export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFi
   const [registered] = useState(() => deviceCredentials() !== null);
   // Claude beside the chapters after Wi-Fi, when the debug console says so (ClaudeGuide).
   const [isClaudeSetup] = useState(() => isKiosk() && getClaudeSetup());
+  const [windowPage, setWindowPage] = useState<SignInWindowPage>('closed');
   // A Pi moved here from production (stable to beta), which has been through all of this there.
   const [fromProduction] = useState(hasProductionIdentity);
   // A kiosk nobody owns yet opens on the welcome, which says what is coming; once owned (the page reloads on the way),
@@ -453,6 +485,8 @@ export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFi
   }, [isFinishingFromProduction, isSeeding, finish]);
 
   const isWaiting = isAsking || wasDone || isRestarting || isFinishingFromProduction;
+  // Someone signed in here already only waits for the server to move the setup on.
+  const isSigningInHere = isClaudeSetup && current === 'spotify' && person === undefined;
   let page: ReactNode;
   if (current === 'wifi' && hasKioskCamera === undefined) {
     page = <Waiting />;
@@ -501,7 +535,11 @@ export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFi
     page = (
       <>
         {current === 'spotify' && <SpotifySignIn signIn={status?.spotify_sign_in} />}
-        <OnPhone lead={t(current === 'soloist' ? 'setup.soloist' : 'setup.spotify_on_phone')} address={address} />
+        {isSigningInHere ? (
+          <SpotifyHere address={address} onPage={setWindowPage} />
+        ) : (
+          <OnPhone lead={t(current === 'soloist' ? 'setup.soloist' : 'setup.spotify_on_phone')} address={address} />
+        )}
       </>
     );
   }
@@ -532,6 +570,11 @@ export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFi
 
   // Claude needs the network, and has nothing to add to joining one.
   const isGuided = isClaudeSetup && current !== 'wifi';
+  // What Claude is shown again each time it changes: the setup's page, and the one in the window over it. He has nothing to
+  // say while there is only a wait, or while the window opens.
+  const isOpening = isSigningInHere && windowPage === 'opening';
+  const shownInWindow = isSigningInHere && windowPage !== 'closed' ? ` ${windowPage}` : '';
+  const scene = isWaiting || isOpening ? null : `${current} ${step ?? ''}${shownInWindow}`;
 
   return (
     <div className="tablet-container" data-colour={loadThemeColour()}>
@@ -542,7 +585,9 @@ export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFi
         <ChapterLayout label={t('pairing.title')} chapters={CHAPTERS} current={current} done={done}>
           {page}
         </ChapterLayout>
-        {isGuided && <ClaudeGuide scene={isWaiting ? null : `${current} ${step ?? ''}`} isNew={!registered} />}
+        {isGuided && (
+          <ClaudeGuide scene={scene} isNew={!registered} isBesideWindow={isSigningInHere && windowPage !== 'closed'} />
+        )}
       </main>
     </div>
   );

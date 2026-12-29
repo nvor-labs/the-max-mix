@@ -82,6 +82,7 @@ describe('describeTree', () => {
 describe('hideKeys', () => {
   it('hides what looks like a key and leaves words alone', () => {
     expect(hideKeys('Your key: a1b2c3d4e5f6a7b8c9d0e1f2.')).toBe('Your key: [hidden].');
+    expect(hideKeys('We sent a code to max@example.com, to log in')).toBe('We sent a code to [hidden] to log in');
     expect(hideKeys('The internationalisation of The Max Mix 4')).toBe('The internationalisation of The Max Mix 4');
   });
 });

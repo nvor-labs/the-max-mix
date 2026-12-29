@@ -1,12 +1,29 @@
 <?xml version="1.0"?>
 <!--
-  labwc, set up as a kiosk (kiosk.service names this folder with -C, so no other labwc settings are read): every window
-  fills the screen with no title bar, and no key or click does anything of labwc's own.
+  labwc, set up as a kiosk (kiosk.service names this folder with -C, so no other labwc settings are read): the app fills
+  the screen, because Chromium asks for that (kiosk-session), and no key or click does anything of labwc's own.
 -->
 <labwc_config>
+  <!-- Any window over the app (server/src/popup.ts) has a title bar with nothing on it but its name and a cross. -->
+  <theme>
+    <name>the-max-mix</name>
+    <titlebar>
+      <layout>:close</layout>
+    </titlebar>
+    <font place="ActiveWindow">
+      <size>14</size>
+    </font>
+  </theme>
+  <!--
+    It leaves the right of the screen to the setup's guide, and is a region rather than a size so that it gets shorter
+    when the on-screen keyboard comes up under it. The app itself is full screen, so its rule does nothing to it.
+  -->
+  <regions>
+    <region name="popup" x="3%" y="3%" width="65%" height="94%" />
+  </regions>
   <windowRules>
-    <windowRule identifier="*" serverDecoration="no">
-      <action name="Maximize" />
+    <windowRule identifier="*" serverDecoration="yes">
+      <action name="SnapToRegion" region="popup" />
     </windowRule>
   </windowRules>
   <!--
@@ -19,6 +36,11 @@
   <mouse>
     <context name="Root">
       <mousebind button="Right" action="Press" />
+    </context>
+    <context name="Close">
+      <mousebind button="Left" action="Click">
+        <action name="Close" />
+      </mousebind>
     </context>
   </mouse>
 </labwc_config>

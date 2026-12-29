@@ -180,4 +180,5 @@ slot kept, and a failed one marked bad with the Pi back on its old slot. After a
 section points at the good slot again, so a plain `reboot '0 tryboot'` does not retry the bad one: only a
 new install, or `rauc status mark-active other`, makes it the slot to try.
 
-Not tried on a Pi yet: labwc, which has run on a virtual screen only.
+Not tried on a Pi yet: the window over the app (`server/src/popup.ts`) and squeekboard, its keyboard, which have run on a
+virtual screen only.

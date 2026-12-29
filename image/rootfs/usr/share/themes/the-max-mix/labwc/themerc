@@ -1,0 +1,12 @@
+# The title bar of a window over the app (/etc/the-max-mix/labwc/rc.xml): dark, with a cross big enough for a finger.
+border.width: 0
+window.titlebar.padding.width: 4
+window.titlebar.padding.height: 4
+window.button.width: 72
+window.button.height: 48
+window.button.hover.bg.corner-radius: 8
+window.active.title.bg.color: #16181b
+window.active.label.text.color: #f3f5f8
+window.inactive.title.bg.color: #16181b
+window.inactive.label.text.color: #f3f5f8
+window.label.text.justify: center

@@ -32,6 +32,7 @@ import { lyricsLookup } from './lyrics.ts';
 import { oauthClients } from './oauth-client.ts';
 import { discoverPhones, nameKiosk } from './phone-discovery.ts';
 import { forgetPhone, PhonePairing, readPhones, savePhone } from './phone-pairing.ts';
+import { Popup } from './popup.ts';
 import { Presence, scanLe } from './presence.ts';
 import { raucOverDbus } from './rauc.ts';
 import { registryFile, registryId } from './registry.ts';
@@ -198,7 +199,12 @@ export function serveSpeakers(
       console.warn(`Claude: ${line}`);
     }
   });
-  const claude = new Guide({ readPage: () => readPage(), send: claudeThroughServer(claudeAuth) });
+  const popup = new Popup();
+  const claude = new Guide({
+    readPage: () => readPage(),
+    readPopup: () => (popup.devtools === null ? Promise.resolve(null) : readPage(popup.devtools)),
+    send: claudeThroughServer(claudeAuth)
+  });
   const soloist = new SoloistBridge();
   const soloistPlayer = new SoloistPlayer({
     stateDir: deps.soloistStateDir,
@@ -293,6 +299,7 @@ export function serveSpeakers(
     soloist: request => soloistPlayer.play(request),
     stopSoloist: () => soloistPlayer.stop(),
     claude,
+    popup,
     lights: {
       configure: request => lights.configure(request),
       status: () => lights.status(),
