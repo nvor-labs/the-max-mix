@@ -82,9 +82,15 @@ THE MAX MIX is a client-only app: static files that run in the browser. The kios
   countdown-server, which it keeps in a root-only file under `/run` while `tailscale up` reads it and never logs. The `kiosk` user is in the `systemd-journal` group, so it can read the journal (which
   holds the output of the updater, not secrets). A page on the app's origin can therefore restart or reboot the kiosk, which is a nuisance at worst. Node comes
   from NodeSource's apt archive (Debian's is too old to run TypeScript), whose signing key is committed with the image (`image/rootfs/etc/apt/keyrings`);
-  that archive is trusted like Debian's and Raspberry Pi's. The service's five npm packages (`@svrooij/sonos`, `dbus-native`,
+  that archive is trusted like Debian's and Raspberry Pi's. The service's npm packages (`@anthropic-ai/sdk`, `@svrooij/sonos`, `dbus-native`,
   `qrcode-generator`, `ws` and `yaml`, and what they depend on) are installed with `npm ci` from a committed lockfile
   (`server/package-lock.json`, integrity-checked and watched by Renovate) with install scripts off.
+- **Claude.** `POST /claude/turn` sends what the kiosk's screen shows, as text, and what the person said to Anthropic's
+  API, with the key in the Pi's `kiosk.env`. It is answered to the app's origin alone, and is meant for the setup. What
+  is typed into a box is never read, only that it is filled in, the page's address goes without its query, and long
+  strings of letters and digits are hidden (`server/src/claude/page.ts`). Claude can only answer: it has no tools, and
+  nothing it says is run. The DevTools port the screen is read from (9222) is on 127.0.0.1, open to any program on the
+  Pi.
 - **Wi-Fi.** The app's Settings > Wi-Fi joins networks through the local service above, which runs `nmcli` as the
   non-root `kiosk` user; a polkit rule (`50-kiosk-networkmanager.rules`, in the image) lets only that
   user manage NetworkManager connections. Joining a network (`POST /wifi/connect`), and starting the phone setups,

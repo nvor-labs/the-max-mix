@@ -169,6 +169,21 @@ is on, `{"hue", "saturation"}` or a white as `{"kelvin"}`, or null. `colourful` 
 `POST /lights/set` with a `colour` turns it on in that colour (`hs_color` or `color_temp_kelvin`), which the app's
 Lights tab offers as the Tapo app's seven presets.
 
+## The setup's guide
+
+The Pi's side of a setup that Claude guides once the kiosk is on a network, for a kiosk whose debug console has **Set up
+with Claude** ticked. The setup wizard does not use it yet. The code is in `src/claude/`, and what Claude is told to do
+and how it talks is in [brief.md](src/claude/brief.md).
+
+- **The screen** (`page.ts`). Chromium's DevTools port (9222, on 127.0.0.1) gives the open page's accessibility tree,
+  which becomes a few lines of text. What is typed into a box, the query of the page's address and anything that looks
+  like a key are left out.
+- **The conversation** (`guide.ts`). Each `POST /claude/turn` sends the brief, the conversation so far, the screen as it
+  is now and what the person said to the Claude API, and answers what Claude says. `"start": true` begins a new one; it
+  is kept in memory only.
+- **The key.** `ANTHROPIC_API_KEY` in the Pi's `kiosk.env` ([image/README.md](../image/README.md#the-pis-own-settings)).
+  Without one the request is answered 503.
+
 ## Bluetooth monitor
 
 `GET /bluetooth/monitor` feeds the Bluetooth section of the app's debug console (hold the clock 2 s): the Pi's adapter,
@@ -328,6 +343,7 @@ with what Spotify, a lyrics source or a URL says.
 | `POST /wifi/hotspot`                   | Starts the setup hotspot: name, password, address, QR codes                                                  |
 | `POST /wifi/hotspot/stop`              | Ends it and puts the earlier network back                                                                    |
 | `GET /wifi/hotspot`                    | `{"state": "running" \| "connected" \| "joining" \| "joined" \| "failed" \| "idle"}`                         |
+| `POST /claude/turn`                    | `{"said"?, "start"?}` to Claude, the setup's guide: `{"say"}` ([The setup's guide](#the-setups-guide))       |
 | `POST /lights/config`                  | Reads the config's lights from `{"server", "secret"}`; answers the status ([Lights](#lights))                |
 | `GET /lights`, `GET /lights/events`    | The status; the status as server-sent events, now and after every change (the app's origin only)             |
 | `POST /lights/set`                     | `{"id", "on", "brightness"?: 1-100, "colour"?}` switches a light (403: not allowed; 409: not signed in; 502) |
