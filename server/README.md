@@ -356,7 +356,7 @@ with what Spotify, a lyrics source or a URL says.
 | `POST /lights/sign-in`                 | Starts a sign-in: `{"url"}`, Home Assistant's login page to go to (409: no lights)                           |
 | `GET /lights/callback?code=&state=`    | Where that login comes back to; keeps the sign-in and sends the browser to the app's plain address           |
 | `POST /lights/sign-out`                | Forgets the sign-in to Home Assistant                                                                        |
-| `GET /camera`                          | `{"available": true}`: whether the screen has a camera (the app's origin only)                               |
+| `GET /camera`                          | `{"available": true}`: whether the kiosk has a camera, a USB webcam included (the app's origin only)         |
 | `GET /camera/stream`                   | The camera's picture as JPEG frames while the request is open (the app's origin only)                        |
 | `GET /camera/stream?mode=clip`         | The same, 640x480 at 15 frames a second, for a video message (the Messages tab)                              |
 | `GET /wifi/status`                     | `{"ssid"}`: the network the Wi-Fi is on, or null (the app only)                                              |

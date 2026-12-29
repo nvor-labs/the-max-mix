@@ -2,7 +2,7 @@
 //   GET  /tailscale/status  {"state": "off" | "not-joined" | "waiting" | "joined" | "unknown"}: whether the Pi is on the
 //                           owner's tailnet, for the debug console (tailscale.ts): "waiting" for the admin's approval,
 //                           "unknown" when Tailscale would not say (the app's origin only)
-//   GET  /camera            {"available": true}: whether the screen has a camera (camera.ts; the app's origin only)
+//   GET  /camera            {"available": true}: whether the kiosk has a camera (camera.ts; the app's origin only)
 //   GET  /camera/stream     the camera's picture while the request is open, as multipart/x-mixed-replace JPEG frames, for
 //                           reading a Wi-Fi QR code held up to it; the camera is on only meanwhile, three minutes at
 //                           most. 404 without a camera (the app's origin only). ?mode=clip: a small picture at 15 frames a

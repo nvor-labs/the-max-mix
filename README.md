@@ -98,10 +98,10 @@ itself after 10 minutes, and shows its own random password under the first code.
 
 ### Wi-Fi from a QR code (camera)
 
-On a kiosk whose screen has a camera, Settings > Wi-Fi also has a **Scan Wi-Fi code** button under **Quick connect**. Show the Wi-Fi's QR code on a phone (its Wi-Fi settings share the network as one) and hold it up to
+On a kiosk with a camera, built into its screen or a USB webcam, Settings > Wi-Fi also has a **Scan Wi-Fi code** button under **Quick connect**. Show the Wi-Fi's QR code on a phone (its Wi-Fi settings share the network as one) and hold it up to
 the camera: the tablet shows what the camera sees, reads the code and joins the network, a hidden one too, with nothing
-to type. The Pi's service reads the camera with `rpicam-vid` and the page reads the code out of the picture
-([server](server/README.md)); the camera is on only while that dialog is open.
+to type. The Pi's service reads the camera with `rpicam-vid`, or a webcam with `v4l2-ctl`, and the page reads the code
+out of the picture ([server](server/README.md)); the camera is on only while that dialog is open.
 
 ### Bluetooth speakers
 

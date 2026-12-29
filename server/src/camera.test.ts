@@ -3,11 +3,13 @@ import {
   Camera,
   CLIP_STREAM_COMMAND,
   EXIT_WAIT_MS,
+  FIND_WEBCAMS,
   FrameSplitter,
   hasCamera,
   KILL_AFTER_MS,
   RECHECK_MS,
-  STREAM_COMMAND
+  STREAM_COMMAND,
+  webcamCommand
 } from './camera.ts';
 import type { CameraProcess, Viewer } from './camera.ts';
 import type { Result, Run } from './run-command.ts';
@@ -19,12 +21,30 @@ const LISTED = `Available cameras
     Modes: 'SGBRG10_CSI2P' : 640x480 [62.50 fps - (16, 0)/2560x1920 crop]
 `;
 
+// The 8MP USB webcam, as udev links it on the-max-mix (Pi 5).
+const WEBCAM = '/dev/v4l/by-id/usb-8MP_USB_Camera_8MP_USB_Camera_2022051301-video-index0';
+const FORMATS = `\tType: Video Capture
+
+\t[0]: 'MJPG' (Motion-JPEG, compressed)
+\t[1]: 'YUYV' (YUYV 4:2:2)
+`;
+
 const jpeg = (...body: number[]) => Buffer.from([0xff, 0xd8, ...body, 0xff, 0xd9]);
 
 const answers =
   (result: Partial<Result>): Run =>
   () =>
     Promise.resolve({ code: 0, stdout: '', stderr: '', ...result });
+
+/** A Pi with no ribbon-cable camera and these webcams plugged in, each with what it says its formats are. */
+const withWebcams =
+  (webcams: Map<string, string>): Run =>
+  argv => {
+    const result = { code: 0, stdout: '', stderr: '' };
+    if (argv[0] === 'rpicam-hello') return Promise.resolve({ ...result, stdout: 'No cameras available!\n' });
+    if (argv[0] === 'find') return Promise.resolve({ ...result, stdout: [...webcams.keys(), ''].join('\n') });
+    return Promise.resolve({ ...result, stdout: webcams.get(argv[2] ?? '') ?? '' });
+  };
 
 /**
  * Stands in for rpicam-vid: the test sends what it would write, and ends it. One that `lingers` takes its time to quit
@@ -133,23 +153,61 @@ describe('Camera', () => {
 
   it('asks again a minute after it found none, in case that was a passing failure', async () => {
     vi.useFakeTimers();
-    const run = vi
+    const list = vi
       .fn<Run>()
       .mockResolvedValueOnce({ code: 1, stdout: '', stderr: 'timed out' })
       .mockRejectedValueOnce(new Error('spawn failed'))
       .mockResolvedValue({ code: 0, stdout: LISTED, stderr: '' });
-    const camera = new Camera(run, vi.fn());
+    const noWebcams = withWebcams(new Map());
+    const camera = new Camera(argv => (argv[0] === 'rpicam-hello' ? list(argv) : noWebcams(argv)), vi.fn());
     await expect(camera.available()).resolves.toBe(false);
     await vi.advanceTimersByTimeAsync(RECHECK_MS - 1);
     await expect(camera.available()).resolves.toBe(false);
-    expect(run).toHaveBeenCalledOnce();
+    expect(list).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(1);
     await expect(camera.available()).resolves.toBe(false);
     await vi.advanceTimersByTimeAsync(RECHECK_MS);
     await expect(camera.available()).resolves.toBe(true);
     await vi.advanceTimersByTimeAsync(10 * RECHECK_MS);
     await expect(camera.available()).resolves.toBe(true);
-    expect(run).toHaveBeenCalledTimes(3);
+    expect(list).toHaveBeenCalledTimes(3);
+  });
+
+  it('reads a USB webcam when there is no other camera, in either mode', async () => {
+    const run = vi.fn(withWebcams(new Map([[WEBCAM, FORMATS]])));
+    const start = vi.fn(() => fakeProcess().process);
+    const camera = new Camera(run, start);
+    await expect(camera.available()).resolves.toBe(true);
+    expect(run.mock.calls.map(([argv]) => argv)).toEqual([
+      ['rpicam-hello', '--list-cameras'],
+      [...FIND_WEBCAMS],
+      ['v4l2-ctl', '--device', WEBCAM, '--list-formats']
+    ]);
+    camera.watch(viewer().watching)();
+    camera.watch(viewer().watching, 'clip');
+    expect(start.mock.calls).toEqual([[webcamCommand(WEBCAM, 'scan')], [webcamCommand(WEBCAM, 'clip')]]);
+  });
+
+  it('notices a webcam plugged in or out the next time it is asked', async () => {
+    const webcams = new Map<string, string>();
+    const camera = new Camera(withWebcams(webcams), vi.fn());
+    await expect(camera.available()).resolves.toBe(false);
+    webcams.set(WEBCAM, FORMATS);
+    await expect(camera.available()).resolves.toBe(true);
+    webcams.clear();
+    await expect(camera.available()).resolves.toBe(false);
+  });
+
+  it('passes over a webcam that does not make JPEGs', async () => {
+    const raw = '/dev/v4l/by-id/usb-0_Raw-video-index0';
+    const webcams = new Map([[raw, "\t[0]: 'YUYV' (YUYV 4:2:2)\n"]]);
+    const start = vi.fn(() => fakeProcess().process);
+    const camera = new Camera(withWebcams(webcams), start);
+    await expect(camera.available()).resolves.toBe(false);
+    webcams.set(WEBCAM, FORMATS);
+    await expect(camera.available()).resolves.toBe(true);
+    camera.watch(viewer().watching);
+    expect(start).toHaveBeenCalledExactlyOnceWith(webcamCommand(WEBCAM, 'scan'));
   });
 
   it('runs one rpicam-vid for everyone watching, and stops it when the last one leaves', () => {
