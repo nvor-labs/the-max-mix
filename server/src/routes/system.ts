@@ -34,6 +34,8 @@
 //                           "tailscale_name", "registry_device_id"},
 //                           with a failure until a taken report carried it, and the errors since the last taken one; and for the app, "errors_cursor" (how
 //                           far the errors go, or null) and "tailscale" (as /tailscale/status) (the app's origin only)
+//   GET  /health/state      {"version", "under_voltage", "tailscale"}: what of the report is sent as soon as it
+//                           changes, which the app asks for every 5 seconds (the app's origin only)
 //   POST /health/report/ack {"at"?, "errors_cursor"?}   countdown-server took the report carrying the failure of that
 //                           time, the errors as far as that cursor, or both (204; 400 for neither)
 //   POST /registry          {"api", "deviceId", "secret"}   the app's identity on countdown-server, kept for the updater

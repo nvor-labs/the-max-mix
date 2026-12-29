@@ -112,17 +112,21 @@ const HEALTH_REPORT: HealthReport = {
   },
   vitals: {
     cpu_temp_c: 61.3,
+    cpu_percent: 37.5,
     throttled: false,
     under_voltage: true,
     uptime_s: 432_010,
     disk_free_mb: 20_480,
     memory_available_mb: 5120,
+    memory_total_mb: 8443,
     wifi_rssi_dbm: -58
   },
   errors: [],
   errors_cursor: null,
   tailscale: 'joined'
 };
+
+const HEALTH_STATE = { version: 'v1.0.0+aaa', under_voltage: true, tailscale: 'joined' } as const;
 
 function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFailing = false) {
   const verboseCalls: boolean[] = [];
@@ -191,6 +195,7 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
     updates: { status: () => Promise.reject(new Error('no status expected')) },
     healthReport: {
       read: () => Promise.resolve(HEALTH_REPORT),
+      state: () => Promise.resolve(HEALTH_STATE),
       ack: report => {
         taken.push(report);
         return Promise.resolve();
@@ -1303,6 +1308,15 @@ describe('GET /health/report and POST /health/report/ack', () => {
     expect((await post(base, '/health/report/ack', { body: { at: 'yesterday' } })).status).toBe(400);
     expect((await post(base, '/health/report/ack', { body: { at }, origin: 'https://evil.example' })).status).toBe(403);
     expect(taken).toEqual([{ at }]);
+  });
+
+  it('answers what is reported at once to the app only', async () => {
+    const { deps } = fakes();
+    const base = await start(deps);
+    const answer = await fetch(`${base}/health/state`, { headers: { Origin: ORIGIN } });
+    await expect(answer.json()).resolves.toEqual(HEALTH_STATE);
+    expect((await fetch(`${base}/health/state`)).status).toBe(403);
+    expect((await fetch(`${base}/health/state`, { headers: { Origin: 'https://evil.example' } })).status).toBe(403);
   });
 
   it('keeps how far the errors went, with a failure or without', async () => {

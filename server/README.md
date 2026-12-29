@@ -300,10 +300,12 @@ print plain lines.
 The kiosk reports to countdown-server (`POST /api/devices/health`, countdown-api's `KioskHealthReport`): that it is
 there, how it and its Pi are, what it logged as a warning or worse, and a failed nightly update's logs. The server keeps
 the latest status and vitals, and forwards the lines to VictoriaLogs. The app sends the report, with the device secret,
-a minute after it starts (so after each nightly run, which restarts the kiosk), every 15 minutes, and 10 seconds after
-its status last changed, at most one a minute and less often while they fail (`web/src/countdown/health.ts`). It adds
-its own half, the `status` its debug console shows (`web/src/countdown/status.ts`), and leaves that out while it has
-none, as in the setup wizard. This service makes the Pi's half (`health-report.ts`, `GET /health/report`, the app's origin only):
+10 seconds after it starts (so after each nightly run, which restarts the kiosk), every 5 minutes, and within 10 seconds
+of a change of state (`web/src/countdown/health.ts`): the version, anything in the status, or a power supply that is too
+weak or no longer is (`web/src/countdown/reported.ts`). Everything else waits for the timer. There is at most one report
+every 10 seconds, and fewer while they fail. The app adds its own half, the `status` its debug console shows
+(`web/src/countdown/status.ts`), and leaves that out while it has none, as in the setup wizard. This service makes the
+Pi's half (`health-report.ts`, `GET /health/report`, the app's origin only):
 
 - **`version`**: the version running.
 - **`update_failure`**: set when the last nightly run, which `kiosk-update run --nightly` notes in `state.json`,
@@ -313,9 +315,10 @@ none, as in the setup wizard. This service makes the Pi's half (`health-report.t
   `systemd-journal`). Once countdown-server has taken it, the app says so (`POST /health/report/ack` with its `at`),
   and that time is kept in `~/.local/state/the-max-mix/health-reported`, so it goes once, across restarts too.
   Otherwise `null`.
-- **`vitals`**: the Pi's temperature, throttling, power, uptime, free disk and memory, and Wi-Fi signal (`vitals.ts`).
-  Each is `null` when it can't be read. `throttled` and `under_voltage` are for now, not since the start; the disk is
-  `/data`, as the root is a read-only image; a megabyte is 1,000,000 bytes.
+- **`vitals`**: the Pi's temperature, CPU use, throttling, power, uptime, free disk, free and total memory, and Wi-Fi
+  signal (`vitals.ts`). Each is `null` when it can't be read. `cpu_percent` is the mean since the report before (the
+  first since the Pi started; a read within 10 seconds repeats the last); `throttled` and `under_voltage` are for now,
+  not since the start; the disk is `/data`, as the root is a read-only image; a megabyte is 1,000,000 bytes.
 - **`errors`**: the journal's lines at warning or worse from `kiosk-server.service` (a unit of the kiosk user's, so
   journalctl's `--user-unit`) and the system's kiosk units but the Bluetooth pings (`KIOSK_UNITS`), oldest first:
   those since the last report countdown-server took, the newest 100. Until one was, only those since this service
@@ -324,6 +327,9 @@ none, as in the setup wizard. This service makes the Pi's half (`health-report.t
   cursor of its last line, `null` for none), which the app gives back with the failure (`POST /health/report/ack` with
   `errors_cursor`) and which is kept in `~/.local/state/the-max-mix/health-errors-sent`, so each line goes once, across
   restarts too; and the state of `GET /tailscale/status`, for the report's status.
+
+The app hears of its own changes, but not of the Pi's: it asks for those every 5 seconds with `GET /health/state`
+(`{"version", "under_voltage", "tailscale"}`, the app's origin only), which stays on the Pi.
 
 **Nothing in a report may say what plays or was searched for.** The app's errors are in the kiosk's journal, so that goes
 for every line logged at warning or worse, here and (at error) in the app: log an error in the program's own words, not
@@ -344,6 +350,7 @@ with what Spotify, a lyrics source or a URL says.
 | `POST /log`                            | An app error, written to the journal                                                                           |
 | `POST /csp-report`                     | CSP violations from Chromium, one journal line each ([CSP reports](#content-security-policy-reports))          |
 | `GET /health/report`                   | The Pi's half of [the health report](#the-health-report) (the app's origin only)                               |
+| `GET /health/state`                    | What of that report is sent as soon as it changes (the app's origin only)                                      |
 | `POST /health/report/ack`              | `{"at"?, "errors_cursor"?}`: the failure and the errors that were taken, so they are not sent again            |
 | `GET /lyrics?title=&artist=&duration=` | Lyrics: `{"source"}` with `"lrc"`, `"plain"` or `"instrumental"` (404, 502)                                    |
 | `GET /bluetooth/devices`               | `{"devices": [{"address", "name", "paired", "connected"}]}`                                                    |

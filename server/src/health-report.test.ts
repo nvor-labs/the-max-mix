@@ -3,7 +3,7 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { errorJournalArgs, parseJournal, readHealthReport, reportedFile } from './health-report.ts';
+import { errorJournalArgs, parseJournal, readHealthReport, readHealthState, reportedFile } from './health-report.ts';
 import type { HealthSources } from './health-report.ts';
 import type { Vitals } from './vitals.ts';
 
@@ -103,11 +103,13 @@ describe('errorJournalArgs', () => {
 
 const VITALS: Vitals = {
   cpu_temp_c: 61.3,
+  cpu_percent: 37.5,
   throttled: false,
   under_voltage: true,
   uptime_s: 432_010,
   disk_free_mb: 20_480,
   memory_available_mb: 5120,
+  memory_total_mb: 8443,
   wifi_rssi_dbm: -58
 };
 /** What a report carries besides the failure, from the fakes below when nothing was logged. */
@@ -128,6 +130,7 @@ function sources(overrides: Partial<HealthSources> = {}) {
     errorsSent: () => Promise.resolve(null),
     startedAt: STARTED,
     vitals: () => Promise.resolve(VITALS),
+    underVoltage: () => Promise.resolve(true),
     tailscale: () => Promise.resolve('joined'),
     tailscaleNode: () => Promise.resolve(null),
     registryId: () => Promise.resolve(null),
@@ -247,6 +250,28 @@ function journal() {
     }
   };
 }
+
+const unwanted = () => Promise.reject(new Error('not for the state'));
+
+describe('readHealthState', () => {
+  it('says the version, the power supply and Tailscale, and reads nothing else', async () => {
+    const { all } = sources({ vitals: unwanted, errors: unwanted, journal: unwanted, tailscaleNode: unwanted });
+    await expect(readHealthState(all)).resolves.toEqual({
+      version: 'v1.0.0+aaa',
+      under_voltage: true,
+      tailscale: 'joined'
+    });
+    const unknown = sources({
+      history: () => Promise.resolve({ running: null, nightly: null }),
+      underVoltage: () => Promise.resolve(null)
+    });
+    await expect(readHealthState(unknown.all)).resolves.toEqual({
+      version: 'unknown',
+      under_voltage: null,
+      tailscale: 'joined'
+    });
+  });
+});
 
 describe('the errors of a health report', () => {
   it('sends each line once, oldest first', async () => {

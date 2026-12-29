@@ -98,6 +98,13 @@ export interface HealthReport {
   registry_device_id?: string;
 }
 
+/** What GET /health/state answers: the Pi's part of what the app reports at once (web/src/countdown/reported.ts). */
+export interface HealthState {
+  version: string;
+  under_voltage: boolean | null;
+  tailscale: TailscaleState;
+}
+
 /** What countdown-server took with a report, as the app says (POST /health/report/ack): each is kept, and goes once. */
 export interface HealthTaken {
   /** The time of the failure it carried. */
@@ -252,6 +259,8 @@ export interface HealthSources {
   /** When this service started (ms since the epoch). */
   startedAt: number;
   vitals: () => Promise<Vitals>;
+  /** The vitals' under_voltage, read alone. */
+  underVoltage: () => Promise<boolean | null>;
   tailscale: () => Promise<TailscaleState>;
   tailscaleNode: () => Promise<TailscaleNode | null>;
   /** Its ID on the production registry (registryId). */
@@ -299,9 +308,24 @@ async function newFailure(nightly: UpdateHistory['nightly'], sources: HealthSour
   return { at, version: nightly.version ?? null, result: nightly.result, logs };
 }
 
+/** The version as a report says it. */
+const versionOf = ({ running }: UpdateHistory) => running ?? 'unknown';
+
+/** It is asked for every few seconds, so it reads no more than it answers. */
+export async function readHealthState(
+  sources: Pick<HealthSources, 'history' | 'underVoltage' | 'tailscale'>
+): Promise<HealthState> {
+  const [history, underVoltage, tailscale] = await Promise.all([
+    sources.history(),
+    sources.underVoltage(),
+    sources.tailscale()
+  ]);
+  return { version: versionOf(history), under_voltage: underVoltage, tailscale };
+}
+
 /** The Pi's half of the report. */
 export async function readHealthReport(sources: HealthSources): Promise<HealthReport> {
-  const [{ running, nightly }, vitals, tailscale, node, registryId, serial, errors] = await Promise.all([
+  const [history, vitals, tailscale, node, registryId, serial, errors] = await Promise.all([
     sources.history(),
     sources.vitals(),
     sources.tailscale(),
@@ -311,8 +335,8 @@ export async function readHealthReport(sources: HealthSources): Promise<HealthRe
     newErrors(sources)
   ]);
   return {
-    version: running ?? 'unknown',
-    update_failure: await newFailure(nightly, sources),
+    version: versionOf(history),
+    update_failure: await newFailure(history.nightly, sources),
     vitals,
     tailscale,
     ...(serial !== null && { serial }),
