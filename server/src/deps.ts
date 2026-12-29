@@ -6,6 +6,7 @@ import type { AppLog } from './app-log.ts';
 import type { MonitorSnapshot } from './bluetooth-monitor.ts';
 import type { BluetoothDevice, ConnectResult as BluetoothConnectResult } from './bluetooth.ts';
 import type { CameraMode, Viewer } from './camera.ts';
+import type { Turn } from './claude/guide.ts';
 import type { HandoverStore } from './handover.ts';
 import type { HealthReport, HealthTaken } from './health-report.ts';
 import type { HotspotInfo, HotspotStatus } from './hotspot.ts';
@@ -103,6 +104,8 @@ export interface Deps {
   soloist: (request: SoloistRequest) => Promise<SoloistState>;
   /** Stops Spotify Soloist until someone is asked for again. */
   stopSoloist: () => Promise<void>;
+  /** Claude, who guides the person through the setup (claude/guide.ts); rejects with a GuideError. */
+  claude: { turn: (turn: Turn) => Promise<string> };
   /** Home Assistant's lights that the kiosk's config allows (lights.ts). */
   lights: {
     configure: (request: ConfigRequest) => Promise<LightsStatus>;

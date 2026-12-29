@@ -174,6 +174,10 @@ heartbeat and speaker list make calls often, which fills the 200-entry log quick
 log** lists the kinds of call (the Spotify playback state, the queue, Spotify commands and sign-in, the kiosk's speaker list and
 heartbeat, lyrics, other kiosk calls, everything else); untick a kind to mute it. The choice is remembered across reloads.
 
+On the kiosk, **Set up with Claude** chooses a setup that Claude guides
+([server](server/README.md#the-setups-guide)). It is off by default and is kept through **Register again**. The setup
+wizard does not act on it yet.
+
 ## Releases
 
 THE MAX MIX is not hosted anywhere: each kiosk serves the copy of the web app that came in its update bundle (server,

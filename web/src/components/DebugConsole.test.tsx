@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { fetchSpotify, resetSpotifyRateLimit } from '../spotify/http';
+import { getClaudeSetup } from '../utils/claudeSetup';
 import { clearDebugLog, debugLog } from '../utils/debugLog';
 import { HTTP_GROUPS } from '../utils/httpLog';
 import DebugConsole from './DebugConsole';
@@ -127,6 +128,25 @@ describe('DebugConsole', () => {
     expect(onReload).toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Close debug console' }));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('on the kiosk, turns the setup with Claude on and off, and keeps it through Register again', () => {
+    const { unmount } = render(<DebugConsole isOpen onClose={vi.fn()} status={[]} />);
+    expect(screen.queryByRole('checkbox', { name: 'Set up with Claude' })).not.toBeInTheDocument();
+    unmount();
+
+    history.replaceState(null, '', '/?kiosk=1');
+    render(<DebugConsole isOpen onClose={vi.fn()} status={[]} onReload={vi.fn()} />);
+    const claude = screen.getByRole('checkbox', { name: 'Set up with Claude' });
+    expect(claude).not.toBeChecked();
+    fireEvent.click(claude);
+    expect(claude).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: /register again/i }));
+    expect(getClaudeSetup()).toBe(true);
+    fireEvent.click(claude);
+    expect(getClaudeSetup()).toBe(false);
+    localStorage.clear();
+    history.replaceState(null, '', '/');
   });
 
   it('on the kiosk, Register again forgets the device ID, secret and config and starts again', () => {
