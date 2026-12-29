@@ -1,4 +1,5 @@
-// The requests about the screen's OAuth clients and their tokens (oauth-client.ts); the app's origin only (403):
+// The requests about the screen's OAuth clients and their tokens (oauth-client.ts); only the copy of the app this
+// service serves itself, never a hosted one, as with POST /registry (403):
 //   POST /oauth/client      {"api", "deviceId", "clientId", "secret"}   keep the screen's client on that
 //                           countdown-server API, in place of any before it, whose token is dropped: 204; 400 for an
 //                           API it does not know, or a body that is not a client
@@ -76,7 +77,7 @@ async function getToken(
 
 /**
  * Answers one of the three requests above (isOAuthRequest; 404 for any other). Each is refused unless it came from the
- * app (403). A body that is not JSON or is too large rejects with a BodyError, which requests.ts answers with its
+ * copy of the app this service serves (403): they take a secret and hand out tokens. A body that is not JSON or is too large rejects with a BodyError, which requests.ts answers with its
  * status (400, 413). `wallClock` is the clock the app's own runs on, Date.now, for a token's expiresAt.
  */
 export async function handleOAuth(
@@ -86,7 +87,7 @@ export async function handleOAuth(
   clients: OAuthRoutesStore,
   wallClock: () => number = Date.now
 ): Promise<void> {
-  if (!isFromApp(request, origin)) {
+  if (origin !== LOCAL_ORIGIN || !isFromApp(request, origin)) {
     sendStatus(response, 403);
     return;
   }

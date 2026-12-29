@@ -142,7 +142,8 @@ countdown-server, its `lights` section: Home Assistant's address and up to 32 en
 `switch` or a `group`), each with an optional name. A config without the section has no lights.
 
 - **The list is read here, not sent by the app.** The app says where the config is (`POST /lights/config`, with the
-  device secret, as `POST /soloist/person` does), and this service fetches it (`lights.ts`). Anything not on the list is
+  device secret, as `POST /soloist/person` does), and this service fetches it (`lights.ts`), with a token once the
+  screen has an OAuth client ([Tokens](#tokens-for-countdown-server)). Anything not on the list is
   refused here, since Home Assistant lets an ordinary user switch every entity.
 - **The sign-in stays on the Pi.** The service is signed in as an ordinary Home Assistant user through Home Assistant's
   login for apps: a one-time code is exchanged for a refresh token (`home-assistant.ts`), kept in
@@ -328,6 +329,9 @@ with what Spotify, a lyrics source or a URL says.
 | `POST /wifi/hotspot`                   | Starts the setup hotspot: name, password, address, QR codes                                                  |
 | `POST /wifi/hotspot/stop`              | Ends it and puts the earlier network back                                                                    |
 | `GET /wifi/hotspot`                    | `{"state": "running" \| "connected" \| "joining" \| "joined" \| "failed" \| "idle"}`                         |
+| `POST /oauth/client`                   | Keeps the screen's OAuth client on an API ([Tokens](#tokens-for-countdown-server); the local app only)       |
+| `GET /oauth/token?api=`                | `{"accessToken", "expiresAt"}` for that API (404: no client; 502: refused; 503: unreachable)                 |
+| `POST /oauth/reset`                    | Forgets the client on `{"api"}`                                                                              |
 | `POST /lights/config`                  | Reads the config's lights from `{"server", "secret"}`; answers the status ([Lights](#lights))                |
 | `GET /lights`, `GET /lights/events`    | The status; the status as server-sent events, now and after every change (the app's origin only)             |
 | `POST /lights/set`                     | `{"id", "on", "brightness"?: 1-100, "colour"?}` switches a light (403: not allowed; 409: not signed in; 502) |
@@ -457,7 +461,8 @@ code path the timer, the screen and `kiosk-rollback` share:
   release), as the production countdown-server's registry says (`registry.ts`). The stable app hands its device ID and
   secret there to kiosk-server (`POST /registry`), which keeps them in `~kiosk/.local/state/the-max-mix/registry.json`
   (and starts `kiosk-tailscale-join.service`, which joins the owner's tailnet with them, see Security);
-  each check asks `GET /api/devices/config` on api.countdown.run with them for `update_channel`, and keeps the answer in
+  each check asks `GET /api/devices/config` on api.countdown.run as that device for `update_channel` (with a token when
+  it can get one, see [Tokens](#tokens-for-countdown-server), else the secret), and keeps the answer in
   the state for when it can't ask (stable until it has answered once). Every Pi checks at 04:30
   (`kiosk-update-nightly.timer`, `run --nightly`), and whenever someone taps Check for updates. Each release has
   `bundle.txt`, which names its bundle: each release's has a name of its own (`the-max-mix-<tag>.raucb`) and is never
@@ -494,6 +499,25 @@ code path the timer, the screen and `kiosk-rollback` share:
   bundle took 3 minutes 39 seconds and a reboot.
 
 State lives in `/data/the-max-mix/update/state.json`; `sudo kiosk-update check` prints what the channel has.
+
+## Tokens for countdown-server
+
+Once a screen is paired, countdown-server makes it an OAuth client in its Pocket ID, and the screen's requests carry
+access tokens from there, which last about an hour, in place of its device secret.
+
+- **The app hands the client over** (`POST /oauth/client`), and `oauth-client.ts` keeps it in
+  `~kiosk/.local/state/the-max-mix/oauth-client.json`, which only the `kiosk` user and root can read. There is one for
+  each API, so a Pi on beta keeps its production client for the updater beside its dev one.
+- **This service gets the tokens.** It sends the client's secret to that API's own Pocket ID (`id.countdown.run` or
+  `id.countdown.build`) and to nowhere else, keeps the token in memory and gets a new one a minute before it runs out.
+  The app asks for it with `GET /oauth/token`; Soloist and the lights use the same ones.
+- **The updater and the tailnet helper** run as root outside this service, so each reads the file and gets a token of
+  its own.
+- **Without a token the device secret is sent, as before**: with no client yet, with Pocket ID out of reach, or when
+  countdown-server refuses two tokens in a row (`device-auth.ts`). The journal says so, once for each reason.
+- `POST /oauth/reset` forgets a client (the debug console's **Register again**).
+
+The three requests answer only the copy of the app this service serves, as `POST /registry` does.
 
 ## Security
 

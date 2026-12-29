@@ -3,7 +3,8 @@
 // Pi's identity there is the stable app's own registration: every Pi starts on stable (the flash image is the latest
 // release), and the stable app, whose config.json names the production API, hands its device ID and secret to
 // kiosk-server (POST /registry), which keeps them here. The updater (image-update.ts, as root) reads them and asks the
-// production API for the touchscreen's config with that secret, whose update_channel is the channel. A beta app talks to
+// production API for the touchscreen's config, whose update_channel is the channel: with a token when the Pi has an
+// OAuth client there (oauth-client.ts), and with that secret until it does. A beta app talks to
 // countdown.build, so it hands nothing over, and the identity the stable app left goes on serving the updater.
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';

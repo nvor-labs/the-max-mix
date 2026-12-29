@@ -308,20 +308,33 @@ describe('who may ask', () => {
     await ask('POST', '/oauth/client', { body: { api: PROD, ...CLIENT } });
     const { request, response, sent } = exchange('GET', tokenUrl(PROD));
     request.headers['sec-fetch-site'] = 'same-origin';
+    request.headers.host = '127.0.0.1:7341';
     await handleOAuth(request, response, LOCAL_ORIGIN, store, () => WALL);
     expect(sent.status).toBe(200);
   });
 
-  it('answers a hosted app when that is the origin the service is for, and not the local page then', async () => {
+  it('refuses a page on another name that resolves to this machine', async () => {
+    const { store, pocketId } = await service(granted('first.token.one'));
+    await store.save(PROD, CLIENT);
+    const { request, response, sent } = exchange('GET', tokenUrl(PROD));
+    request.headers['sec-fetch-site'] = 'same-origin';
+    request.headers.host = 'rebound.example:7341';
+    await handleOAuth(request, response, LOCAL_ORIGIN, store, () => WALL);
+    expect(sent.status).toBe(403);
+    expect(pocketId).not.toHaveBeenCalled();
+  });
+
+  it('refuses a hosted app, also when that is the origin the service is for', async () => {
     const hosted = 'https://the-max-mix.countdown.build';
-    const { store } = await service(granted('first.token.one'));
+    const { store, pocketId } = await service(granted('first.token.one'));
     await store.save(PROD, CLIENT);
     const fromHosted = exchange('GET', tokenUrl(PROD), { origin: hosted });
     await handleOAuth(fromHosted.request, fromHosted.response, hosted, store, () => WALL);
-    expect(fromHosted.sent.status).toBe(200);
+    expect(fromHosted.sent.status).toBe(403);
     const fromLocal = exchange('GET', tokenUrl(PROD), { origin: LOCAL_ORIGIN });
     await handleOAuth(fromLocal.request, fromLocal.response, hosted, store, () => WALL);
     expect(fromLocal.sent.status).toBe(403);
+    expect(pocketId).not.toHaveBeenCalled();
   });
 
   it('answers 404 for any other request', async () => {

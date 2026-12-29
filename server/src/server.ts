@@ -26,6 +26,7 @@ import { history as updateHistory, readState, status as updateStatus } from './i
 import { KIOSK_LABEL } from './kiosk-name.ts';
 import { Lights, SIGN_IN_MS } from './lights.ts';
 import { lyricsLookup } from './lyrics.ts';
+import { oauthClients } from './oauth-client.ts';
 import { discoverPhones, nameKiosk } from './phone-discovery.ts';
 import { forgetPhone, PhonePairing, readPhones, savePhone } from './phone-pairing.ts';
 import { Presence, scanLe } from './presence.ts';
@@ -115,6 +116,8 @@ export function serveSpeakers(
     handoverFile: string;
     /** Where the Pi's identity on the production registry is kept (registry.ts). */
     registryFile: string;
+    /** Where the screen's OAuth client on each countdown-server is kept (oauth-client.ts). */
+    oauthClientFile: string;
     /** The folder that holds Soloist's data folder for each person (soloist.ts). */
     soloistStateDir: string;
     /** The kiosk's name (kiosk-name.ts): Soloist goes by it in Spotify Connect, and the app is given it in its page. */
@@ -179,10 +182,12 @@ export function serveSpeakers(
   void bluetooth.switchOn().then(isOn => {
     if (!isOn) console.warn('Bluetooth: could not turn the adapter on');
   });
+  const oauth = oauthClients({ file: deps.oauthClientFile });
   const lights = new Lights({
     store: sessionFile(deps.lightsSessionFile),
     follow: followEntities(),
-    call: callService()
+    call: callService(),
+    getBearerToken: oauth.getBearerToken
   });
   const soloist = new SoloistBridge();
   const soloistPlayer = new SoloistPlayer({
@@ -190,7 +195,8 @@ export function serveSpeakers(
     deviceName: deps.kioskName,
     onDeviceId: id => {
       soloist.setDeviceId(id);
-    }
+    },
+    getBearerToken: oauth.getBearerToken
   });
   const streamPort = Number(process.env['SONOS_STREAM_PORT']) || DEFAULT_STREAM_PORT;
   const tabletStream = serveTabletStream(streamPort);
@@ -243,6 +249,7 @@ export function serveSpeakers(
     app: appFiles(deps.appFolder, deps.kioskName),
     handover: handoverFile(deps.handoverFile),
     registry: { save: registryFile(deps.registryFile).write },
+    oauth,
     setupDone: setupDone.read,
     tailscale: () => tailscaleState(runCommand),
     lyrics: lyricsLookup(),

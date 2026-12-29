@@ -219,6 +219,11 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
         return Promise.resolve();
       }
     },
+    oauth: {
+      save: () => Promise.resolve(),
+      remove: () => Promise.resolve(),
+      token: () => Promise.resolve(null)
+    },
     tailscale: () => Promise.resolve('waiting'),
     serial: () => Promise.resolve(null),
     app: url =>
@@ -1789,6 +1794,51 @@ describe('the app installed on the Pi', () => {
   });
 });
 
+describe('the requests about OAuth clients', () => {
+  const api = 'https://api.countdown.run';
+  const client = { deviceId: 'a1b2c3', clientId: 'screen-a1b2c3', secret: 'ab'.repeat(32) };
+  const tokenPath = `/oauth/token?api=${encodeURIComponent(api)}`;
+  const sameOrigin = { headers: { 'Sec-Fetch-Site': 'same-origin' } };
+
+  it("keep the local app's client, answer its token and forget it", async () => {
+    const oauth = {
+      save: vi.fn<Deps['oauth']['save']>().mockResolvedValue(),
+      remove: vi.fn<Deps['oauth']['remove']>().mockResolvedValue(),
+      token: vi.fn<Deps['oauth']['token']>().mockResolvedValue({ accessToken: 'a.b.c', expiresInMs: 60_000 })
+    };
+    const base = await start(fakes({ oauth }).deps, LOCAL_ORIGIN);
+    expect((await post(base, '/oauth/client', { origin: LOCAL_ORIGIN, body: { api, ...client } })).status).toBe(204);
+    expect(oauth.save).toHaveBeenCalledExactlyOnceWith(api, client);
+    const answer = await fetch(`${base}${tokenPath}`, sameOrigin);
+    expect(answer.status).toBe(200);
+    expect(answer.headers.get('cache-control')).toBe('no-store');
+    await expect(answer.json()).resolves.toMatchObject({ accessToken: 'a.b.c' });
+    expect((await post(base, '/oauth/reset', { origin: LOCAL_ORIGIN, body: { api } })).status).toBe(204);
+    expect(oauth.remove).toHaveBeenCalledExactlyOnceWith(api);
+  });
+
+  it('are answered 404 with no client, 400 for a body that is not JSON and 413 for one too large', async () => {
+    const base = await start(fakes().deps, LOCAL_ORIGIN);
+    expect((await fetch(`${base}${tokenPath}`, sameOrigin)).status).toBe(404);
+    const headers = { Origin: LOCAL_ORIGIN, 'Content-Type': 'application/json' };
+    const send = (body: string) => fetch(`${base}/oauth/client`, { method: 'POST', headers, body });
+    expect((await send('{"api":')).status).toBe(400);
+    const tooLarge = 'x'.repeat(5000);
+    expect((await send(JSON.stringify(tooLarge))).status).toBe(413);
+  });
+
+  it('are refused to other pages and to a hosted app', async () => {
+    const token = vi.fn<Deps['oauth']['token']>();
+    const { deps } = fakes({ oauth: { ...fakes().deps.oauth, token } });
+    const local = await start(deps, LOCAL_ORIGIN);
+    expect((await fetch(`${local}${tokenPath}`)).status).toBe(403);
+    expect((await fetch(`${local}${tokenPath}`, { headers: { Origin: 'https://evil.example' } })).status).toBe(403);
+    const hosted = await start(deps);
+    expect((await fetch(`${hosted}${tokenPath}`, { headers: { Origin: ORIGIN } })).status).toBe(403);
+    expect(token).not.toHaveBeenCalled();
+  });
+});
+
 const request = (headers: Record<string, string>) => ({ headers }) as unknown as Parameters<typeof isFromApp>[0];
 
 describe('isFromApp', () => {
@@ -1800,9 +1850,17 @@ describe('isFromApp', () => {
   });
 
   it('takes a same-origin request without one only when the app is the local copy', () => {
-    expect(isFromApp(request({ 'sec-fetch-site': 'same-origin' }), LOCAL_ORIGIN)).toBe(true);
-    expect(isFromApp(request({ 'sec-fetch-site': 'same-origin' }), ORIGIN)).toBe(false);
-    expect(isFromApp(request({}), LOCAL_ORIGIN)).toBe(false);
+    const host = '127.0.0.1:7341';
+    expect(isFromApp(request({ host, 'sec-fetch-site': 'same-origin' }), LOCAL_ORIGIN)).toBe(true);
+    expect(isFromApp(request({ host, 'sec-fetch-site': 'same-origin' }), ORIGIN)).toBe(false);
+    expect(isFromApp(request({ host }), LOCAL_ORIGIN)).toBe(false);
+  });
+
+  it('refuses a same-origin request to another name that resolves to this machine', () => {
+    for (const host of ['rebound.example:7341', '127.0.0.1.rebound.example', 'localhost:7341', '']) {
+      expect(isFromApp(request({ host, 'sec-fetch-site': 'same-origin' }), LOCAL_ORIGIN)).toBe(false);
+    }
+    expect(isFromApp(request({ 'sec-fetch-site': 'same-origin' }), LOCAL_ORIGIN)).toBe(false);
   });
 });
 
