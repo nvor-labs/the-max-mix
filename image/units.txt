@@ -3,7 +3,7 @@
 # unit in rootfs/etc/systemd that has an [Install] section is listed here; scripts/check-image.ts checks that, and the
 # format.
 
-# The kiosk: Cage and Chromium on tty7. It brings up the kiosk user's session, which starts kiosk-server.
+# The kiosk: labwc and Chromium on tty7. It brings up the kiosk user's session, which starts kiosk-server.
 enable kiosk.service
 enable-global kiosk-server.service
 # The kiosk takes the display on tty7; tty1 shows nothing.
@@ -61,7 +61,7 @@ mask apt-daily-upgrade.timer
 mask dpkg-db-backup.timer
 
 # Pi OS's own setup, which has nothing to do here and fails on the read-only root. userconfig asks for a first user name
-# on tty8: it switches the display there each time it starts, which can keep Cage from getting tty7.
+# on tty8: it switches the display there each time it starts, which can keep labwc from getting tty7.
 mask userconfig.service
 mask console-setup.service
 mask systemd-growfs-root.service

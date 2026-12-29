@@ -70,7 +70,7 @@ export function isKiosk(): boolean {
   return flag === '1' || (flag !== '0' && read(KIOSK_KEY));
 }
 
-/** Asks the kiosk to restart the kiosk (Cage and Chromium), which applies an update that waits for a restart. */
+/** Asks the kiosk to restart the kiosk (labwc and Chromium), which applies an update that waits for a restart. */
 export function restartKiosk(): void {
   kioskPost('/power/restart');
 }

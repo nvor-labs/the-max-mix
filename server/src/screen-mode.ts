@@ -4,7 +4,7 @@
 //   node screen-mode.ts [drm folder]
 //
 // With --correct it instead gives the kernel a corrected EDID for a screen whose own mode the Pi cannot send (see
-// evenTimings), and has the kernel read the screen again. kiosk.service runs that as root before Cage on every start,
+// evenTimings), and has the kernel read the screen again. kiosk.service runs that as root before labwc on every start,
 // so it always goes by the screen that is plugged in. The correction lasts until the Pi restarts.
 //   node screen-mode.ts --correct [drm folder] [debugfs dri folder]
 //
@@ -116,7 +116,7 @@ export async function screenMode(drm: string): Promise<string | undefined> {
 /**
  * Gives the kernel a corrected EDID (evenTimings) for each HDMI screen in `drm` that needs one, through the connector's
  * edid_override file in `debug` (debugfs's dri folder), then has the kernel read the screen again so that its own mode
- * is back among the modes Cage chooses from. Returns the connectors corrected, such as HDMI-A-2.
+ * is back among the modes labwc chooses from. Returns the connectors corrected, such as HDMI-A-2.
  */
 export async function correctScreens(drm: string, debug: string): Promise<string[]> {
   const ports = await hdmiPorts(drm);

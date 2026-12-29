@@ -1,6 +1,5 @@
 [Unit]
-Description=THE MAX MIX kiosk (Cage on tty7)
-# Based on Cage's own systemd example.
+Description=THE MAX MIX kiosk (labwc on tty7)
 After=systemd-user-sessions.service systemd-logind.service dbus.socket getty@tty7.service
 Wants=dbus.socket systemd-logind.service
 Conflicts=getty@tty7.service
@@ -9,7 +8,7 @@ ConditionPathExists=/dev/tty0
 [Service]
 Type=simple
 User=kiosk
-# PAMName=login gives Cage a proper logind session, which the user's PipeWire services need.
+# PAMName=login gives labwc a proper logind session, which the user's PipeWire services need.
 PAMName=login
 UtmpIdentifier=tty7
 UtmpMode=user
@@ -28,7 +27,7 @@ EnvironmentFile=-/data/the-max-mix/kiosk.env
 EnvironmentFile=-/usr/lib/the-max-mix/release.env
 EnvironmentFile=-/run/the-max-mix/app/release.env
 # A screen whose own mode has an odd horizontal timing, which the Pi 4 cannot send, is left with the other modes it lists
-# (1920x1080 on a 1280x800 panel). This gives the kernel that mode with even timings before Cage chooses one; it does
+# (1920x1080 on a 1280x800 panel). This gives the kernel that mode with even timings before labwc chooses one; it does
 # nothing for any other screen (the + runs it as root, the - ignores a failure). See server/src/screen-mode.ts.
 ExecStartPre=-+/usr/local/lib/the-max-mix/app-node screen-mode.ts --correct
 # How to show the screen that is plugged in (KIOSK_ROTATION and KIOSK_SCALE, or the screen's own settings when they are
@@ -37,33 +36,38 @@ ExecStartPre=-+/usr/local/lib/the-max-mix/app-node screen-mode.ts --correct
 # the - ignores a failure, which leaves the screen as it is). The folder belongs to root (tmpfiles.d/kiosk.conf): this
 # unit's root commands load the file too. See server/src/screen-setup.ts.
 ExecStartPre=-+/usr/local/lib/the-max-mix/app-node screen-setup.ts --rotation=${KIOSK_ROTATION} --scale=${KIOSK_SCALE} --video-mode=${KIOSK_VIDEO_MODE} --cmdline=/boot/firmware/cmdline.txt --env=/run/the-max-mix/screen.env
-# Show VT 7 (the + runs this as root). Cage cannot take the display while another VT is in front.
+# Show VT 7 (the + runs this as root). labwc cannot take the display while another VT is in front.
 ExecStartPre=+/usr/bin/chvt 7
 # The kiosk-server user unit outlives a restart of this service, so it would keep the screen settings it read before:
 # restart it, now that screen-setup.ts wrote them (the - ignores a failure, as when the kiosk user's manager is not
 # running yet).
 ExecStartPre=-+/usr/bin/systemctl --user -M kiosk@ try-restart kiosk-server.service
-# PAMName=login puts Cage and its children in the login session scope, so systemd signals only Cage, which then waits for
-# kiosk-session to exit. Tell kiosk-session to stop first (the + runs this as root, the - ignores a failure), and wait
-# for it: it waits for Chromium to quit, and Cage must keep the display until then. Chromium that loses its display
-# crashes before writing what it last saved (a device ID saved seconds before an update's restart was lost that way).
+# PAMName=login puts labwc and its children in the login session scope, so systemd signals only labwc, which then ends
+# at once. Tell kiosk-session to stop first (the + runs this as root, the - ignores a failure), and wait for it: it
+# waits for Chromium to quit, and labwc must keep the display until then. Chromium that loses its display crashes before
+# writing what it last saved (a device ID saved seconds before an update's restart was lost that way).
 ExecStop=-+/usr/bin/pkill -TERM -u kiosk -f "^bash /usr/local/bin/kiosk-session"
 ExecStop=-+/usr/bin/timeout 15 /usr/bin/pidwait -u kiosk -f "^bash /usr/local/bin/kiosk-session"
 Environment=WLR_LIBINPUT_NO_DEVICES=1
-# No mouse pointer on the touch screen. Cage draws the pointer itself (its own default, and the shapes Chromium asks for
-# over the cursor-shape protocol) from the theme called "default" and ignores XCURSOR_THEME, so the folder first in
-# XCURSOR_PATH holds a "default" that is the blank theme of one transparent pixel. XCURSOR_THEME covers the apps.
-Environment=XCURSOR_PATH=/usr/share/kiosk-cursors:/usr/share/icons
+# No mouse pointer on the touch screen: labwc and Chromium draw it from the blank theme, of one transparent pixel.
 Environment=XCURSOR_THEME=blank
+# labwc switches to another VT on Ctrl+Alt+F1 to F12, and has no setting against it: this leaves those keys out of the
+# keyboard layout.
+Environment=XKB_DEFAULT_OPTIONS=srvrkeys:none
+# labwc would give its environment (WAYLAND_DISPLAY and the like) to the kiosk user's services, and take it back as it
+# ends. None of them needs it.
+Environment=LABWC_UPDATE_ACTIVATION_ENV=false
 # Screen sleep. The app decides when the screen may sleep and shows a black sleep screen; this many seconds later
 # without a touch, swayidle turns the output off (kiosk-session), which also switches a DSI panel's backlight off.
 Environment=KIOSK_SCREEN_OFF_AFTER=10
 # The app, which kiosk-server serves from the image, so it starts with no internet.
 Environment=KIOSK_APP_ORIGIN=http://127.0.0.1:7341
 # KIOSK_SCREEN_ROTATION and KIOSK_SCREEN_SCALE, from screen-setup.ts above, for kiosk-session and kiosk-display, which
-# turn the output and have Cage draw everything bigger. systemd reads the file when it starts Cage, after it was written.
+# turn the output and have labwc draw everything bigger. systemd reads the file when it starts labwc, after it was
+# written.
 EnvironmentFile=-/run/the-max-mix/screen.env
-ExecStart=/usr/bin/cage -d -- /usr/local/bin/kiosk-session
+# -C: its settings, and no others. -S: labwc ends when kiosk-session does.
+ExecStart=/usr/bin/labwc -C /etc/the-max-mix/labwc -S /usr/local/bin/kiosk-session
 Restart=always
 RestartSec=2
 

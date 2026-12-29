@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The one program Cage runs. Loops forever, running the app in Chromium. The app handles having no network itself: it
+# The one program labwc runs. Loops forever, running the app in Chromium. The app handles having no network itself: it
 # opens Settings > Wi-Fi when it starts with none.
 set -u
 
@@ -45,22 +45,22 @@ run_chromium() {
   rm -f "$chromium_pid"
 }
 
-# Screen sleep: once nothing holds the screen awake (the app's wake lock reaches Cage as an idle inhibitor) and nobody
-# has touched it for this long, turn the output off; the next touch turns it on. swayidle ends with Cage.
+# Screen sleep: once nothing holds the screen awake (the app's wake lock reaches labwc as an idle inhibitor) and nobody
+# has touched it for this long, turn the output off; the next touch turns it on. swayidle ends with labwc.
 screen_off_after=${KIOSK_SCREEN_OFF_AFTER:-0}
 if [[ $screen_off_after =~ ^[1-9][0-9]*$ ]] && command -v swayidle > /dev/null; then
   swayidle timeout "$screen_off_after" '/usr/local/bin/kiosk-display off' resume '/usr/local/bin/kiosk-display on' &
 fi
 
-# A rotated or scaled screen (KIOSK_SCREEN_ROTATION and KIOSK_SCREEN_SCALE, from screen-setup.ts): Cage starts every
+# A rotated or scaled screen (KIOSK_SCREEN_ROTATION and KIOSK_SCREEN_SCALE, from screen-setup.ts): labwc starts every
 # output as the panel is, so turn and scale it before Chromium opens its window.
 if [[ ${KIOSK_SCREEN_ROTATION:-0} != 0 || ! ${KIOSK_SCREEN_SCALE:-1} =~ ^1(\.0+)?$ ]]; then
   /usr/local/bin/kiosk-display on
 fi
 
-# Cage does not signal this script when it stops, and it waits for us to exit (kiosk.service sends the signal from ExecStop).
+# kiosk.service sends the signal from ExecStop: labwc does not signal this script when it stops, and ends when we exit.
 # Stop the app with us so nothing is left running without a compositor, and wait for it to quit (up to 10 s) before
-# exiting: Chromium writes out its storage and cookies as it quits, and loses them if Cage takes the display first.
+# exiting: Chromium writes out its storage and cookies as it quits, and loses them if labwc takes the display first.
 stop() {
   local pids i
   pids=$(jobs -p)

@@ -1,4 +1,4 @@
-// Whether the kiosk came up after a boot, for kiosk-health.ts: kiosk-server answers, Cage and Chromium run, and
+// Whether the kiosk came up after a boot, for kiosk-health.ts: kiosk-server answers, labwc and Chromium run, and
 // the app has sent a heartbeat lately (the same signal the page watchdog follows, watchdog.ts). None of it needs the
 // internet, since a friend's Wi-Fi may be down when an update first starts.
 
@@ -24,7 +24,7 @@ export interface HealthIO {
 export async function problem(io: HealthIO): Promise<string | null> {
   const server = await io.server();
   if (!server) return 'kiosk-server does not answer.';
-  if (!(await io.isRunning('cage'))) return 'Cage is not running.';
+  if (!(await io.isRunning('labwc'))) return 'labwc is not running.';
   if (!(await io.isChromiumRunning())) return 'Chromium is not running.';
   if (server.heartbeatAgeMs === null) return 'The app has sent no heartbeat.';
   if (server.heartbeatAgeMs > FRESH_MS) return 'The app has stopped sending heartbeats.';

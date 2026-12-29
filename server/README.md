@@ -44,7 +44,7 @@ has the file deleted (`POST /handover/done`). See `web/src/utils/handover.ts`.
 
 `GET /screen` answers what the tablet's screen is, for registering with countdown-server (`screen.ts`):
 `{"width": 1280, "height": 800, "brightness_control": false}`. The size is the first mode of the first connected
-display connector in `/sys/class/drm`, the mode Cage runs at, so it holds for a DSI panel (no EDID) as for HDMI. A
+display connector in `/sys/class/drm`, the mode labwc runs at, so it holds for a DSI panel (no EDID) as for HDMI. A
 screen the kiosk shows turned by 90 or 270 degrees (`KIOSK_SCREEN_ROTATION`) has its width and height the other way
 round: 1920x1200 for a 1200x1920 panel.
 
@@ -498,7 +498,7 @@ code path the timer, the screen and `kiosk-rollback` share:
   At 04:30 with nothing to offer, the kiosk restarts instead.
 - **Apply.** At the countdown's end and on Restart (`kiosk-restart.service`) the Pi reboots with `tryboot` into the new
   slot, once.
-- **Health.** `kiosk-health.service` gives each boot 5 minutes: this service answers, Cage and Chromium run and the app
+- **Health.** `kiosk-health.service` gives each boot 5 minutes: this service answers, labwc and Chromium run and the app
   sends heartbeats (`GET /health`). Then `rauc status mark-good`, which makes a new slot the one every boot starts
   (`boot-slots.ts` rewrites `autoboot.txt`). A new slot that fails, hangs (hardware watchdog) or panics ends up back on
   the old slot, and its version is never installed again.

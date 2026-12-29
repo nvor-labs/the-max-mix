@@ -645,7 +645,7 @@ describe('after a boot', () => {
     const { io, world } = pi({ booted: 'b', trial: true });
     const boot = await afterBoot(io);
     expect(boot).toBe('trial');
-    await giveUp(io, boot, 'Cage is not running.');
+    await giveUp(io, boot, 'labwc is not running.');
     expect(world.marks).toEqual(['bad booted']);
     expect(world.ran).toEqual([['/usr/bin/systemctl', 'reboot']]);
   });
@@ -659,7 +659,7 @@ describe('after a boot', () => {
     const { io, world } = pi({ state: { pending: { version: 'v2+bbb', slot: 'b', tried: false } } });
     const boot = await afterBoot(io);
     await keep(io, boot);
-    await giveUp(io, boot, 'Cage is not running.');
+    await giveUp(io, boot, 'labwc is not running.');
     expect(world.marks).toEqual(['good booted']);
     expect(world.ran).toEqual([]);
     expect(world.state.pending).toEqual({ version: 'v2+bbb', slot: 'b', tried: false });

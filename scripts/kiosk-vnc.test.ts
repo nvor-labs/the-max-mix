@@ -25,10 +25,10 @@ const pidFile = path.join(folder, 'wayvnc.pid');
 const SLEEP = `30.0${process.pid}`;
 const STAYS_UP = `echo $$ > ${JSON.stringify(pidFile)}; exec sleep ${SLEEP}`;
 
-/** What stands in for Cage, for each test to close. */
+/** What stands in for labwc, for each test to close. */
 const compositors = new Set<Server>();
 
-/** A Wayland socket, as Cage makes it in the kiosk user's runtime folder. */
+/** A Wayland socket, as labwc makes it in the kiosk user's runtime folder. */
 async function startKiosk(): Promise<void> {
   const server = createServer();
   compositors.add(server);

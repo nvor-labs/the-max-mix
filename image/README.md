@@ -60,7 +60,7 @@ code block.
 ## The screen over VNC
 
 A VNC viewer shows what the touchscreen shows, and takes clicks and keys. [wayvnc](https://github.com/any1/wayvnc) asks
-Cage for the screen as the `kiosk` user, with no password, and runs only while someone looks. There are two ways in.
+labwc for the screen as the `kiosk` user, with no password, and runs only while someone looks. There are two ways in.
 
 **Over the tailnet**, with nothing to start: point the viewer at the Pi's name there, `the-max-mix-2` (port 5900, a
 viewer's default). This is the way for a phone.
@@ -88,10 +88,10 @@ Nothing else starts wayvnc. Its package enables a server of its own, which liste
 [units.txt](units.txt) masks it.
 
 - Either way turns the screen on first, and does not turn it off again: a screen that slept stays lit until someone
-  touches it and leaves it. A DSI screen that goes to sleep again is no screen to Cage, so wayvnc ends and the viewer
+  touches it and leaves it. A DSI screen that goes to sleep again is no screen to labwc, so wayvnc ends and the viewer
   loses its connection: connect again.
 - It costs nothing while nobody looks. While someone does, wayvnc copies and compresses the screen each time it changes.
-- Not tried on a Pi yet: any of it. wayvnc with Cage (Cage has the protocols it needs), the socket on Tailscale's
+- Not tried on a Pi yet: any of it. wayvnc with labwc (labwc has the protocols it needs), the socket on Tailscale's
   interface and its start with Tailscale, the forwarded port through Tailscale SSH, and macOS's own Screen Sharing,
   which may want a password. TigerVNC and RealVNC's viewers take a server without one.
 - When it does not work, `systemctl status kiosk-vnc.socket` and `journalctl -u kiosk-wayvnc -u 'kiosk-vnc@*'` say
@@ -175,7 +175,9 @@ in memory (logind, the backlight level, udisks2), with `persist.list`'s binds fr
 gives the kiosk's config (`server/src/timezone.ts`) and restarts the session.
 
 Proven on a Pi 5 with the Touch Display 2 (the spike, 2026-11-24): booting from either slot on the read-only root with
-Wi-Fi, SSH, Cage, Chromium and kiosk-server up; adaptive installs that download under a tenth of the bundle; a healthy
-trial slot kept, and a failed one marked bad with the Pi back on its old slot. After a fallback, the firmware's
-[tryboot] section points at the good slot again, so a plain `reboot '0 tryboot'` does not retry the bad one: only a
+Wi-Fi, SSH, Chromium and kiosk-server up; adaptive installs that download under a tenth of the bundle; a healthy trial
+slot kept, and a failed one marked bad with the Pi back on its old slot. After a fallback, the firmware's [tryboot]
+section points at the good slot again, so a plain `reboot '0 tryboot'` does not retry the bad one: only a
 new install, or `rauc status mark-active other`, makes it the slot to try.
+
+Not tried on a Pi yet: labwc, which has run on a virtual screen only.

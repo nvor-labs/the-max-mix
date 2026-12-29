@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shows what the touchscreen shows over VNC, and takes clicks and keys from it: wayvnc asks Cage for the screen as the
+# Shows what the touchscreen shows over VNC, and takes clicks and keys from it: wayvnc asks labwc for the screen as the
 # kiosk user, and asks for no password. It runs in one of two ways, and never otherwise: the package's own
 # wayvnc.service, which listens on every network, is masked (image/units.txt).
 #
@@ -27,13 +27,13 @@ esac
 
 kiosk_user=${KIOSK_USER:-kiosk}
 if (($(id -u) != 0)); then
-  echo "kiosk-vnc: run it with sudo (Cage's Wayland socket belongs to the $kiosk_user user)." >&2
+  echo "kiosk-vnc: run it with sudo (labwc's Wayland socket belongs to the $kiosk_user user)." >&2
   exit 1
 fi
 
 uid=$(id -u "$kiosk_user")
 runtime=${KIOSK_RUNTIME_DIR:-/run/user/$uid}
-# Cage names its socket wayland-0 unless that is taken; take the one there is.
+# labwc names its socket wayland-0 unless that is taken; take the one there is.
 socket=
 for candidate in "$runtime"/wayland-[0-9]*; do
   [[ -S $candidate ]] || continue
