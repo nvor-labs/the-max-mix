@@ -1,18 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   Camera,
+  cameraSensor,
   CLIP_STREAM_COMMAND,
   EXIT_WAIT_MS,
   FIND_WEBCAMS,
   FrameSplitter,
-  hasCamera,
   KILL_AFTER_MS,
   RECHECK_MS,
-  STREAM_COMMAND,
+  scanCommand,
   webcamCommand
 } from './camera.ts';
 import type { CameraProcess, Viewer } from './camera.ts';
 import type { Result, Run } from './run-command.ts';
+
+/** For a camera without settings of its own, or one not asked about yet. */
+const STREAM_COMMAND = scanCommand(undefined);
 
 // rpicam-hello --list-cameras on the-max-mix-max (Pi 5, Waveshare RPI-HMI-101D) on 2026-11-26.
 const LISTED = `Available cameras
@@ -20,6 +23,9 @@ const LISTED = `Available cameras
 0 : ov5647 [2592x1944 10-bit GBRG] (/base/axi/pcie@1000120000/rp1/i2c@80000/ov5647@36)
     Modes: 'SGBRG10_CSI2P' : 640x480 [62.50 fps - (16, 0)/2560x1920 crop]
 `;
+
+/** The list of a kiosk whose camera has `sensor`. */
+const listed = (sensor: string) => LISTED.replaceAll('ov5647', () => sensor);
 
 // The 8MP USB webcam, as udev links it on the-max-mix (Pi 5).
 const WEBCAM = '/dev/v4l/by-id/usb-8MP_USB_Camera_8MP_USB_Camera_2022051301-video-index0';
@@ -103,14 +109,38 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('hasCamera', () => {
-  it('finds the camera in the list', () => {
-    expect(hasCamera(LISTED)).toBe(true);
+describe('cameraSensor', () => {
+  it('names the sensor of the camera in the list', () => {
+    expect(cameraSensor(LISTED)).toBe('ov5647');
+    expect(cameraSensor(listed('imx708_noir'))).toBe('imx708_noir');
+  });
+
+  it('names the first of two, which is the one rpicam-vid reads', () => {
+    expect(cameraSensor(`${listed('imx708')}1 : ov5647 [2592x1944 10-bit GBRG] (/base/axi)\n`)).toBe('imx708');
   });
 
   it('finds none when there is none', () => {
-    expect(hasCamera('No cameras available!\n')).toBe(false);
-    expect(hasCamera('')).toBe(false);
+    expect(cameraSensor('No cameras available!\n')).toBeUndefined();
+    expect(cameraSensor('')).toBeUndefined();
+  });
+});
+
+/** What `command` has after `option`. */
+const valueOf = (command: readonly string[], option: string) => command[command.indexOf(option) + 1];
+
+describe('scanCommand', () => {
+  it.each(['imx708', 'imx708_noir', 'imx708_wide'])('has the settings of the Camera Module 3 for %s', sensor => {
+    const command = scanCommand(sensor);
+    expect(valueOf(command, '--ev')).toBe('-0.5');
+    expect(valueOf(command, '--metering')).toBe('average');
+    expect(valueOf(command, '--contrast')).toBe('1.5');
+  });
+
+  it.each(['ov5647', 'imx219', undefined])('is only darker than the camera would choose for %s', sensor => {
+    const command = scanCommand(sensor);
+    expect(valueOf(command, '--ev')).toBe('-1.5');
+    expect(command).not.toContain('--metering');
+    expect(command).not.toContain('--contrast');
   });
 });
 
@@ -231,6 +261,15 @@ describe('Camera', () => {
     expect(kill).toHaveBeenCalledOnce();
     // Whoever left by themselves is not told that the camera stopped.
     expect(second.end).not.toHaveBeenCalled();
+  });
+
+  it('reads a code with the settings for its camera, and a video message as that camera chooses', async () => {
+    const start = vi.fn(() => fakeProcess().process);
+    const camera = new Camera(answers({ stdout: listed('imx708_noir') }), start);
+    await camera.available();
+    camera.watch(viewer().watching);
+    camera.watch(viewer().watching, 'clip');
+    expect(start.mock.calls).toEqual([[scanCommand('imx708_noir')], [CLIP_STREAM_COMMAND]]);
   });
 
   it('starts it again for the next one to watch', () => {
