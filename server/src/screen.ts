@@ -1,7 +1,7 @@
 // What the tablet's screen is, as the Pi's kernel sees it, for registering with countdown-server (GET /screen): its
 // size in pixels and whether the Pi can set its brightness. The size is the first mode of the first connected display
 // connector in /sys/class/drm (HDMI-A-1 or DSI-1, never a writeback one), which is the mode the kernel command line
-// sets and Cage runs at, so it holds for a DSI panel, which has no EDID, as for an HDMI one. Brightness is there when
+// sets and labwc runs at, so it holds for a DSI panel, which has no EDID, as for an HDMI one. Brightness is there when
 // the screen has a backlight in /sys/class/backlight: a DSI panel's driver makes one, an HDMI screen never has one.
 // The kernel knows the panel's own mode only: a screen the kiosk shows turned by 90 or 270 degrees (KIOSK_SCREEN_ROTATION,
 // from KIOSK_ROTATION in kiosk.env) has its width and height the other way round.

@@ -11,9 +11,9 @@ const COMMANDS: Record<Action, string[]> = {
   reboot: [SYSTEMCTL, 'reboot'],
   // The factory reset (kiosk-reset.service, the debug console's button): it wipes /data and reboots.
   reset: [SYSTEMCTL, 'start', '--no-block', 'kiosk-reset.service'],
-  // Turns the screen back on; it needs Cage's Wayland socket.
+  // Turns the screen back on; it needs labwc's Wayland socket.
   wake: ['/usr/local/bin/kiosk-display', 'on'],
-  // Starts Cage and Chromium afresh (and kiosk-server with them), so they take a new time zone (timezone.ts).
+  // Starts labwc and Chromium afresh (and kiosk-server with them), so they take a new time zone (timezone.ts).
   session: [SYSTEMCTL, 'restart', '--no-block', 'kiosk.service'],
   // Joins the owner's tailnet as root (kiosk-tailscale-join.ts), once the Pi is paired; no route asks for it by name.
   'tailscale-join': [SYSTEMCTL, 'start', '--no-block', 'kiosk-tailscale-join.service']

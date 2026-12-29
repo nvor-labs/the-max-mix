@@ -1,10 +1,9 @@
 # THE MAX MIX on-screen keyboard
 
-The kiosk's touch screen has no keyboard, and Cage (the compositor) has none of the Wayland protocols a system keyboard
-needs, so the app draws its own. The app loads `keyboard.ts` on the kiosk only and starts it inside the dialog that wants
-it (music search, stop and place search, the postcode, the Wi-Fi password), since a modal dialog makes the rest of the
-page untouchable. While the keyboard shows it sets `--keyboard-height` on the page, and the app's dialogs move up above
-it.
+The kiosk's touch screen has no keyboard, so the app draws its own. The app loads `keyboard.ts` on the kiosk only and
+starts it inside the dialog that wants it (music search, stop and place search, the postcode, the
+Wi-Fi password), since a modal dialog makes the rest of the page untouchable. While the keyboard shows it sets
+`--keyboard-height` on the page, and the app's dialogs move up above it.
 
 Spotify's sign-in pages get no keyboard: people sign in with **Continue with Apple**, whose page shows a QR code to scan
 with an iPhone, so nothing is typed on the tablet.

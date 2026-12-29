@@ -1,7 +1,7 @@
 // Saves a PNG of what a kiosk's touchscreen shows, from your computer: `npm run kiosk-screenshot -- [host] [file.png]`.
 // The host defaults to the-max-mix.local (the nikolai account's SSH login, so a Tailscale name works too) and the file to
 // kiosk-<host>-<time>.png. It runs `sudo kiosk-screenshot` on the kiosk over SSH, which has grim take the screen from
-// Cage, so it shows the whole screen whatever app Cage runs, and saves the PNG that comes back.
+// labwc, so it shows the whole screen whatever app labwc runs, and saves the PNG that comes back.
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 

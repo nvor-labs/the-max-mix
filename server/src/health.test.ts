@@ -7,7 +7,7 @@ function kiosk(overrides: Partial<HealthIO> = {}) {
   let now = 0;
   const io: HealthIO = {
     server: () => Promise.resolve({ heartbeatAgeMs: 5000 }),
-    isRunning: name => Promise.resolve(name === 'cage'),
+    isRunning: name => Promise.resolve(name === 'labwc'),
     isChromiumRunning: () => Promise.resolve(true),
     now: () => now,
     sleep: ms => {
@@ -20,10 +20,10 @@ function kiosk(overrides: Partial<HealthIO> = {}) {
 }
 
 describe('problem', () => {
-  it('needs kiosk-server, Cage, Chromium and a recent heartbeat', async () => {
+  it('needs kiosk-server, labwc, Chromium and a recent heartbeat', async () => {
     await expect(problem(kiosk().io)).resolves.toBeNull();
     await expect(problem(kiosk({ server: () => Promise.resolve(null) }).io)).resolves.toMatch(/kiosk-server/);
-    await expect(problem(kiosk({ isRunning: () => Promise.resolve(false) }).io)).resolves.toMatch(/Cage/);
+    await expect(problem(kiosk({ isRunning: () => Promise.resolve(false) }).io)).resolves.toMatch(/labwc/);
     await expect(problem(kiosk({ isChromiumRunning: () => Promise.resolve(false) }).io)).resolves.toMatch(/Chromium/);
     const silent = kiosk({ server: () => Promise.resolve({ heartbeatAgeMs: null }) }).io;
     await expect(problem(silent)).resolves.toMatch(/no heartbeat/);

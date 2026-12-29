@@ -2,16 +2,17 @@
 # run after adding the archives in rootfs/etc/apt/sources.list.d. A line starting with - is a package the build purges
 # from Pi OS. One package a line; # starts a comment. Checked by scripts/check-image.ts.
 
-# Display: Cage runs one app full screen on Wayland. kbd provides chvt, xkb-data the keyboard layouts.
-cage
+# Display: labwc, the Wayland compositor, shows the app full screen (rootfs/etc/the-max-mix/labwc). kbd provides chvt,
+# xkb-data the keyboard layouts.
+labwc
 kbd
 xkb-data
 # Screen sleep: swayidle notices when nobody touches the screen, wlr-randr turns the output off and on (kiosk-display).
 swayidle
 wlr-randr
-# Screenshots over SSH (kiosk-screenshot): grim asks Cage for the screen.
+# Screenshots over SSH (kiosk-screenshot): grim asks labwc for the screen.
 grim
-# The screen over VNC, while someone runs kiosk-vnc over SSH: wayvnc asks Cage for the screen and gives it clicks and
+# The screen over VNC, while someone runs kiosk-vnc over SSH: wayvnc asks labwc for the screen and gives it clicks and
 # keys. Its package turns a service of its own on, which image/units.txt masks.
 wayvnc
 fonts-dejavu-core

@@ -3,12 +3,12 @@
 // needs no settings; any other screen is shown as it is. KIOSK_ROTATION and KIOSK_SCALE in the Pi's kiosk.env (passed
 // here as --rotation and --scale) win over the table when they are set.
 //
-// kiosk.service runs it as root before Cage on every start, so it always goes by the screen that is plugged in:
+// kiosk.service runs it as root before labwc on every start, so it always goes by the screen that is plugged in:
 //   node screen-setup.ts [--rotation <0|90|180|270>] [--scale <number>] [--video-mode <mode>] [--cmdline <cmdline.txt>]
 //     [--env <screen.env>]
 // It writes the result to /run/the-max-mix/screen.env (KIOSK_SCREEN_ROTATION and KIOSK_SCREEN_SCALE), which
 // kiosk.service (for kiosk-session and kiosk-display) and the kiosk server (for GET /screen) read, and the touch
-// screen's rotation to a udev rule in /run/udev/rules.d, which libinput reads when Cage opens the touch screen. Both
+// screen's rotation to a udev rule in /run/udev/rules.d, which libinput reads when labwc opens the touch screen. Both
 // folders belong to root: kiosk.service loads screen.env for its root commands too, so the kiosk user must not be able
 // to write it.
 // The boot partition comes from the image, so --cmdline names the kernel command line, and it also writes the screen
@@ -198,7 +198,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   await didUpdate(values.env, environmentFile(setup));
   if (await didUpdate(values.rule, touchRule(setup))) {
-    // The touch screen gets the new matrix now, before Cage opens it.
+    // The touch screen gets the new matrix now, before labwc opens it.
     await applyTouchRule();
   }
 }

@@ -1,7 +1,7 @@
 # The boot firmware's settings, on each slot's boot partition (boot-a, boot-b). This file replaces Raspberry Pi OS's
 # own: its defaults that the kiosk needs are kept, and anything not written here is not set. https://rptl.io/configtxt
 
-# The KMS display driver Cage and Chromium draw with, and screens it finds by itself (the Touch Display 2 on DSI).
+# The KMS display driver labwc and Chromium draw with, and screens it finds by itself (the Touch Display 2 on DSI).
 dtoverlay=vc4-kms-v3d
 max_framebuffers=2
 display_auto_detect=1

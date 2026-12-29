@@ -286,7 +286,7 @@ everything stays on the home network, so Sonos is listed on the kiosk only.
 
 ## Raspberry Pi kiosk
 
-The kiosk is a Raspberry Pi 4 or 5 with a touch screen, running the app in Chromium under the Cage kiosk compositor. The
+The kiosk is a Raspberry Pi 4 or 5 with a touch screen, running the app in Chromium under the labwc compositor. The
 screen can be a DSI panel or an HDMI one, of any size, resolution or aspect ratio, landscape or turned on its side (such
 as the Raspberry Pi Touch Display 2, a 1200x1920 portrait panel); the Pi reads the screen's mode from its EDID at each
 start, and the kiosk's settings can rotate or scale it. With no connection, the app opens its Wi-Fi settings. Flash it with Raspberry Pi Imager from the
@@ -304,7 +304,7 @@ Pi's own settings in `/data/the-max-mix/kiosk.env` ([image/README.md](image/READ
 - **A/B slots:** the card has two boot and two root partitions. [RAUC](https://rauc.io) installs an update into the
   slot the Pi is not running from, streaming the signed bundle from GitHub and downloading only
   the blocks that changed. The next boot tries the new slot once (the Pi firmware's `tryboot`); `kiosk-health` keeps it
-  only when kiosk-server, Cage and the app are up within 5 minutes, and otherwise the Pi boots its old slot again and
+  only when kiosk-server, labwc and the app are up within 5 minutes, and otherwise the Pi boots its old slot again and
   never retries that version.
 - **Channels:** `stable` (the latest release) or `beta` (the current beta release), as the production countdown-server
   (countdown.run) says: it is the registry of every Pi, where only an admin moves one to beta. Every Pi starts on

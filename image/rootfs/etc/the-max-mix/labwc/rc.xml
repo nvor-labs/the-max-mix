@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<!--
+  labwc, set up as a kiosk (kiosk.service names this folder with -C, so no other labwc settings are read): every window
+  fills the screen with no title bar, and no key or click does anything of labwc's own.
+-->
+<labwc_config>
+  <windowRules>
+    <windowRule identifier="*" serverDecoration="no">
+      <action name="Maximize" />
+    </windowRule>
+  </windowRules>
+  <!--
+    labwc adds its own shortcuts and its right-click menu only when the file names no binding at all. A binding with no
+    action keeps them out, and is itself dropped.
+  -->
+  <keyboard>
+    <keybind key="W-F12" />
+  </keyboard>
+  <mouse>
+    <context name="Root">
+      <mousebind button="Right" action="Press" />
+    </context>
+  </mouse>
+</labwc_config>

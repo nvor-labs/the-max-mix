@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Turns the screen off and on, inside the Cage session (it needs Cage's WAYLAND_DISPLAY):
+# Turns the screen off and on, inside the labwc session (it needs labwc's WAYLAND_DISPLAY):
 #   kiosk-display off                  from swayidle (kiosk-session), once the app let the screen sleep and nobody
 #                                      touched it; DSI outputs only
 #   kiosk-display on                   from swayidle at the first touch after that, from the kiosk server when the
 #                                      app wakes the screen for music that starts while it sleeps, and from
 #                                      kiosk-session when the kiosk starts with a rotated screen
-# Cage has no output power protocol, so the output is disabled and enabled again through wlr-randr. A DSI panel's driver
-# then switches its backlight off (bl_power 4, seen on the Touch Display 2). An HDMI output stays on, and the app's
-# black sleep screen covers it: an HDMI screen's USB touch panel can go quiet without a signal (the 10.1" MPI107 on
-# the-max-mix-1 sent nothing at all), and then no touch could ever turn it on again.
-# Cage has no setting for rotation or scale either: with KIOSK_SCREEN_ROTATION (90, 180 or 270 degrees, from
+# The output is disabled and enabled again through wlr-randr. A DSI panel's driver then switches its backlight off
+# (bl_power 4, seen on the Touch Display 2). An HDMI output stays on, and the app's black sleep screen covers it: an
+# HDMI screen's USB touch panel can go quiet without a signal (the 10.1" MPI107 on the-max-mix-1 sent nothing at all),
+# and then no touch could ever turn it on again.
+# labwc has no setting for rotation or scale: with KIOSK_SCREEN_ROTATION (90, 180 or 270 degrees, from
 # /run/the-max-mix/screen.env, which screen-setup.ts writes as the kiosk starts) `on` also turns the output, and with
-# KIOSK_SCREEN_SCALE (such as 1.5) it has Cage draw everything that much bigger. Every time, so both hold whatever
+# KIOSK_SCREEN_SCALE (such as 1.5) it has labwc draw everything that much bigger. Every time, so both hold whatever
 # enabling the output does.
 set -u
 
@@ -26,7 +26,7 @@ if [[ $screen_scale =~ ^[0-9]+(\.[0-9]+)?$ && ! $screen_scale =~ ^[01](\.0+)?$ ]
   settings+=(--scale "$screen_scale")
 fi
 
-# The outputs Cage has: wlr-randr starts each one's block with its name at the start of a line.
+# The outputs labwc has: wlr-randr starts each one's block with its name at the start of a line.
 outputs() {
   wlr-randr | awk '/^[^ \t]/ { print $1 }'
 }
@@ -36,7 +36,7 @@ turn() {
   while read -r output; do
     [[ -n $output ]] || continue
     if [[ $state == on ]]; then
-      # Enabling without a mode can fail where the firmware set none; the preferred mode is the one Cage started with.
+      # Enabling without a mode can fail where the firmware set none; the preferred mode is the one labwc started with.
       wlr-randr --output "$output" --on "${settings[@]}" \
         || wlr-randr --output "$output" --on --preferred "${settings[@]}" || status=1
     elif [[ $output == DSI-* ]]; then

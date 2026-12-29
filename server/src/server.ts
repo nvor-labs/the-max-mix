@@ -58,7 +58,7 @@ import { CHECK_MS, chromiumPid, monotonicNow, stopChromium, Watchdog } from './w
 /** How long after a new time zone the session restarts, so the app hears its answer first. */
 const SESSION_RESTART_DELAY_MS = 1000;
 
-/** Restarts Cage and Chromium (kiosk.service), which read the time zone as they start. */
+/** Restarts labwc and Chromium (kiosk.service), which read the time zone as they start. */
 async function restartSession(): Promise<void> {
   try {
     await perform('session');

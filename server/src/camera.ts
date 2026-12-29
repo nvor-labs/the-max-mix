@@ -1,7 +1,7 @@
 // The kiosk's camera, for reading a QR code held up to it (the app's Wi-Fi settings) and for the picture of a video
 // message (the Messages tab): whether there is one, and its picture as JPEG frames while the app shows it. It is the
 // one on a ribbon cable, such as the one built into a screen, or else a USB webcam. A CSI camera on a Pi 5 is reached
-// through libcamera only, which Chromium under Cage cannot open, so rpicam-vid reads it here and the app decodes the
+// through libcamera only, which Chromium under labwc cannot open, so rpicam-vid reads it here and the app decodes the
 // frames. The rpicam programs leave USB webcams out, so v4l2-ctl reads one of those, which makes the JPEGs itself.
 // Either runs only while someone is watching, and never longer than MAX_WATCH_MS.
 import { spawn } from 'node:child_process';
