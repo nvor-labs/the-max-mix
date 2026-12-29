@@ -306,7 +306,7 @@ export default function TabletView() {
   const hasMessages = clips.available;
   if (screen === 'messages' && !hasMessages) setScreen('dashboard');
   // The backlight follows the setting, faded down while the screen is dimmed (further in quiet hours). Asleep,
-  // the Pi turns the output off, and waking sets the backlight again, at once.
+  // the Pi turns the light off, and waking sets the backlight again, at once.
   let backlight = brightness;
   if (sleep.dimmed) backlight = dimmedBacklight;
   useEffect(() => {

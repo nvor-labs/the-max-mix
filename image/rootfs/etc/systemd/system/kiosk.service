@@ -59,7 +59,7 @@ Environment=XKB_DEFAULT_OPTIONS=srvrkeys:none
 # ends. None of them needs it.
 Environment=LABWC_UPDATE_ACTIVATION_ENV=false
 # Screen sleep. The app decides when the screen may sleep and shows a black sleep screen; this many seconds later
-# without a touch, swayidle turns the output off (kiosk-session), which also switches a DSI panel's backlight off.
+# without a touch, swayidle turns a DSI panel's backlight off (kiosk-session).
 Environment=KIOSK_SCREEN_OFF_AFTER=10
 # The app, which kiosk-server serves from the image, so it starts with no internet.
 Environment=KIOSK_APP_ORIGIN=http://127.0.0.1:7341
