@@ -46,6 +46,17 @@ describe('Guide', () => {
     ]);
   });
 
+  it('shows Claude the window over the screen while there is one', async () => {
+    const { requests, send } = claude('Nice.', 'And back.');
+    const windows = [{ url: 'https://accounts.spotify.com/login', title: 'Log in', text: 'button "Continue"' }, null];
+    const guide = new Guide({ readPage, readPopup: () => Promise.resolve(windows.shift() ?? null), send });
+    await guide.turn({ device: DEVICE, start: true, said: 'Help' });
+    await guide.turn({ device: DEVICE, start: true, said: null });
+    const shown = '<window>\nLog in (https://accounts.spotify.com/login)\nbutton "Continue"\n</window>';
+    expect(spoken(requests[0])).toEqual([['user', `${SCREEN}\n${shown}\n<person>\nHelp\n</person>`]]);
+    expect(spoken(requests[1])).toEqual([['user', SCREEN]]);
+  });
+
   it('takes turns one at a time, and forgets the conversation at a new start', async () => {
     const { requests, send } = claude('One.', 'Two.', 'Three.');
     const guide = new Guide({ readPage, send });

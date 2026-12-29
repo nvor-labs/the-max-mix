@@ -238,7 +238,7 @@ describe('kiosk-vnc', () => {
     expect(isWayvncLeft()).toBe(false);
   });
 
-  it('fails when wayvnc ends by itself, as when the screen goes to sleep', async () => {
+  it('fails when wayvnc ends by itself, as when the kiosk restarts', async () => {
     await startKiosk();
     const { status, stderr } = await start({ wayvnc: 'exit 3' }).ended;
     expect(status).toBe(1);

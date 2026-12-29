@@ -6,7 +6,7 @@ import { useT } from '../i18n/translate';
  * with no brightness control. On a `backlit` panel the backlight is turned down instead (utils/backlight), so the layer
  * is clear. It covers everything, so the tap that wakes the screen lands here and never presses a button
  * behind it: asleep, or dimmed too dark to see what the tap would press (utils/backlight's tapPassesDim). Dimmed but
- * bright enough, the page shows instead, under a DimLayer on a panel without a backlight. Black also keeps the panel dark if the Pi could not turn its output off.
+ * bright enough, the page shows instead, under a DimLayer on a panel without a backlight. Black also keeps the panel dark if the Pi could not turn its light off.
  * It is a modal dialog of its own: an open dialog (Settings, say) sits in the browser's top layer, above any z-index, and
  * would otherwise hide the sleep screen until it closed. Opened last, this one goes on top of it.
  */

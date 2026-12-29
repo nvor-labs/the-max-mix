@@ -16,6 +16,11 @@
   width: var(--guide-width);
   pointer-events: none;
 }
+/* His words go to the top of the screen, clear of the window's keyboard, which only he may be behind. */
+.claude-guide.is-beside-window {
+  top: 24px;
+  justify-content: space-between;
+}
 .setup-wizard.has-guide .setup-wizard-body {
   padding-right: 320px;
 }

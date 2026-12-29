@@ -49,7 +49,8 @@ ExecStartPre=-+/usr/bin/systemctl --user -M kiosk@ try-restart kiosk-server.serv
 ExecStop=-+/usr/bin/pkill -TERM -u kiosk -f "^bash /usr/local/bin/kiosk-session"
 ExecStop=-+/usr/bin/timeout 15 /usr/bin/pidwait -u kiosk -f "^bash /usr/local/bin/kiosk-session"
 Environment=WLR_LIBINPUT_NO_DEVICES=1
-# No mouse pointer on the touch screen: labwc and Chromium draw it from the blank theme, of one transparent pixel.
+# No mouse pointer on the touch screen: labwc and Chromium draw it from the blank theme, a transparent 24x24 picture. A
+# single pixel would crash labwc at a scale of 1.5 (KIOSK_SCALE), which makes it less than a pixel wide.
 Environment=XCURSOR_THEME=blank
 # labwc switches to another VT on Ctrl+Alt+F1 to F12, and has no setting against it: this leaves those keys out of the
 # keyboard layout.
@@ -58,7 +59,7 @@ Environment=XKB_DEFAULT_OPTIONS=srvrkeys:none
 # ends. None of them needs it.
 Environment=LABWC_UPDATE_ACTIVATION_ENV=false
 # Screen sleep. The app decides when the screen may sleep and shows a black sleep screen; this many seconds later
-# without a touch, swayidle turns the output off (kiosk-session), which also switches a DSI panel's backlight off.
+# without a touch, swayidle turns a DSI panel's backlight off (kiosk-session).
 Environment=KIOSK_SCREEN_OFF_AFTER=10
 # The app, which kiosk-server serves from the image, so it starts with no internet.
 Environment=KIOSK_APP_ORIGIN=http://127.0.0.1:7341

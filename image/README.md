@@ -88,8 +88,8 @@ Nothing else starts wayvnc. Its package enables a server of its own, which liste
 [units.txt](units.txt) masks it.
 
 - Either way turns the screen on first, and does not turn it off again: a screen that slept stays lit until someone
-  touches it and leaves it. A DSI screen that goes to sleep again is no screen to labwc, so wayvnc ends and the viewer
-  loses its connection: connect again.
+  touches it and leaves it. A screen that goes to sleep again is black in the
+  viewer, and a click wakes it.
 - It costs nothing while nobody looks. While someone does, wayvnc copies and compresses the screen each time it changes.
 - Not tried on a Pi yet: any of it. wayvnc with labwc (labwc has the protocols it needs), the socket on Tailscale's
   interface and its start with Tailscale, the forwarded port through Tailscale SSH, and macOS's own Screen Sharing,
@@ -180,4 +180,5 @@ slot kept, and a failed one marked bad with the Pi back on its old slot. After a
 section points at the good slot again, so a plain `reboot '0 tryboot'` does not retry the bad one: only a
 new install, or `rauc status mark-active other`, makes it the slot to try.
 
-Not tried on a Pi yet: labwc, which has run on a virtual screen only.
+Not tried on a Pi yet: the window over the app (`server/src/popup.ts`) and squeekboard, its keyboard, which have run on a
+virtual screen only.

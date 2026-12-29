@@ -4,6 +4,7 @@ import { render } from 'vitest-browser-react';
 import { answerFetches, boxOf, expectNoSideScroll, expectTouchTargets } from '../../test/visual';
 import { stubRuntimeConfig } from '../../config/runtimeConfig';
 import { setClaudeSetup } from '../../utils/claudeSetup';
+import ClaudeGuide from './ClaudeGuide';
 import SetupWizard from './SetupWizard';
 
 // About as much as he ever says: brief.md allows 25 words and three answers of four words.
@@ -60,5 +61,16 @@ describe('ClaudeGuide', () => {
     }
     expectTouchTargets(guide.element());
     expectNoSideScroll();
+  });
+
+  it('says it all in the top half beside a window, whose keyboard covers the bottom half', async () => {
+    await page.viewport(1280, 800);
+    stubRuntimeConfig('countdownApi', 'https://api.countdown.build');
+    answerFetches(request => (request.url().endsWith('/claude/turn') ? { json: REPLY } : null));
+    const screen = await render(<ClaudeGuide scene="a window" isNew={false} isBesideWindow />);
+    await expect.element(screen.getByRole('status')).toHaveTextContent(REPLY.say);
+    for (const name of REPLY.chips) {
+      expect(boxOf(screen.getByRole('button', { name })).bottom).toBeLessThanOrEqual(400);
+    }
   });
 });

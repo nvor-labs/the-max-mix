@@ -18,6 +18,7 @@ import type { LyricsHit } from './lyrics.ts';
 import type { ConnectRequest, ConnectResult, Network } from './nmcli.ts';
 import type { PairingStatus } from './phone-pairing.ts';
 import type { Choice, Graph } from './pipewire.ts';
+import type { PopupStatus } from './popup.ts';
 import type { PresenceStatus } from './presence.ts';
 import type { RegistryIdentity } from './registry.ts';
 import type { OAuthRoutesStore } from './routes/oauth.ts';
@@ -111,6 +112,12 @@ export interface Deps {
   stopSoloist: () => Promise<void>;
   /** Claude, who guides the person through the setup (claude/guide.ts); rejects with a GuideError. */
   claude: { turn: (turn: Turn) => Promise<GuideReply> };
+  /** The window over the kiosk's page that the setup signs in to Spotify in (popup.ts). */
+  popup: {
+    open: (url: string) => Promise<void>;
+    close: () => Promise<void>;
+    status: () => Promise<PopupStatus | null>;
+  };
   /** Home Assistant's lights that the kiosk's config allows (lights.ts). */
   lights: {
     configure: (request: ConfigRequest) => Promise<LightsStatus>;

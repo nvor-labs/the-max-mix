@@ -722,6 +722,11 @@ export const STRINGS = {
     en: 'Sign in to Spotify on your phone.',
     nb: 'Logg inn på Spotify på telefonen.'
   },
+  'setup.spotify_here': {
+    en: 'Sign in to Spotify here, or on your phone.',
+    nb: 'Logg inn på Spotify her, eller på telefonen.'
+  },
+  'setup.spotify_open': { en: 'Sign in here', nb: 'Logg inn her' },
   'setup.show_code': {
     en: 'Lost the page on your phone? Show the code again',
     nb: 'Mistet siden på telefonen? Vis koden igjen'

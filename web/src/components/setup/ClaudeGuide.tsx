@@ -10,7 +10,16 @@ import ClaudeFigure from './ClaudeFigure';
  * new page brings it back too. When he can't be reached he sleeps, and tapping him asks again: the page beside him says
  * what to do either way.
  */
-export default function ClaudeGuide({ scene, isNew }: Readonly<{ scene: string | null; isNew: boolean }>) {
+export default function ClaudeGuide({
+  scene,
+  isNew,
+  isBesideWindow = false
+}: Readonly<{
+  scene: string | null;
+  isNew: boolean;
+  /** Whether a window is open over the setup, whose keyboard covers the lower half of the screen. */
+  isBesideWindow?: boolean;
+}>) {
   const t = useT();
   const { reply, state, answer, wake } = useClaudeGuide(scene, isNew);
   // The reply that was put away, so the next one shows again.
@@ -20,7 +29,7 @@ export default function ClaudeGuide({ scene, isNew }: Readonly<{ scene: string |
   let label = t(isHidden ? 'claude.show' : 'claude.hide');
   if (isAsleep) label = t('claude.wake');
   return (
-    <aside className="claude-guide" aria-label={GUIDE_NAME}>
+    <aside className={`claude-guide${isBesideWindow ? ' is-beside-window' : ''}`} aria-label={GUIDE_NAME}>
       {!isAsleep && !isHidden && (
         <div className="claude-guide-talk">
           <div className="claude-guide-bubble" role="status" aria-busy={state === 'thinking'}>

@@ -62,9 +62,9 @@ if [[ $mode == session ]] && pkill -u "$uid" -f "$ours" 2> /dev/null; then
   done
 fi
 
-# A DSI screen that sleeps is no output at all (kiosk-display), and wayvnc has nothing to show: turn it on first, turned
-# and scaled as the kiosk has it (screen-setup.ts writes the file as the kiosk starts). Only those two settings are
-# taken from it, and only as numbers.
+# Whoever looks sees the screen lit, as does anyone beside it: turn it on first (kiosk-display), turned and scaled as the
+# kiosk has it (screen-setup.ts writes the file as the kiosk starts). Only those two settings are taken from it, and
+# only as numbers.
 screen=()
 screen_env=${KIOSK_SCREEN_ENV:-/run/the-max-mix/screen.env}
 if [[ -r $screen_env ]]; then
@@ -107,5 +107,5 @@ done
 
 status=0
 wait "$wayvnc" || status=$?
-echo "kiosk-vnc: wayvnc ended by itself (exit $status). The screen may have gone to sleep, or another kiosk-vnc took over." >&2
+echo "kiosk-vnc: wayvnc ended by itself (exit $status). The kiosk may have restarted, or another kiosk-vnc took over." >&2
 exit 1
