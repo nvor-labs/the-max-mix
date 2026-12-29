@@ -1,8 +1,11 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { deviceAuth } from './device-auth.ts';
 import type { CallResult, Follow, FollowHandlers, Session, SessionStore, TokenResult } from './home-assistant.ts';
 import { fetchLightsConfig, Lights, parseLightsConfig, validConfigRequest, validSetRequest } from './lights.ts';
 import type { ConfigRequest, LightsConfig, LightsStatus } from './lights.ts';
+import { TokenError } from './oauth-client.ts';
+import type { GetBearerToken } from './oauth-client.ts';
 
 const HOME = 'https://home.example';
 const REQUEST: ConfigRequest = { server: 'https://api.countdown.run', secret: 'device-secret' };
@@ -14,6 +17,67 @@ const CONFIG: LightsConfig = {
   ]
 };
 const CLIENT = { clientId: 'http://127.0.0.1:7341/', redirectUri: 'http://127.0.0.1:7341/lights/callback' };
+const TOKEN = 'first.token.one';
+const NEW_TOKEN = 'second.token.two';
+const SECTION = { home_assistant_url: HOME, entities: [{ entity_id: 'light.kitchen', name: 'Worktop' }] };
+const KITCHEN: LightsConfig = { url: HOME, lights: [{ id: 'light.kitchen', name: 'Worktop' }] };
+
+/** countdown-server's config route, answering each request with the next status: the config with a 200. */
+function configRoute(...statuses: number[]) {
+  const left = [...statuses];
+  const fetched = vi.fn<typeof fetch>(() => {
+    const status = left.shift() ?? 500;
+    const config = { type: 'touchscreen', lights: SECTION };
+    return Promise.resolve(status === 200 ? Response.json(config) : new Response(null, { status }));
+  });
+  vi.stubGlobal('fetch', fetched);
+  /** What each request came with, in turn. */
+  const bearers = () => fetched.mock.calls.map(([, init]) => new Headers(init?.headers).get('Authorization'));
+  return { fetched, bearers };
+}
+
+/** The screen's tokens, one answer per ask: a token, null for no client, or what asking fails with. */
+function accessTokens(...given: (string | null | Error)[]) {
+  const left = [...given];
+  return vi.fn<GetBearerToken>(() => {
+    const next = left.shift();
+    if (next === undefined) return Promise.reject(new Error('No token was expected to be asked for.'));
+    return typeof next === 'string' || next === null ? Promise.resolve(next) : Promise.reject(next);
+  });
+}
+
+/** The config's lights as a caller with these tokens reads them. */
+const fetchConfigWith = (getBearerToken: GetBearerToken) => fetchLightsConfig(REQUEST, deviceAuth({ getBearerToken }));
+
+/** Pocket ID would not have the client: what asking for a token then fails with. */
+const refusal = (status: number) =>
+  new TokenError('refused', `No token for https://api.countdown.run: Pocket ID answered ${status}.`);
+
+const nothingToStop = () => {
+  // Nothing is followed while signed out.
+};
+
+/** Lights that read the config themselves, with `getBearerToken`, signed out of Home Assistant. */
+function tokenLights(getBearerToken?: GetBearerToken) {
+  const warnings: string[] = [];
+  const store: SessionStore = {
+    save: () => Promise.resolve(),
+    read: () => Promise.resolve(null),
+    remove: () => Promise.resolve()
+  };
+  const subject = new Lights({
+    store,
+    follow: () => nothingToStop,
+    call: () => Promise.resolve('done'),
+    getBearerToken,
+    warn: line => {
+      warnings.push(line);
+    }
+  });
+  return { subject, warnings };
+}
+
+const idsOf = (status: LightsStatus) => status.lights.map(light => light.id);
 const SESSION: Session = { url: HOME, clientId: 'https://client.example/', refreshToken: 'refresh-1' };
 const KITCHEN_ON = {
   a: {
@@ -227,6 +291,47 @@ describe('fetchLightsConfig', () => {
     expect(await fetchLightsConfig(REQUEST)).toBe('failed');
     vi.stubGlobal('fetch', () => Promise.reject(new TypeError('offline')));
     expect(await fetchLightsConfig(REQUEST)).toBe('failed');
+  });
+
+  it("reads it with the screen's token for that server once it has a client there, and sends the secret nowhere", async () => {
+    const { fetched, bearers } = configRoute(200);
+    const getBearerToken = accessTokens(TOKEN);
+    expect(await fetchConfigWith(getBearerToken)).toEqual(KITCHEN);
+    expect(getBearerToken).toHaveBeenCalledExactlyOnceWith('https://api.countdown.run');
+    const [url, init] = fetched.mock.calls[0] ?? [];
+    expect((url as URL).href).toBe('https://api.countdown.run/api/devices/config');
+    expect(init?.redirect).toBe('error');
+    expect(bearers()).toEqual([`Bearer ${TOKEN}`]);
+  });
+
+  it('reads it with the secret while the screen has no client there', async () => {
+    const { bearers } = configRoute(200);
+    expect(await fetchConfigWith(accessTokens(null))).toEqual(KITCHEN);
+    expect(bearers()).toEqual(['Bearer device-secret']);
+  });
+
+  it('asks once more with a new token after a 401, and then with the secret', async () => {
+    const retried = configRoute(401, 200);
+    const getBearerToken = accessTokens(TOKEN, NEW_TOKEN);
+    expect(await fetchConfigWith(getBearerToken)).toEqual(KITCHEN);
+    expect(retried.bearers()).toEqual([`Bearer ${TOKEN}`, `Bearer ${NEW_TOKEN}`]);
+    expect(getBearerToken).toHaveBeenLastCalledWith('https://api.countdown.run', { forceRefresh: true });
+
+    const untaken = configRoute(401, 401, 200);
+    expect(await fetchConfigWith(accessTokens(TOKEN, NEW_TOKEN))).toEqual(KITCHEN);
+    expect(untaken.bearers()).toEqual([`Bearer ${TOKEN}`, `Bearer ${NEW_TOKEN}`, 'Bearer device-secret']);
+
+    const unknown = configRoute(401, 401, 401);
+    const last = accessTokens(TOKEN, NEW_TOKEN);
+    expect(await fetchConfigWith(last)).toBe('failed');
+    expect(unknown.bearers()).toHaveLength(3);
+    expect(last).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails on any other answer to a token, without asking again', async () => {
+    const { bearers } = configRoute(503);
+    expect(await fetchConfigWith(accessTokens(TOKEN))).toBe('failed');
+    expect(bearers()).toEqual([`Bearer ${TOKEN}`]);
   });
 });
 
@@ -467,5 +572,81 @@ describe('Lights', () => {
     expect(session()).toBeNull();
     expect(followings[0]?.isStopped).toBe(true);
     expect(subject.status().state).toBe('signed-out');
+  });
+});
+
+describe("Lights with the screen's tokens", () => {
+  it('reads the config with a token, and with a new one when the server answers 401 to it', async () => {
+    const { bearers } = configRoute(200, 401, 200);
+    const getBearerToken = accessTokens(TOKEN, TOKEN, NEW_TOKEN);
+    const { subject, warnings } = tokenLights(getBearerToken);
+    expect(idsOf(await subject.configure(REQUEST))).toEqual(['light.kitchen']);
+    expect(idsOf(await subject.configure(REQUEST))).toEqual(['light.kitchen']);
+    expect(bearers()).toEqual([`Bearer ${TOKEN}`, `Bearer ${TOKEN}`, `Bearer ${NEW_TOKEN}`]);
+    expect(getBearerToken.mock.calls).toEqual([
+      ['https://api.countdown.run'],
+      ['https://api.countdown.run'],
+      ['https://api.countdown.run', { forceRefresh: true }]
+    ]);
+    expect(warnings).toEqual([]);
+  });
+
+  it('reads the config with the secret when it is given no tokens, as before', async () => {
+    const { bearers } = configRoute(200);
+    const { subject } = tokenLights();
+    expect(idsOf(await subject.configure(REQUEST))).toEqual(['light.kitchen']);
+    expect(bearers()).toEqual(['Bearer device-secret']);
+  });
+
+  it('reads it with the secret when Pocket ID refuses the client, and says so once', async () => {
+    const { bearers } = configRoute(200, 200);
+    const { subject, warnings } = tokenLights(accessTokens(refusal(401), refusal(401)));
+    expect(idsOf(await subject.configure(REQUEST))).toEqual(['light.kitchen']);
+    expect(idsOf(await subject.configure(REQUEST))).toEqual(['light.kitchen']);
+    expect(bearers()).toEqual(['Bearer device-secret', 'Bearer device-secret']);
+    expect(warnings).toEqual([
+      'lights: No token for https://api.countdown.run: Pocket ID answered 401. Asking with the device secret.'
+    ]);
+  });
+
+  it('reads it with the secret when the server takes no token of the client, and says so', async () => {
+    const { bearers } = configRoute(401, 401, 200);
+    const { subject, warnings } = tokenLights(accessTokens(TOKEN, NEW_TOKEN));
+    expect(idsOf(await subject.configure(REQUEST))).toEqual(['light.kitchen']);
+    expect(bearers()).toEqual([`Bearer ${TOKEN}`, `Bearer ${NEW_TOKEN}`, 'Bearer device-secret']);
+    expect(warnings).toEqual([
+      'lights: https://api.countdown.run answered 401 to a token and to a new one. Asking with the device secret.'
+    ]);
+  });
+
+  it('reads it with the secret, and adds no line of its own, when Pocket ID cannot be reached', async () => {
+    const { bearers } = configRoute(200);
+    const offline = new TokenError(
+      'unreachable',
+      'No token for https://api.countdown.run: Pocket ID could not be reached (ENOTFOUND).'
+    );
+    const { subject, warnings } = tokenLights(accessTokens(offline));
+    expect(idsOf(await subject.configure(REQUEST))).toEqual(['light.kitchen']);
+    expect(bearers()).toEqual(['Bearer device-secret']);
+    expect(warnings).toEqual([]);
+  });
+
+  it('reads it with the secret, and says so, when asking for a token fails some other way', async () => {
+    const { bearers } = configRoute(200);
+    const { subject, warnings } = tokenLights(accessTokens(new Error(`boom ${TOKEN}`)));
+    expect(idsOf(await subject.configure(REQUEST))).toEqual(['light.kitchen']);
+    expect(bearers()).toEqual(['Bearer device-secret']);
+    expect(warnings).toEqual([
+      'lights: No token for https://api.countdown.run: asking for one failed. Asking with the device secret.'
+    ]);
+  });
+
+  it('never logs a token or the secret', async () => {
+    configRoute(401, 401, 401, 200);
+    const { subject, warnings } = tokenLights(accessTokens(TOKEN, NEW_TOKEN, refusal(400)));
+    expect(idsOf(await subject.configure(REQUEST))).toEqual([]);
+    expect(idsOf(await subject.configure(REQUEST))).toEqual(['light.kitchen']);
+    expect(warnings).toHaveLength(2);
+    for (const hidden of [TOKEN, NEW_TOKEN, REQUEST.secret]) expect(warnings.join('\n')).not.toContain(hidden);
   });
 });

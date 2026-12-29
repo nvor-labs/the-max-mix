@@ -7,10 +7,45 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { deviceAuth } from './device-auth.ts';
+import { TokenError } from './oauth-client.ts';
+import type { GetBearerToken } from './oauth-client.ts';
 import { fetchSoloistKey, SoloistPlayer, soloistDeviceId, validSoloistRequest } from './soloist.ts';
 import type { FetchKey, KeyResult, SoloistRequest } from './soloist.ts';
 
 const REQUEST: SoloistRequest = { person: 'nikolai', server: 'https://api.countdown.build', secret: 'device-secret' };
+const TOKEN = 'first.token.one';
+const NEW_TOKEN = 'second.token.two';
+
+/** countdown-server's key route, answering each request with the next status: the key with a 200. */
+function keyRoute(...statuses: number[]) {
+  const left = [...statuses];
+  const fetched = vi.fn<typeof fetch>(() => {
+    const status = left.shift() ?? 500;
+    return Promise.resolve(status === 200 ? Response.json({ api_key: 'key-n' }) : new Response(null, { status }));
+  });
+  vi.stubGlobal('fetch', fetched);
+  /** What each request came with, in turn. */
+  const bearers = () => fetched.mock.calls.map(([, init]) => new Headers(init?.headers).get('Authorization'));
+  return { fetched, bearers };
+}
+
+/** The screen's tokens, one answer per ask: a token, null for no client, or what asking fails with. */
+function tokens(...given: (string | null | Error)[]) {
+  const left = [...given];
+  return vi.fn<GetBearerToken>(() => {
+    const next = left.shift();
+    if (next === undefined) return Promise.reject(new Error('No token was expected to be asked for.'));
+    return typeof next === 'string' || next === null ? Promise.resolve(next) : Promise.reject(next);
+  });
+}
+
+/** The key as a caller with these tokens fetches it. */
+const fetchKeyWith = (getBearerToken: GetBearerToken) => fetchSoloistKey(REQUEST, deviceAuth({ getBearerToken }));
+
+/** Pocket ID would not have the client: what asking for a token then fails with. */
+const refusal = (status: number) =>
+  new TokenError('refused', `No token for https://api.countdown.build: Pocket ID answered ${status}.`);
 
 /**
  * Stands in for a running Soloist: it exits when killed (unless `isSlowToStop`, when it waits for a test to end it), or
@@ -283,5 +318,164 @@ describe('fetchSoloistKey', () => {
     }
     vi.stubGlobal('fetch', () => Promise.reject(new TypeError('offline')));
     expect(await fetchSoloistKey(REQUEST)).toEqual({ error: 'failed' });
+  });
+
+  it("asks with the screen's token for that server once it has a client there, and sends the secret nowhere", async () => {
+    const { fetched, bearers } = keyRoute(200);
+    const getBearerToken = tokens(TOKEN);
+    expect(await fetchKeyWith(getBearerToken)).toEqual({ key: 'key-n' });
+    expect(getBearerToken).toHaveBeenCalledExactlyOnceWith('https://api.countdown.build');
+    const [url = '', init] = fetched.mock.calls[0] ?? [];
+    expect(new Request(url).url).toBe('https://api.countdown.build/api/devices/soloist/key');
+    expect(init?.redirect).toBe('error');
+    expect(bearers()).toEqual([`Bearer ${TOKEN}`]);
+  });
+
+  it('asks with the secret while the screen has no client there', async () => {
+    const { bearers } = keyRoute(200);
+    expect(await fetchKeyWith(tokens(null))).toEqual({ key: 'key-n' });
+    expect(bearers()).toEqual(['Bearer device-secret']);
+  });
+
+  it('asks once more with a new token after a 401, and then with the secret', async () => {
+    const retried = keyRoute(401, 200);
+    const getBearerToken = tokens(TOKEN, NEW_TOKEN);
+    expect(await fetchKeyWith(getBearerToken)).toEqual({ key: 'key-n' });
+    expect(retried.bearers()).toEqual([`Bearer ${TOKEN}`, `Bearer ${NEW_TOKEN}`]);
+    expect(getBearerToken).toHaveBeenLastCalledWith('https://api.countdown.build', { forceRefresh: true });
+
+    const untaken = keyRoute(401, 401, 200);
+    expect(await fetchKeyWith(tokens(TOKEN, NEW_TOKEN))).toEqual({ key: 'key-n' });
+    expect(untaken.bearers()).toEqual([`Bearer ${TOKEN}`, `Bearer ${NEW_TOKEN}`, 'Bearer device-secret']);
+  });
+
+  it('takes the device as unknown only once the secret got a 401 too', async () => {
+    const { bearers } = keyRoute(401, 401, 401);
+    const getBearerToken = tokens(TOKEN, NEW_TOKEN);
+    expect(await fetchKeyWith(getBearerToken)).toEqual({ error: 'unknown-device' });
+    expect(bearers()).toHaveLength(3);
+    expect(getBearerToken).toHaveBeenCalledTimes(2);
+  });
+
+  it('says why there is no key for a token as for the secret', async () => {
+    const answers: [number, KeyResult][] = [
+      [404, { error: 'no-key' }],
+      [409, { error: 'not-paired' }],
+      [500, { error: 'failed' }]
+    ];
+    for (const [status, result] of answers) {
+      const { bearers } = keyRoute(status);
+      // Each answer is checked on its own.
+      // eslint-disable-next-line no-await-in-loop
+      expect(await fetchKeyWith(tokens(TOKEN))).toEqual(result);
+      expect(bearers()).toEqual([`Bearer ${TOKEN}`]);
+    }
+  });
+});
+
+/** A player that fetches the key itself, with `getBearerToken`, and what it wrote to the journal. */
+async function tokenPlayer(getBearerToken?: GetBearerToken) {
+  const stateDir = await mkdtemp(path.join(tmpdir(), 'soloist-'));
+  stateDirs.push(stateDir);
+  const runs: string[][] = [];
+  const lines: string[] = [];
+  const warnings: string[] = [];
+  const soloist = new SoloistPlayer({
+    stateDir,
+    deviceName: 'The Max Mix 4',
+    getBearerToken,
+    restartMs: 60_000,
+    log: line => {
+      lines.push(line);
+    },
+    warn: line => {
+      warnings.push(line);
+    },
+    spawn: args => {
+      runs.push(args);
+      return new FakeChild() as unknown as ChildProcess;
+    }
+  });
+  return { soloist, runs, lines, warnings };
+}
+
+describe("SoloistPlayer with the screen's tokens", () => {
+  it('fetches the key with a token, and with a new one when the server answers 401 to it', async () => {
+    const { bearers } = keyRoute(200, 401, 200);
+    const getBearerToken = tokens(TOKEN, TOKEN, NEW_TOKEN);
+    const { soloist, runs, warnings } = await tokenPlayer(getBearerToken);
+    expect(await soloist.play(REQUEST)).toBe('playing');
+    expect(await soloist.play({ ...REQUEST, person: 'ola' })).toBe('playing');
+    expect(runs.map(args => argument(args, '--api-key'))).toEqual(['key-n', 'key-n']);
+    expect(bearers()).toEqual([`Bearer ${TOKEN}`, `Bearer ${TOKEN}`, `Bearer ${NEW_TOKEN}`]);
+    expect(warnings).toEqual([]);
+    await soloist.stop();
+  });
+
+  it('fetches the key with the secret when it is given no tokens, as before', async () => {
+    const { bearers } = keyRoute(200);
+    const { soloist, runs } = await tokenPlayer();
+    expect(await soloist.play(REQUEST)).toBe('playing');
+    expect(argument(runs[0], '--api-key')).toBe('key-n');
+    expect(bearers()).toEqual(['Bearer device-secret']);
+    await soloist.stop();
+  });
+
+  it('plays with the secret when Pocket ID refuses the client, and says so once', async () => {
+    const { bearers } = keyRoute(200, 200);
+    const { soloist, warnings } = await tokenPlayer(tokens(refusal(401), refusal(401)));
+    expect(await soloist.play(REQUEST)).toBe('playing');
+    expect(await soloist.play({ ...REQUEST, person: 'ola' })).toBe('playing');
+    expect(bearers()).toEqual(['Bearer device-secret', 'Bearer device-secret']);
+    expect(warnings).toEqual([
+      'Soloist: No token for https://api.countdown.build: Pocket ID answered 401. Asking with the device secret.'
+    ]);
+    await soloist.stop();
+  });
+
+  it('plays with the secret when the server takes no token of the client, and says so', async () => {
+    const { bearers } = keyRoute(401, 401, 200);
+    const { soloist, warnings } = await tokenPlayer(tokens(TOKEN, NEW_TOKEN));
+    expect(await soloist.play(REQUEST)).toBe('playing');
+    expect(bearers()).toEqual([`Bearer ${TOKEN}`, `Bearer ${NEW_TOKEN}`, 'Bearer device-secret']);
+    expect(warnings).toEqual([
+      'Soloist: https://api.countdown.build answered 401 to a token and to a new one. Asking with the device secret.'
+    ]);
+    await soloist.stop();
+  });
+
+  it('plays with the secret, and adds no line of its own, when Pocket ID cannot be reached', async () => {
+    const { bearers } = keyRoute(200);
+    const offline = new TokenError(
+      'unreachable',
+      'No token for https://api.countdown.build: Pocket ID could not be reached (ENOTFOUND).'
+    );
+    const { soloist, warnings } = await tokenPlayer(tokens(offline));
+    expect(await soloist.play(REQUEST)).toBe('playing');
+    expect(bearers()).toEqual(['Bearer device-secret']);
+    expect(warnings).toEqual([]);
+    await soloist.stop();
+  });
+
+  it('plays with the secret, and says so, when asking for a token fails some other way', async () => {
+    const { bearers } = keyRoute(200);
+    const { soloist, warnings } = await tokenPlayer(tokens(new Error(`boom ${TOKEN}`)));
+    expect(await soloist.play(REQUEST)).toBe('playing');
+    expect(bearers()).toEqual(['Bearer device-secret']);
+    expect(warnings).toEqual([
+      'Soloist: No token for https://api.countdown.build: asking for one failed. Asking with the device secret.'
+    ]);
+    await soloist.stop();
+  });
+
+  it('never logs a token or the secret', async () => {
+    keyRoute(401, 401, 401, 200);
+    const { soloist, lines, warnings } = await tokenPlayer(tokens(TOKEN, NEW_TOKEN, refusal(400)));
+    expect(await soloist.play(REQUEST)).toBe('unknown-device');
+    expect(await soloist.play({ ...REQUEST, person: 'ola' })).toBe('playing');
+    await soloist.stop();
+    expect(warnings).toHaveLength(2);
+    const everything = [...lines, ...warnings].join('\n');
+    for (const hidden of [TOKEN, NEW_TOKEN, REQUEST.secret, 'key-n']) expect(everything).not.toContain(hidden);
   });
 });
