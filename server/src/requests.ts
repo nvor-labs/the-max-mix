@@ -11,6 +11,7 @@ import { isLoopback } from './hotspot-portal.ts';
 import { BodyError, describeError, isFromApp, parseJsonBody, sendJson } from './http.ts';
 import { speakerNames, speakerVolumes, volumeStatus } from './routes/audio.ts';
 import { postBluetooth, postPick, presenceStatus, sendDevices, sendMonitor } from './routes/bluetooth.ts';
+import { postClaudeTurn } from './routes/claude.ts';
 import { finishLightsSignIn, LIGHTS_CALLBACK, postLights, streamLights } from './routes/lights.ts';
 import { handleOAuth, isOAuthRequest } from './routes/oauth.ts';
 import { getSonos, postSonos, streamSonosEvents } from './routes/sonos.ts';
@@ -91,6 +92,10 @@ async function post(request: IncomingMessage, response: ServerResponse, deps: De
     case '/soloist/stop': {
       await deps.stopSoloist();
       break;
+    }
+    case '/claude/turn': {
+      await postClaudeTurn(request, response, deps);
+      return;
     }
     case '/lights/config':
     case '/lights/set':

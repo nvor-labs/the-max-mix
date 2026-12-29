@@ -14,6 +14,8 @@ import { BluetoothMonitor } from './bluetooth-monitor.ts';
 import { Bluetooth } from './bluetooth.ts';
 import { Camera } from './camera.ts';
 import { isAnsweringPing } from './classic-ping.ts';
+import { Guide } from './claude/guide.ts';
+import { readPage } from './claude/page.ts';
 import type { Deps } from './deps.ts';
 import { handoverFile } from './handover.ts';
 import { errorJournal, readHealthReport, reportedFile, updateJournal } from './health-report.ts';
@@ -282,6 +284,7 @@ export function serveSpeakers(
     },
     soloist: request => soloistPlayer.play(request),
     stopSoloist: () => soloistPlayer.stop(),
+    claude: new Guide({ readPage: () => readPage() }),
     lights: {
       configure: request => lights.configure(request),
       status: () => lights.status(),

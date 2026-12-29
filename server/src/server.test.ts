@@ -9,8 +9,10 @@ import { journalLog, parseAppLog } from './app-log.ts';
 import type { AppLog } from './app-log.ts';
 import { BluetoothError } from './bluetooth.ts';
 import type { Viewer } from './camera.ts';
+import { GuideError } from './claude/guide.ts';
+import type { Turn } from './claude/guide.ts';
 import type { Deps } from './deps.ts';
-import { dump, exchange } from './fixtures.ts';
+import { dump, exchange, silence } from './fixtures.ts';
 import type { HealthReport, HealthTaken } from './health-report.ts';
 import { HotspotError } from './hotspot.ts';
 import { isFromApp, LOCAL_ORIGIN } from './http.ts';
@@ -137,6 +139,7 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
   const finishedDevices: string[] = [];
   const soloistRequests: SoloistRequest[] = [];
   const soloistStops: true[] = [];
+  const claudeTurns: Turn[] = [];
   const lightCalls: unknown[] = [];
   const lightListeners = new Set<(status: LightsStatus) => void>();
   const routed: Choice[][] = [];
@@ -288,6 +291,14 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
       soloistStops.push(true);
       return Promise.resolve();
     },
+    claude: {
+      turn: turn => {
+        claudeTurns.push(turn);
+        if (turn.said === 'no key') return Promise.reject(new GuideError('no-key', 'no key'));
+        if (turn.said === 'offline') return Promise.reject(new GuideError('failed', 'unreachable'));
+        return Promise.resolve('Scan the code.');
+      }
+    },
     lights: {
       configure: request => {
         lightCalls.push(request);
@@ -379,6 +390,7 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
     finishes,
     finishedDevices,
     soloistRequests,
+    claudeTurns,
     soloistStops,
     lightCalls,
     lightListeners,
@@ -615,6 +627,37 @@ describe('POST /soloist/person', () => {
     const base = await start(deps);
     expect((await post(base, '/soloist/stop')).status).toBe(204);
     expect(soloistStops).toEqual([true]);
+  });
+});
+
+describe('POST /claude/turn', () => {
+  it('passes on what the person said, and answers what Claude says', async () => {
+    const { deps, claudeTurns } = fakes();
+    const base = await start(deps);
+    const response = await post(base, '/claude/turn', { body: { start: true, said: ' Hi ' } });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ say: 'Scan the code.' });
+    expect((await post(base, '/claude/turn')).status).toBe(200);
+    expect(claudeTurns).toEqual([
+      { start: true, said: 'Hi' },
+      { start: false, said: null }
+    ]);
+  });
+
+  it('says when there is no key and when Claude could not be reached', async () => {
+    silence('warn');
+    const base = await start(fakes().deps);
+    expect((await post(base, '/claude/turn', { body: { said: 'no key' } })).status).toBe(503);
+    expect((await post(base, '/claude/turn', { body: { said: 'offline' } })).status).toBe(502);
+  });
+
+  it('refuses a bad body, and another origin', async () => {
+    const { deps, claudeTurns } = fakes();
+    const base = await start(deps);
+    expect((await post(base, '/claude/turn', { body: { said: 5 } })).status).toBe(400);
+    const elsewhere = await post(base, '/claude/turn', { origin: 'https://evil.example', body: { said: 'Hi' } });
+    expect(elsewhere.status).toBe(403);
+    expect(claudeTurns).toEqual([]);
   });
 });
 

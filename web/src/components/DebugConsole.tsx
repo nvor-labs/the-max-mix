@@ -10,6 +10,7 @@ import { getHttpLogMode, getMutedHttpGroups, HTTP_GROUPS, setHttpGroupMuted, set
 import type { HttpLogMode } from '../utils/httpLog';
 import { useSpotifyPolling } from '../hooks/useSpotifyPolling';
 import { setPollSpotify } from '../spotify/polling';
+import { getClaudeSetup, setClaudeSetup } from '../utils/claudeSetup';
 import { factoryReset, isKiosk, tailscaleState } from '../utils/kiosk';
 import type { TailscaleState } from '../utils/kiosk';
 import { useT } from '../i18n/translate';
@@ -78,7 +79,8 @@ function ToggleButton({
  * The options in one row above the log: the status panel's toggle; whether the app reads Spotify on a timer to keep up
  * with changes made elsewhere (unticked, playback is read when the page opens and after each button press only: the
  * way to stop the calls when something makes too many of them); and logging every HTTP call, with or without headers,
- * and which kinds of call to log. The status and the kinds of call open in panels under the row.
+ * and which kinds of call to log. The status and the kinds of call open in panels under the row. On the kiosk, also
+ * whether Claude guides its next setup.
  */
 function LogOptions({ status }: Readonly<{ status: DebugStatus }>) {
   const { enabled: isPolling, quotaExceeded } = useSpotifyPolling();
@@ -86,6 +88,7 @@ function LogOptions({ status }: Readonly<{ status: DebugStatus }>) {
   const [areGroupsOpen, setAreGroupsOpen] = useState(false);
   const [mode, setMode] = useState<HttpLogMode>(getHttpLogMode);
   const [muted, setMuted] = useState(getMutedHttpGroups);
+  const [isClaudeSetup, setIsClaudeSetup] = useState(getClaudeSetup);
   const toggleStatus = () => {
     saveStatusOpen(!isStatusOpen);
     setIsStatusOpen(!isStatusOpen);
@@ -125,6 +128,19 @@ function LogOptions({ status }: Readonly<{ status: DebugStatus }>) {
           />
           Include headers
         </label>
+        {isKiosk() && (
+          <label>
+            <input
+              type="checkbox"
+              checked={isClaudeSetup}
+              onChange={event => {
+                setClaudeSetup(event.target.checked);
+                setIsClaudeSetup(event.target.checked);
+              }}
+            />
+            Set up with Claude
+          </label>
+        )}
         {mode !== 'off' && (
           <ToggleButton isOpen={areGroupsOpen} onToggle={() => setAreGroupsOpen(!areGroupsOpen)}>
             Calls to log ({HTTP_GROUPS.length - muted.size} of {HTTP_GROUPS.length})
