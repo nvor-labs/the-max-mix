@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
-# Turns the screen off and on, inside the labwc session (it needs labwc's WAYLAND_DISPLAY):
+# Turns the screen's light off and on, inside the labwc session (`on` needs labwc's WAYLAND_DISPLAY):
 #   kiosk-display off                  from swayidle (kiosk-session), once the app let the screen sleep and nobody
-#                                      touched it; DSI outputs only
+#                                      touched it
 #   kiosk-display on                   from swayidle at the first touch after that, from the kiosk server when the
 #                                      app wakes the screen for music that starts while it sleeps, and from
-#                                      kiosk-session when the kiosk starts with a rotated screen
-# The output is disabled and enabled again through wlr-randr. A DSI panel's driver then switches its backlight off
-# (bl_power 4, seen on the Touch Display 2). An HDMI output stays on, and the app's black sleep screen covers it: an
-# HDMI screen's USB touch panel can go quiet without a signal (the 10.1" MPI107 on the-max-mix-1 sent nothing at all),
-# and then no touch could ever turn it on again.
+#                                      kiosk-session when the kiosk starts
+# Only the backlight goes off (bl_power, in /sys/class/backlight). labwc keeps its output, under the app's black sleep
+# screen: with the output off, a touch on the Touch Display 2 did not bring it back. A DSI panel's driver makes the
+# backlight; an HDMI screen has none, so it stays lit under the black.
 # labwc has no setting for rotation or scale: with KIOSK_SCREEN_ROTATION (90, 180 or 270 degrees, from
 # /run/the-max-mix/screen.env, which screen-setup.ts writes as the kiosk starts) `on` also turns the output, and with
-# KIOSK_SCREEN_SCALE (such as 1.5) it has labwc draw everything that much bigger. Every time, so both hold whatever
-# enabling the output does.
+# KIOSK_SCREEN_SCALE (such as 1.5) it has labwc draw everything that much bigger. Every time, so both hold for a screen
+# that was plugged in again.
 set -u
 
 # What wlr-randr is told about rotation and scale when it enables an output: nothing for no rotation, for a scale of 1,
@@ -31,24 +30,33 @@ outputs() {
   wlr-randr | awk '/^[^ \t]/ { print $1 }'
 }
 
-turn() {
-  local state=$1 output status=0
+# Writes a power state to every backlight: 0 is on, 4 is off. The brightness stays as it was set. The kernel lets only
+# root write it: a udev rule (90-kiosk-backlight.rules) gives it to the video group, which the kiosk user is in.
+light() {
+  local power status=0
+  for power in "${KIOSK_BACKLIGHTS:-/sys/class/backlight}"/*/bl_power; do
+    [[ -e $power ]] || continue
+    echo "$1" > "$power" || status=1
+  done
+  return "$status"
+}
+
+# The light first, so that it comes on whatever labwc says.
+turn_on() {
+  local output status=0
+  light 0 || status=1
   while read -r output; do
     [[ -n $output ]] || continue
-    if [[ $state == on ]]; then
-      # Enabling without a mode can fail where the firmware set none; the preferred mode is the one labwc started with.
-      wlr-randr --output "$output" --on "${settings[@]}" \
-        || wlr-randr --output "$output" --on --preferred "${settings[@]}" || status=1
-    elif [[ $output == DSI-* ]]; then
-      wlr-randr --output "$output" --off || status=1
-    fi
+    # Enabling without a mode can fail where the firmware set none; the preferred mode is the one labwc started with.
+    wlr-randr --output "$output" --on "${settings[@]}" \
+      || wlr-randr --output "$output" --on --preferred "${settings[@]}" || status=1
   done < <(outputs)
   return "$status"
 }
 
 case ${1:-} in
-  on) turn on ;;
-  off) turn off ;;
+  on) turn_on ;;
+  off) light 4 ;;
   *)
     echo "kiosk-display: unknown command: ${1:-}" >&2
     exit 1

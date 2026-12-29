@@ -137,7 +137,7 @@ export function useScreenSleep({
   }, [enabled, keepAwake, phase, quiet, backlit, dashboardShown, sleepMs]);
 
   // Music that starts while the screen is dimmed or asleep (from a phone, say) brings it back. Only a touch turns the
-  // Pi's output on by itself, so the app asks for it after sleep.
+  // panel's light on by itself, so the app asks for it after sleep.
   const [wokenForMusic, setWokenForMusic] = useState(false);
   if (enabled && phase === 'dimmed' && keepAwake) {
     setPhase('awake');
