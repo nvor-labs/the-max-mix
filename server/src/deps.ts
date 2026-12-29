@@ -84,7 +84,7 @@ export interface Deps {
   };
   /** Whether each saved phone is nearby, for the person switcher and the debug console. */
   presence: { status: () => Promise<PresenceStatus>; watch: () => void; unwatch: () => void };
-  /** The camera built into the screen (camera.ts). */
+  /** The kiosk's camera, on a ribbon cable or USB (camera.ts). */
   camera: { available: () => Promise<boolean>; watch: (viewer: Viewer, mode?: CameraMode) => () => void };
   /** The screen's size and whether its brightness can be set, for registering with countdown-server; null for none. */
   screen: () => Promise<ScreenInfo | null>;

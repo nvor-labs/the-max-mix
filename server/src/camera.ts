@@ -1,8 +1,9 @@
-// The camera built into the kiosk's screen, for reading a QR code held up to it (the app's Wi-Fi settings) and for the
-// picture of a video message (the Messages tab): whether there is one, and its picture as JPEG frames while the app
-// shows it. A CSI camera on a Pi 5 is reached through
-// libcamera only, which Chromium under Cage cannot open, so rpicam-vid reads it here and the app decodes the frames.
-// It runs only while someone is watching, and never longer than MAX_WATCH_MS.
+// The kiosk's camera, for reading a QR code held up to it (the app's Wi-Fi settings) and for the picture of a video
+// message (the Messages tab): whether there is one, and its picture as JPEG frames while the app shows it. It is the
+// one on a ribbon cable, such as the one built into a screen, or else a USB webcam. A CSI camera on a Pi 5 is reached
+// through libcamera only, which Chromium under Cage cannot open, so rpicam-vid reads it here and the app decodes the
+// frames. The rpicam programs leave USB webcams out, so v4l2-ctl reads one of those, which makes the JPEGs itself.
+// Either runs only while someone is watching, and never longer than MAX_WATCH_MS.
 import { spawn } from 'node:child_process';
 import { runCommand } from './run-command.ts';
 import type { Run } from './run-command.ts';
@@ -10,10 +11,10 @@ import type { Run } from './run-command.ts';
 const LIST_TIMEOUT_MS = 10_000;
 /** How long no camera is believed before asking again, since rpicam-hello may fail once (on a busy first boot, say). */
 export const RECHECK_MS = 60_000;
-/** A stopped rpicam-vid gets this long to quit before it is killed. */
+/** A stopped camera program gets this long to quit before it is killed. */
 export const KILL_AFTER_MS = 2000;
 /**
- * The longest a new rpicam-vid waits for the one before it to end. A Pi 5 camera takes one process at a time, so the new
+ * The longest a new camera program waits for the one before it to end. A camera takes one process at a time, so the new
  * one waits; but one that never ends must not keep the camera off for good.
  */
 export const EXIT_WAIT_MS = 5000;
@@ -75,7 +76,30 @@ export type CameraMode = 'scan' | 'clip';
 
 const COMMANDS: Record<CameraMode, readonly string[]> = { scan: STREAM_COMMAND, clip: CLIP_STREAM_COMMAND };
 
-/** A running rpicam-vid, as far as the camera needs one; tests pass a fake. */
+/** What a webcam is asked for in each mode, as rpicam-vid is above; its driver takes the nearest it can do. */
+const WEBCAM_PICTURE: Record<CameraMode, { width: number; height: number; framerate: number }> = {
+  scan: { width: 2592, height: 1944, framerate: 5 },
+  clip: { width: 640, height: 480, framerate: 15 }
+};
+
+/** v4l2-ctl's arguments for the picture of the webcam at `device`, as the JPEGs it makes. */
+export function webcamCommand(device: string, mode: CameraMode): readonly string[] {
+  const { width, height, framerate } = WEBCAM_PICTURE[mode];
+  return [
+    'v4l2-ctl',
+    '--device',
+    device,
+    `--set-fmt-video=width=${width},height=${height},pixelformat=MJPG`,
+    `--set-parm=${framerate}`,
+    '--stream-mmap',
+    '--stream-to=-'
+  ];
+}
+
+/** Lists the USB webcams: udev links each one's picture as index 0 here (the others are its metadata). */
+export const FIND_WEBCAMS: readonly string[] = ['find', '/dev/v4l/by-id/', '-name', 'usb-*-video-index0'];
+
+/** A running rpicam-vid or v4l2-ctl, as far as the camera needs one; tests pass a fake. */
 export interface CameraProcess {
   stdout: { on: (event: 'data', listener: (chunk: Buffer) => void) => unknown };
   on: (event: 'close' | 'error', listener: () => void) => unknown;
@@ -88,7 +112,7 @@ export type Start = (argv: readonly string[]) => CameraProcess;
 const COMMAND_ENV = { LC_ALL: 'C', PATH: '/usr/sbin:/usr/bin:/sbin:/bin' };
 
 const startCommand: Start = ([file = '', ...args]) =>
-  // The command is the fixed STREAM_COMMAND, found on COMMAND_ENV's PATH.
+  // The command is one of the fixed ones above, found on COMMAND_ENV's PATH.
   // eslint-disable-next-line sonarjs/no-os-command-from-path -- see above
   spawn(file, args, { env: COMMAND_ENV, stdio: ['ignore', 'pipe', 'ignore'] });
 
@@ -130,7 +154,7 @@ export interface Viewer {
   end: () => void;
 }
 
-/** A stopped rpicam-vid that may still hold the camera, and the timers that kill it and stop waiting for it. */
+/** A stopped camera program that may still hold the camera, and the timers that kill it and stop waiting for it. */
 interface Quitting {
   process: CameraProcess;
   kill: NodeJS.Timeout;
@@ -138,13 +162,16 @@ interface Quitting {
 }
 
 export class Camera {
+  /** Whether there is a camera on a ribbon cable. */
   private found: Promise<boolean> | undefined;
+  /** The webcam to read, when there is no camera on a ribbon cable. */
+  private webcam: string | undefined;
   private readonly viewers = new Set<Viewer>();
-  /** The rpicam-vid whose frames the viewers get. */
+  /** The camera program whose frames the viewers get. */
   private running: { process: CameraProcess; mode: CameraMode } | undefined;
   /** The mode the newest viewer asked for. */
   private mode: CameraMode = 'scan';
-  /** No new rpicam-vid starts while this one is quitting. */
+  /** No new camera program starts while this one is quitting. */
   private quitting: Quitting | undefined;
   private limit: NodeJS.Timeout | undefined;
   private readonly run: Run;
@@ -166,8 +193,39 @@ export class Camera {
     }
   }
 
+  /** Whether there is a camera on a ribbon cable. */
+  private hasRibbonCamera(): Promise<boolean> {
+    if (this.found) return this.found;
+    const found = this.find();
+    this.found = found;
+    void found.then(isFound => {
+      if (isFound) return;
+      setTimeout(() => {
+        if (this.found === found) this.found = undefined;
+      }, RECHECK_MS);
+    });
+    return found;
+  }
+
+  /** The first USB webcam that makes JPEGs itself, as nearly all do. */
+  private async findWebcam(): Promise<string | undefined> {
+    try {
+      const listed = await this.run([...FIND_WEBCAMS], '', LIST_TIMEOUT_MS);
+      const devices = listed.stdout
+        .split('\n')
+        .filter(Boolean)
+        .toSorted((a, b) => a.localeCompare(b));
+      const formats = await Promise.all(
+        devices.map(device => this.run(['v4l2-ctl', '--device', device, '--list-formats'], '', LIST_TIMEOUT_MS))
+      );
+      return devices.find((_device, index) => formats[index]?.stdout.includes("'MJPG'"));
+    } catch {
+      return undefined;
+    }
+  }
+
   private turnOn(mode: CameraMode): void {
-    const process = this.start(COMMANDS[mode]);
+    const process = this.start(this.webcam === undefined ? COMMANDS[mode] : webcamCommand(this.webcam, mode));
     const splitter = new FrameSplitter();
     this.running = { process, mode };
     process.stdout.on('data', chunk => {
@@ -182,7 +240,7 @@ export class Camera {
       this.endAll();
     };
     process.on('close', ended);
-    // rpicam-vid is missing or would not start.
+    // The program is missing or would not start.
     process.on('error', ended);
     this.limit = setTimeout(() => {
       // Everyone first, so the camera does not start again for them as this one quits.
@@ -198,7 +256,7 @@ export class Camera {
     for (const viewer of watching) viewer.end();
   }
 
-  /** Asks rpicam-vid to quit, and kills it when it does not. */
+  /** Asks the camera program to quit, and kills it when it does not. */
   private stop(process: CameraProcess): void {
     if (this.quitting) {
       clearTimeout(this.quitting.kill);
@@ -231,20 +289,14 @@ export class Camera {
   }
 
   /**
-   * Whether the Pi has a camera. A camera on a ribbon cable is not plugged in while the Pi runs, so one found is kept;
-   * none found is asked again after RECHECK_MS, in case rpicam-hello only failed that once.
+   * Whether the kiosk has a camera. One on a ribbon cable is not plugged in while the Pi runs, so one found is kept; none
+   * found is asked again after RECHECK_MS, in case rpicam-hello only failed that once. A USB webcam comes and goes, so it
+   * is looked for every time.
    */
-  available(): Promise<boolean> {
-    if (this.found) return this.found;
-    const found = this.find();
-    this.found = found;
-    void found.then(isFound => {
-      if (isFound) return;
-      setTimeout(() => {
-        if (this.found === found) this.found = undefined;
-      }, RECHECK_MS);
-    });
-    return found;
+  async available(): Promise<boolean> {
+    const hasRibbon = await this.hasRibbonCamera();
+    this.webcam = hasRibbon ? undefined : await this.findWebcam();
+    return hasRibbon || this.webcam !== undefined;
   }
 
   /**
@@ -255,7 +307,7 @@ export class Camera {
     this.viewers.add(viewer);
     this.mode = mode;
     if (this.running && this.running.mode !== mode) this.turnOff();
-    // While an rpicam-vid is still quitting, the camera starts once it has (quit).
+    // While a camera program is still quitting, the camera starts once it has (quit).
     if (!this.running && !this.quitting) this.turnOn(mode);
     return () => {
       this.viewers.delete(viewer);

@@ -24,6 +24,8 @@ rpi-chromium-mods
 # Camera: rpicam-vid reads a screen's built-in CSI camera through libcamera, for kiosk-server (the -lite build has no
 # desktop preview windows)
 rpicam-apps-lite
+# USB webcam: v4l2-ctl reads one, which the rpicam programs leave out
+v4l-utils
 
 # The kiosk server and the kiosk programs (Node.js from NodeSource: Debian's is too old)
 nodejs
