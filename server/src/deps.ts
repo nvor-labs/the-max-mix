@@ -1,5 +1,6 @@
 // What the requests to the kiosk's service are answered with, which server.ts makes and tests fake.
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { GuideReply } from '../../shared/src/guide.ts';
 import type { Action } from './actions.ts';
 import type { AppFile } from './app-files.ts';
 import type { AppLog } from './app-log.ts';
@@ -105,7 +106,7 @@ export interface Deps {
   /** Stops Spotify Soloist until someone is asked for again. */
   stopSoloist: () => Promise<void>;
   /** Claude, who guides the person through the setup (claude/guide.ts); rejects with a GuideError. */
-  claude: { turn: (turn: Turn) => Promise<string> };
+  claude: { turn: (turn: Turn) => Promise<GuideReply> };
   /** Home Assistant's lights that the kiosk's config allows (lights.ts). */
   lights: {
     configure: (request: ConfigRequest) => Promise<LightsStatus>;

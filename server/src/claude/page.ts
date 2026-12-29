@@ -3,6 +3,7 @@
 // It leaves the Pi, so nothing secret may be in it: what is typed into a box is never read, only that the box is filled
 // in; the address goes without its query, where a sign-in puts its codes; and anything that looks like a key is hidden.
 import { WebSocket } from 'ws';
+import { GUIDE_NAME } from '../../../shared/src/guide.ts';
 
 const DEVTOOLS = 'http://127.0.0.1:9222';
 const TIMEOUT_MS = 5000;
@@ -48,6 +49,8 @@ export function describeTree(nodes: readonly AxNode[]): string {
     if (!node) return;
     const role = textOf(node.role);
     const name = textOf(node.name);
+    // Claude's own bubble: he knows what he said.
+    if (role === 'complementary' && name === GUIDE_NAME) return;
     if (!node.ignored && INPUTS.has(role)) {
       lines.push(`${role} "${name}"${textOf(node.value) ? ' (filled in)' : ' (empty)'}`);
       return;

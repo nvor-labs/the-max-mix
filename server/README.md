@@ -171,15 +171,16 @@ Lights tab offers as the Tapo app's seven presets.
 
 ## The setup's guide
 
-The Pi's side of a setup that Claude guides once the kiosk is on a network, for a kiosk whose debug console has **Set up
-with Claude** ticked. The setup wizard does not use it yet. The code is in `src/claude/`, and what Claude is told to do
-and how it talks is in [brief.md](src/claude/brief.md).
+On a kiosk whose debug console has **Set up with Claude** ticked, Claude guides the setup once the kiosk is on a network:
+a character who leans in from the edge of the setup wizard, with a speech bubble and a few answers to tap
+(`web/src/components/setup/ClaudeGuide.tsx`). The Pi's side is in `src/claude/`, and what Claude is told to do and how he
+talks is in [brief.md](src/claude/brief.md). The wizard under him is the ordinary one, so it works without him.
 
 - **The screen** (`page.ts`). Chromium's DevTools port (9222, on 127.0.0.1) gives the open page's accessibility tree,
   which becomes a few lines of text. What is typed into a box, the query of the page's address and anything that looks
   like a key are left out.
 - **The conversation** (`guide.ts`). Each `POST /claude/turn` sends the brief, the conversation so far, the screen as it
-  is now and what the person said to the Claude API, and answers what Claude says. `"start": true` begins a new one; it
+  is now and the answer the person tapped to the Claude API, and answers what Claude says and up to three answers to tap. `"start": true` begins a new one; it
   is kept in memory only.
 - **The key.** `ANTHROPIC_API_KEY` in the Pi's `kiosk.env` ([image/README.md](../image/README.md#the-pis-own-settings)).
   Without one the request is answered 503.
@@ -321,42 +322,42 @@ with what Spotify, a lyrics source or a URL says.
 
 ## The requests
 
-| Request                                | What it does                                                                                                 |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `GET /speakers`                        | `{"speakers": [...], "volumes": {"Kitchen": 40}}`                                                            |
-| `POST /audio/route`                    | Routes the sound to the speakers in the JSON body                                                            |
-| `POST /audio/volume`                   | Sets one speaker's volume (404: not on the network)                                                          |
-| `WS /power/update`                     | Connecting starts the update and streams it (below)                                                          |
-| `POST /power/restart`, `/power/reboot` | Restarts the kiosk; reboots                                                                                  |
-| `POST /display/wake`                   | Turns the screen on (`kiosk-display on`)                                                                     |
-| `POST /display/brightness`             | Sets the backlight to `{"percent": 1-100, "fade"?: true}` (404: the screen has none)                         |
-| `POST /heartbeat`                      | The app is alive (the watchdog, below)                                                                       |
-| `POST /log`                            | An app error, written to the journal                                                                         |
-| `POST /csp-report`                     | CSP violations from Chromium, one journal line each ([CSP reports](#content-security-policy-reports))        |
-| `GET /health/report`                   | The Pi's half of [the health report](#the-health-report) (the app's origin only)                             |
-| `POST /health/report/ack`              | `{"at"?, "errors_cursor"?}`: the failure and the errors that were taken, so they are not sent again          |
-| `GET /lyrics?title=&artist=&duration=` | Lyrics: `{"source"}` with `"lrc"`, `"plain"` or `"instrumental"` (404, 502)                                  |
-| `GET /bluetooth/devices`               | `{"devices": [{"address", "name", "paired", "connected"}]}`                                                  |
-| `POST /bluetooth/scan`                 | Looks for speakers for 30 seconds, or until one is connected; the same answer                                |
-| `POST /bluetooth/connect`              | Pairs, trusts and connects `{"address"}`                                                                     |
-| `POST /bluetooth/remove`               | Forgets `{"address"}`                                                                                        |
-| `POST /wifi/hotspot`                   | Starts the setup hotspot: name, password, address, QR codes                                                  |
-| `POST /wifi/hotspot/stop`              | Ends it and puts the earlier network back                                                                    |
-| `GET /wifi/hotspot`                    | `{"state": "running" \| "connected" \| "joining" \| "joined" \| "failed" \| "idle"}`                         |
-| `POST /claude/turn`                    | `{"said"?, "start"?}` to Claude, the setup's guide: `{"say"}` ([The setup's guide](#the-setups-guide))       |
-| `POST /lights/config`                  | Reads the config's lights from `{"server", "secret"}`; answers the status ([Lights](#lights))                |
-| `GET /lights`, `GET /lights/events`    | The status; the status as server-sent events, now and after every change (the app's origin only)             |
-| `POST /lights/set`                     | `{"id", "on", "brightness"?: 1-100, "colour"?}` switches a light (403: not allowed; 409: not signed in; 502) |
-| `POST /lights/sign-in`                 | Starts a sign-in: `{"url"}`, Home Assistant's login page to go to (409: no lights)                           |
-| `GET /lights/callback?code=&state=`    | Where that login comes back to; keeps the sign-in and sends the browser to the app's plain address           |
-| `POST /lights/sign-out`                | Forgets the sign-in to Home Assistant                                                                        |
-| `GET /camera`                          | `{"available": true}`: whether the screen has a camera (the app's origin only)                               |
-| `GET /camera/stream`                   | The camera's picture as JPEG frames while the request is open (the app's origin only)                        |
-| `GET /camera/stream?mode=clip`         | The same, 640x480 at 15 frames a second, for a video message (the Messages tab)                              |
-| `GET /wifi/status`                     | `{"ssid"}`: the network the Wi-Fi is on, or null (the app only)                                              |
-| `GET /tailscale/status`                | `{"state"}`: off, not-joined, waiting (for approval), joined or unknown (the app only)                       |
-| `GET /wifi/networks`                   | The Wi-Fi networks in range, strongest first (the app only)                                                  |
-| `POST /wifi/connect`                   | Joins one (`{"ssid", "password", "hidden", "security"}`)                                                     |
+| Request                                | What it does                                                                                                    |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `GET /speakers`                        | `{"speakers": [...], "volumes": {"Kitchen": 40}}`                                                               |
+| `POST /audio/route`                    | Routes the sound to the speakers in the JSON body                                                               |
+| `POST /audio/volume`                   | Sets one speaker's volume (404: not on the network)                                                             |
+| `WS /power/update`                     | Connecting starts the update and streams it (below)                                                             |
+| `POST /power/restart`, `/power/reboot` | Restarts the kiosk; reboots                                                                                     |
+| `POST /display/wake`                   | Turns the screen on (`kiosk-display on`)                                                                        |
+| `POST /display/brightness`             | Sets the backlight to `{"percent": 1-100, "fade"?: true}` (404: the screen has none)                            |
+| `POST /heartbeat`                      | The app is alive (the watchdog, below)                                                                          |
+| `POST /log`                            | An app error, written to the journal                                                                            |
+| `POST /csp-report`                     | CSP violations from Chromium, one journal line each ([CSP reports](#content-security-policy-reports))           |
+| `GET /health/report`                   | The Pi's half of [the health report](#the-health-report) (the app's origin only)                                |
+| `POST /health/report/ack`              | `{"at"?, "errors_cursor"?}`: the failure and the errors that were taken, so they are not sent again             |
+| `GET /lyrics?title=&artist=&duration=` | Lyrics: `{"source"}` with `"lrc"`, `"plain"` or `"instrumental"` (404, 502)                                     |
+| `GET /bluetooth/devices`               | `{"devices": [{"address", "name", "paired", "connected"}]}`                                                     |
+| `POST /bluetooth/scan`                 | Looks for speakers for 30 seconds, or until one is connected; the same answer                                   |
+| `POST /bluetooth/connect`              | Pairs, trusts and connects `{"address"}`                                                                        |
+| `POST /bluetooth/remove`               | Forgets `{"address"}`                                                                                           |
+| `POST /wifi/hotspot`                   | Starts the setup hotspot: name, password, address, QR codes                                                     |
+| `POST /wifi/hotspot/stop`              | Ends it and puts the earlier network back                                                                       |
+| `GET /wifi/hotspot`                    | `{"state": "running" \| "connected" \| "joining" \| "joined" \| "failed" \| "idle"}`                            |
+| `POST /claude/turn`                    | `{"said"?, "start"?}` to Claude, the setup's guide: `{"say", "chips"}` ([The setup's guide](#the-setups-guide)) |
+| `POST /lights/config`                  | Reads the config's lights from `{"server", "secret"}`; answers the status ([Lights](#lights))                   |
+| `GET /lights`, `GET /lights/events`    | The status; the status as server-sent events, now and after every change (the app's origin only)                |
+| `POST /lights/set`                     | `{"id", "on", "brightness"?: 1-100, "colour"?}` switches a light (403: not allowed; 409: not signed in; 502)    |
+| `POST /lights/sign-in`                 | Starts a sign-in: `{"url"}`, Home Assistant's login page to go to (409: no lights)                              |
+| `GET /lights/callback?code=&state=`    | Where that login comes back to; keeps the sign-in and sends the browser to the app's plain address              |
+| `POST /lights/sign-out`                | Forgets the sign-in to Home Assistant                                                                           |
+| `GET /camera`                          | `{"available": true}`: whether the screen has a camera (the app's origin only)                                  |
+| `GET /camera/stream`                   | The camera's picture as JPEG frames while the request is open (the app's origin only)                           |
+| `GET /camera/stream?mode=clip`         | The same, 640x480 at 15 frames a second, for a video message (the Messages tab)                                 |
+| `GET /wifi/status`                     | `{"ssid"}`: the network the Wi-Fi is on, or null (the app only)                                                 |
+| `GET /tailscale/status`                | `{"state"}`: off, not-joined, waiting (for approval), joined or unknown (the app only)                          |
+| `GET /wifi/networks`                   | The Wi-Fi networks in range, strongest first (the app only)                                                     |
+| `POST /wifi/connect`                   | Joins one (`{"ssid", "password", "hidden", "security"}`)                                                        |
 
 ## Bluetooth speakers
 

@@ -175,8 +175,7 @@ log** lists the kinds of call (the Spotify playback state, the queue, Spotify co
 heartbeat, lyrics, other kiosk calls, everything else); untick a kind to mute it. The choice is remembered across reloads.
 
 On the kiosk, **Set up with Claude** chooses a setup that Claude guides
-([server](server/README.md#the-setups-guide)). It is off by default and is kept through **Register again**. The setup
-wizard does not act on it yet.
+([server](server/README.md#the-setups-guide)). It is off by default and is kept through **Register again**.
 
 ## Releases
 

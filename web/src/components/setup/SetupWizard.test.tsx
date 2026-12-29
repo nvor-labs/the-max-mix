@@ -20,6 +20,7 @@ import { useSetupStatus } from '../../hooks/useSetupStatus';
 import { useSoloistSignIn } from '../../hooks/useSoloistSignIn';
 import { peopleOnKiosk } from '../../spotify/auth';
 import type { PersonOnKiosk } from '../../spotify/auth';
+import { setClaudeSetup } from '../../utils/claudeSetup';
 import { finishKioskSetup } from '../../utils/kiosk';
 import { hasCamera } from '../../utils/kioskCamera';
 import { joinWifi } from '../../utils/kioskWifi';
@@ -53,6 +54,11 @@ vi.mock('../../utils/kiosk', async importOriginal => ({
 vi.mock('../../utils/kioskCamera', () => ({ hasCamera: vi.fn() }));
 vi.mock('../../utils/kioskWifi', () => ({ joinWifi: vi.fn() }));
 vi.mock('../settings/wifi', () => ({ useWifi: vi.fn() }));
+vi.mock('./ClaudeGuide', () => ({
+  default: ({ scene, isNew }: { scene: string | null; isNew: boolean }) => (
+    <aside>{`guide: ${scene ?? 'waiting'}${isNew ? ' (new)' : ''}`}</aside>
+  )
+}));
 vi.mock('../settings/WifiScanView', () => ({
   default: ({ onRead }: { onRead: (network: object) => void }) => (
     <button
@@ -672,5 +678,39 @@ describe('SetupWizard, on a Pi moved from stable to beta', () => {
     });
     expect(seedConfigFromProduction).not.toHaveBeenCalled();
     expect(report).toHaveBeenCalledWith({ finished: true });
+  });
+});
+
+describe('Claude beside the setup', () => {
+  afterEach(() => {
+    setClaudeSetup(false);
+    history.replaceState(null, '', '/');
+    localStorage.clear();
+  });
+
+  it('is there from Account on, on a kiosk set up with Claude', () => {
+    setClaudeSetup(true);
+    history.replaceState(null, '', '/?kiosk=1');
+    onServer({ step: 'spotify' });
+    const { rerender } = render(<SetupWizard />);
+    expect(screen.getByText('guide: spotify spotify')).toBeInTheDocument();
+    onServer(undefined);
+    rerender(<SetupWizard />);
+    expect(screen.getByText('guide: waiting')).toBeInTheDocument();
+  });
+
+  it('is not there without the setting, nor on the Wi-Fi chapter', () => {
+    history.replaceState(null, '', '/?kiosk=1');
+    onServer({ step: 'spotify' });
+    const { unmount } = render(<SetupWizard />);
+    expect(screen.queryByText(/^guide/)).not.toBeInTheDocument();
+    unmount();
+
+    setClaudeSetup(true);
+    vi.mocked(deviceCredentials).mockReturnValue(null);
+    vi.mocked(hasProductionIdentity).mockReturnValue(true);
+    onWifi({ state: 'disconnected' } as WifiState);
+    render(<SetupWizard />);
+    expect(screen.queryByText(/^guide/)).not.toBeInTheDocument();
   });
 });

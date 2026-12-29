@@ -291,7 +291,7 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
         claudeTurns.push(turn);
         if (turn.said === 'no key') return Promise.reject(new GuideError('no-key', 'no key'));
         if (turn.said === 'offline') return Promise.reject(new GuideError('failed', 'unreachable'));
-        return Promise.resolve('Scan the code.');
+        return Promise.resolve({ say: 'Scan the code.', chips: ['Done'] });
       }
     },
     lights: {
@@ -631,7 +631,7 @@ describe('POST /claude/turn', () => {
     const base = await start(deps);
     const response = await post(base, '/claude/turn', { body: { start: true, said: ' Hi ' } });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ say: 'Scan the code.' });
+    expect(await response.json()).toEqual({ say: 'Scan the code.', chips: ['Done'] });
     expect((await post(base, '/claude/turn')).status).toBe(200);
     expect(claudeTurns).toEqual([
       { start: true, said: 'Hi' },

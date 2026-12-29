@@ -65,6 +65,18 @@ describe('describeTree', () => {
     expect(describeTree([node('1', 'textbox', 'Postcode')])).toBe('textbox "Postcode" (empty)');
     expect(describeTree([])).toBe('');
   });
+
+  it("leaves out Claude's own bubble", () => {
+    const bubble = node('8', 'complementary', 'Claude', ['9']);
+    expect(
+      describeTree([
+        { ...TREE[0], childIds: ['8', '4'] } as AxNode,
+        bubble,
+        node('9', 'StaticText', 'Hi'),
+        ...TREE.slice(1)
+      ])
+    ).toBe('Scan to proceed.');
+  });
 });
 
 describe('hideKeys', () => {
