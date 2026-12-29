@@ -1,12 +1,12 @@
 // What is on the kiosk's screen, as text for Claude: Chromium's DevTools port (kiosk-session opens it on 127.0.0.1)
 // answers the open page's accessibility tree, which is what a screen reader would say of it.
 // It leaves the Pi, so nothing secret may be in it: what is typed into a box is never read, only that the box is filled
-// in; the address goes without its query, where a sign-in puts its codes; and anything that looks like a key is hidden.
-import { WebSocket } from 'ws';
+// in; the address goes without its query, where a sign-in puts its codes; and email addresses and anything that looks like
+// a key are hidden.
 import { GUIDE_NAME } from '../../../shared/src/guide.ts';
+import { connect, openPage, plainAddress } from '../devtools.ts';
 
 const DEVTOOLS = 'http://127.0.0.1:9222';
-const TIMEOUT_MS = 5000;
 /** Longer than any page of the wizard; a page that goes on for ever is cut here. */
 const MAX_TEXT = 8000;
 
@@ -34,9 +34,11 @@ const INPUTS = new Set(['textbox', 'searchbox', 'combobox', 'spinbutton']);
 /** What only holds other nodes, or repeats the text above it. */
 const SILENT = new Set(['none', 'generic', 'InlineTextBox', 'LineBreak', 'ListMarker', 'RootWebArea']);
 
-/** Hides anything long and unbroken with both letters and digits in it, as keys and tokens are. */
+/** Hides email addresses, and anything long and unbroken with both letters and digits in it, as keys and tokens are. */
 export function hideKeys(text: string): string {
-  return text.replaceAll(/[\w-]{20,}/g, word => (/\d/.test(word) && /[a-z]/i.test(word) ? '[hidden]' : word));
+  return text
+    .replaceAll(/\S+/g, word => (/.@./.test(word) ? '[hidden]' : word))
+    .replaceAll(/[\w-]{20,}/g, word => (/\d/.test(word) && /[a-z]/i.test(word) ? '[hidden]' : word));
 }
 
 const textOf = (field: { value?: unknown } | undefined) => (typeof field?.value === 'string' ? field.value.trim() : '');
@@ -67,56 +69,15 @@ export function describeTree(nodes: readonly AxNode[]): string {
   return hideKeys(lines.join('\n')).slice(0, MAX_TEXT);
 }
 
-/** Sends one DevTools command to a page and resolves with its result. */
-function command(address: string, method: string): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    const socket = new WebSocket(address, { handshakeTimeout: TIMEOUT_MS });
-    const end = (settle: () => void) => {
-      clearTimeout(timer);
-      socket.terminate();
-      settle();
-    };
-    const fail = (error: Error) => {
-      end(() => {
-        reject(error);
-      });
-    };
-    const timer = setTimeout(() => {
-      fail(new Error(`${method} took too long`));
-    }, TIMEOUT_MS);
-    socket.on('error', fail);
-    socket.on('open', () => {
-      socket.send(JSON.stringify({ id: 1, method }));
-    });
-    socket.on('message', (data: Buffer) => {
-      const answer = JSON.parse(data.toString('utf8')) as {
-        id?: number;
-        result?: unknown;
-        error?: { message?: string };
-      };
-      if (answer.id !== 1) return;
-      if (answer.error) fail(new Error(`${method}: ${answer.error.message ?? 'failed'}`));
-      else {
-        end(() => {
-          resolve(answer.result);
-        });
-      }
-    });
-  });
-}
-
-/** Reads the page the kiosk's Chromium shows; rejects when Chromium does not answer. */
+/** Reads the page a browser on the Pi shows, the kiosk's unless told; rejects when Chromium does not answer. */
 export async function readPage(devtools = DEVTOOLS): Promise<PageView> {
-  const response = await fetch(`${devtools}/json/list`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
-  const targets = (await response.json()) as {
-    type: string;
-    url: string;
-    title: string;
-    webSocketDebuggerUrl?: string;
-  }[];
-  // The one used last comes first.
-  const page = targets.find(target => target.type === 'page');
-  if (!page?.webSocketDebuggerUrl) throw new Error('Chromium has no page open');
-  const { nodes } = (await command(page.webSocketDebuggerUrl, 'Accessibility.getFullAXTree')) as { nodes: AxNode[] };
-  return { url: page.url.split(/[?#]/, 1)[0] ?? '', title: hideKeys(page.title), text: describeTree(nodes) };
+  const page = await openPage(devtools);
+  if (!page) throw new Error('Chromium has no page open');
+  const connection = await connect(page.address);
+  try {
+    const { nodes } = (await connection.send('Accessibility.getFullAXTree')) as { nodes: AxNode[] };
+    return { url: plainAddress(page.url), title: hideKeys(page.title), text: describeTree(nodes) };
+  } finally {
+    connection.close();
+  }
 }

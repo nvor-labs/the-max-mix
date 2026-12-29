@@ -88,10 +88,15 @@ THE MAX MIX is a client-only app: static files that run in the browser. The kios
 - **Claude.** `POST /claude/turn` sends what the kiosk's screen shows, as text, and the answer the person tapped to
   Anthropic's API, through countdown-server, which has the API key: no kiosk holds one. The call goes with the kiosk's own token or
   device secret, to a countdown-server's API alone. It is answered to the app's origin alone, and is meant for the setup. What
-  is typed into a box is never read, only that it is filled in, the page's address goes without its query, and long
-  strings of letters and digits are hidden (`server/src/claude/page.ts`). Claude can only answer: it has no tools, and
+  is typed into a box is never read, only that it is filled in, the page's address goes without its query, and email
+  addresses and long strings of letters and digits are hidden (`server/src/claude/page.ts`). The same goes for the page in
+  the sign-in window below, while it is open. Claude can only answer: it has no tools, and
   nothing it says is run. The DevTools port the screen is read from (9222) is on 127.0.0.1, open to any program on the
   Pi.
+- **The sign-in window.** `POST /popup/open` opens Spotify's sign-in in a second Chromium over the setup
+  (`server/src/popup.ts`). It takes the app's origin alone, and only the address of a sign-in on countdown-server's own
+  settings site, which sends the browser on to Spotify. Its profile is a new folder that is deleted when it closes, so no
+  sign-in to Spotify, Apple or Google stays on the kiosk. Its DevTools port (9223) is on 127.0.0.1 too, while it is open.
 - **Wi-Fi.** The app's Settings > Wi-Fi joins networks through the local service above, which runs `nmcli` as the
   non-root `kiosk` user; a polkit rule (`50-kiosk-networkmanager.rules`, in the image) lets only that
   user manage NetworkManager connections. Joining a network (`POST /wifi/connect`), and starting the phone setups,

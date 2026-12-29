@@ -14,6 +14,7 @@ import { postBluetooth, postPick, presenceStatus, sendDevices, sendMonitor } fro
 import { postClaudeTurn } from './routes/claude.ts';
 import { finishLightsSignIn, LIGHTS_CALLBACK, postLights, streamLights } from './routes/lights.ts';
 import { handleOAuth, isOAuthRequest } from './routes/oauth.ts';
+import { popupOpenStatus } from './routes/popup.ts';
 import { getSonos, postSonos, streamSonosEvents } from './routes/sonos.ts';
 import {
   ackStatus,
@@ -96,6 +97,14 @@ async function post(request: IncomingMessage, response: ServerResponse, deps: De
     case '/claude/turn': {
       await postClaudeTurn(request, response, deps);
       return;
+    }
+    case '/popup/open': {
+      status = await popupOpenStatus(request, deps);
+      break;
+    }
+    case '/popup/close': {
+      await deps.popup.close();
+      break;
     }
     case '/lights/config':
     case '/lights/set':
@@ -298,6 +307,12 @@ function appOnlyGet(
   if (url === '/camera') {
     return async () => {
       sendJson(response, 200, { available: await deps.camera.available() });
+    };
+  }
+  // Where someone is signing in is for the setup, not for any page that asks.
+  if (url === '/popup') {
+    return async () => {
+      sendJson(response, 200, await deps.popup.status());
     };
   }
   // Whether the Pi is on the owner's tailnet is for the debug console, not for any page that asks.

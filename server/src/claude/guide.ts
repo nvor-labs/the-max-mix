@@ -101,10 +101,19 @@ export function claudeThroughServer(sendAsDevice: SendAsDevice = deviceAuth()): 
 /** The page's words can't end the tags they are put in. */
 const escape = (text: string) => text.replaceAll('<', '&lt;');
 
-function describeTurn(page: PageView | null, said: string | null): string {
-  const shown = page ? [`${page.title} (${page.url})`, page.text].join('\n') : 'It could not be read this time.';
-  const screen = `<screen>\n${escape(shown)}\n</screen>`;
-  return said === null ? screen : `${screen}\n<person>\n${escape(said)}\n</person>`;
+const describePage = (page: PageView) => [`${page.title} (${page.url})`, page.text].join('\n');
+
+/** The kiosk's page, the window over it when there is one, and what the person said. */
+function describeTurn(page: PageView | null, popup: PageView | null, said: string | null): string {
+  const parts: [tag: string, text: string | null][] = [
+    ['screen', page ? describePage(page) : 'It could not be read this time.'],
+    ['window', popup && describePage(popup)],
+    ['person', said]
+  ];
+  return parts
+    .filter((part): part is [string, string] => part[1] !== null)
+    .map(([tag, text]) => `<${tag}>\n${escape(text)}\n</${tag}>`)
+    .join('\n');
 }
 
 /** What Claude answered, or null for anything but a reply with something to say. */
@@ -121,19 +130,26 @@ function parseReply(text: string): GuideReply | null {
 
 export class Guide {
   readonly #readPage: () => Promise<PageView>;
+  readonly #readPopup: () => Promise<PageView | null>;
   readonly #send: Send;
   #messages: MessageParam[] = [];
   // The turn under way, which the next one waits for: each goes on from what the last one said.
   #last: Promise<unknown> = Promise.resolve();
 
-  constructor(options: { readPage: () => Promise<PageView>; send?: Send }) {
+  constructor(options: {
+    readPage: () => Promise<PageView>;
+    /** The window over the page (popup.ts), or null when there is none. */
+    readPopup?: () => Promise<PageView | null>;
+    send?: Send;
+  }) {
     this.#readPage = options.readPage;
+    this.#readPopup = options.readPopup ?? (() => Promise.resolve(null));
     this.#send = options.send ?? claudeThroughServer();
   }
 
-  async #page(): Promise<PageView | null> {
+  async #read(read: () => Promise<PageView | null>): Promise<PageView | null> {
     try {
-      return await this.#readPage();
+      return await read();
     } catch (error) {
       console.warn(`Claude: could not read the screen: ${describeError(error)}`);
       return null;
@@ -142,10 +158,8 @@ export class Guide {
 
   async #take({ start, said, device }: Turn): Promise<GuideReply> {
     if (start) this.#messages = [];
-    const messages: MessageParam[] = [
-      ...this.#messages,
-      { role: 'user', content: describeTurn(await this.#page(), said) }
-    ];
+    const [page, popup] = await Promise.all([this.#read(this.#readPage), this.#read(this.#readPopup)]);
+    const messages: MessageParam[] = [...this.#messages, { role: 'user', content: describeTurn(page, popup, said) }];
     let answer: Awaited<ReturnType<Send>>;
     try {
       answer = await this.#send(

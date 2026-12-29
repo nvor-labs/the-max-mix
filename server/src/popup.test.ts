@@ -1,0 +1,171 @@
+// @vitest-environment node
+/* eslint-disable unicorn/prefer-event-target -- A child process is an EventEmitter, so the stand-in is one. */
+import type { ChildProcess } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { existsSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { WebSocketServer } from 'ws';
+import { silence } from './fixtures.ts';
+import { Popup, signInPage, UNWATCHED_MS } from './popup.ts';
+
+const PAGE = `https://app.countdown.build/spotify/sign-in?id=${'a1'.repeat(16)}`;
+
+/** Programs that run until they are killed, and what each was started with. */
+function programs() {
+  const started: { file: string; args: string[]; env: NodeJS.ProcessEnv; child: EventEmitter; isKilled: boolean }[] =
+    [];
+  const start = (file: string, args: string[], env: NodeJS.ProcessEnv) => {
+    const child = new EventEmitter();
+    const program = { file, args, env, child, isKilled: false };
+    started.push(program);
+    return Object.assign(child, {
+      kill: () => {
+        program.isKilled = true;
+        setImmediate(() => child.emit('exit', 0));
+        return true;
+      }
+    }) as unknown as ChildProcess;
+  };
+  const running = () => started.filter(program => !program.isKilled).map(program => program.file);
+  return { started, start, running };
+}
+
+const profileOf = (args: string[] | undefined) =>
+  args?.find(arg => arg.startsWith('--user-data-dir='))?.split('=', 2)[1] ?? '';
+
+const servers: Server[] = [];
+afterEach(() => {
+  vi.useRealTimers();
+  for (const server of servers.splice(0)) {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+/** The window's DevTools port, on Spotify's page; keeps the commands it was sent. */
+async function devtools(): Promise<{ address: string; commands: string[] }> {
+  const commands: string[] = [];
+  const server = createServer((_request, response) => {
+    const { port } = server.address() as AddressInfo;
+    response.end(
+      JSON.stringify([
+        {
+          type: 'page',
+          url: 'https://accounts.spotify.com/en/login?continue=secret',
+          title: 'Login - Spotify',
+          webSocketDebuggerUrl: `ws://127.0.0.1:${port}/1`
+        }
+      ])
+    );
+  });
+  new WebSocketServer({ server }).on('connection', socket => {
+    socket.on('message', (data: Buffer) => {
+      const { id, method } = JSON.parse(data.toString('utf8')) as { id: number; method: string };
+      commands.push(method);
+      socket.send(JSON.stringify({ id, result: {} }));
+    });
+  });
+  servers.push(server);
+  await new Promise<void>(resolve => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  return { address: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, commands };
+}
+
+describe('signInPage', () => {
+  it('takes only the settings site’s page for a Spotify sign-in', () => {
+    expect(signInPage(PAGE)).toBe(PAGE);
+    expect(signInPage(`${PAGE}&next=https://evil.example#x`)).toBe(PAGE);
+    for (const other of [
+      null,
+      'not an address',
+      PAGE.replace('https:', 'http:'),
+      PAGE.replace('countdown.build', 'countdown.build.evil.example'),
+      PAGE.replace('/spotify/sign-in', '/account'),
+      'https://app.countdown.build/spotify/sign-in?id=1'
+    ]) {
+      expect(signInPage(other)).toBeNull();
+    }
+  });
+});
+
+describe('Popup', () => {
+  it('opens a Chromium that keeps nothing, with the keyboard beside it, and says where it stands', async () => {
+    const { started, start, running } = programs();
+    const { address, commands } = await devtools();
+    const popup = new Popup({ start, devtools: address });
+    expect(await popup.status()).toBeNull();
+    expect(popup.devtools).toBeNull();
+
+    await popup.open(PAGE);
+    expect(running()).toEqual(['squeekboard', 'chromium']);
+    expect(started[0]?.env['GSETTINGS_BACKEND']).toBe('keyfile');
+    expect(started[1]?.args).toContain(`--app=${PAGE}`);
+    expect(existsSync(profileOf(started[1]?.args))).toBe(true);
+    expect(popup.devtools).toBe(address);
+    expect(await popup.status()).toEqual({ url: 'https://accounts.spotify.com/en/login', title: 'Login - Spotify' });
+    await vi.waitFor(() => {
+      expect(commands).toEqual(['Page.enable', 'Page.addScriptToEvaluateOnNewDocument', 'Runtime.evaluate']);
+    });
+
+    await popup.close();
+    expect(running()).toEqual([]);
+    expect(await popup.status()).toBeNull();
+    await vi.waitFor(() => {
+      expect(existsSync(profileOf(started[1]?.args))).toBe(false);
+    });
+  });
+
+  it('is gone, keyboard and all, once someone taps its cross', async () => {
+    const { started, start } = programs();
+    const { address } = await devtools();
+    const popup = new Popup({ start, devtools: address });
+    await popup.open(PAGE);
+    started[1]?.child.emit('exit', 0);
+    await vi.waitFor(async () => {
+      expect(await popup.status()).toBeNull();
+    });
+    expect(started[0]?.isKilled).toBe(true);
+  });
+
+  it('has the old window gone before a new one opens', async () => {
+    const { started, start, running } = programs();
+    const { address } = await devtools();
+    const popup = new Popup({ start, devtools: address });
+    await Promise.all([popup.open(PAGE), popup.open(PAGE)]);
+    expect(started).toHaveLength(4);
+    expect(running()).toEqual(['squeekboard', 'chromium']);
+    await popup.close();
+  });
+
+  it('closes by itself once nobody asks after it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { start, running } = programs();
+    const { address } = await devtools();
+    const popup = new Popup({ start, devtools: address });
+    await popup.open(PAGE);
+    vi.advanceTimersByTime(UNWATCHED_MS - 1);
+    await popup.status();
+    vi.advanceTimersByTime(UNWATCHED_MS - 1);
+    expect(running()).toHaveLength(2);
+    vi.advanceTimersByTime(1);
+    await vi.waitFor(() => {
+      expect(running()).toEqual([]);
+    });
+  });
+
+  it('is no window when Chromium can not start', async () => {
+    silence('warn');
+    const { started, start } = programs();
+    const popup = new Popup({ start, devtools: 'http://127.0.0.1:9' });
+    await popup.open(PAGE);
+    started[1]?.child.emit('error', new Error('spawn chromium ENOENT'));
+    await vi.waitFor(async () => {
+      expect(await popup.status()).toBeNull();
+    });
+    expect(console.warn).toHaveBeenCalledWith('The pop-up window: spawn chromium ENOENT');
+  });
+});

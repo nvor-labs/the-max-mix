@@ -17,6 +17,7 @@ import { usePhonePairing } from '../../hooks/usePhonePairing';
 import { useSetupSignIn } from '../../hooks/usePhoneSignIn';
 import { useScreenSleep } from '../../hooks/useScreenSleep';
 import { useSetupStatus } from '../../hooks/useSetupStatus';
+import { useSignInWindow } from '../../hooks/useSignInWindow';
 import { useSoloistSignIn } from '../../hooks/useSoloistSignIn';
 import { peopleOnKiosk } from '../../spotify/auth';
 import type { PersonOnKiosk } from '../../spotify/auth';
@@ -45,6 +46,7 @@ vi.mock('../../hooks/usePhonePairing', () => ({ usePhonePairing: vi.fn() }));
 vi.mock('../../hooks/usePhoneSignIn', () => ({ useSetupSignIn: vi.fn() }));
 vi.mock('../../hooks/useScreenSleep', () => ({ useScreenSleep: vi.fn() }));
 vi.mock('../../hooks/useSetupStatus', () => ({ useSetupStatus: vi.fn() }));
+vi.mock('../../hooks/useSignInWindow', () => ({ useSignInWindow: vi.fn() }));
 vi.mock('../../hooks/useSoloistSignIn', () => ({ useSoloistSignIn: vi.fn() }));
 vi.mock('../../spotify/auth', () => ({ peopleOnKiosk: vi.fn() }));
 vi.mock('../../utils/kiosk', async importOriginal => ({
@@ -719,6 +721,29 @@ describe('Claude beside the setup', () => {
     onServer(undefined);
     rerender(<SetupWizard />);
     expect(screen.getByText('guide: waiting')).toBeInTheDocument();
+  });
+
+  it('signs in to Spotify in a window over the setup, which it hears of, and can open again', async () => {
+    setClaudeSetup(true);
+    history.replaceState(null, '', '/?kiosk=1');
+    vi.mocked(peopleOnKiosk).mockReturnValue([]);
+    onServer({ step: 'spotify' });
+    const open = vi.fn();
+    vi.mocked(useSignInWindow).mockReturnValue({ page: 'opening', open });
+    const { rerender } = render(<SetupWizard />);
+    expect(chapter('Spotify')).toHaveTextContent('Sign in to Spotify here, or on your phone.');
+    expect(screen.getByText('guide: waiting')).toBeInTheDocument();
+    vi.mocked(useSignInWindow).mockReturnValue({ page: 'https://accounts.spotify.com/login Log in', open });
+    rerender(<SetupWizard />);
+    expect(screen.getByText('guide: spotify spotify https://accounts.spotify.com/login Log in')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sign in here' })).not.toBeInTheDocument();
+    vi.mocked(useSignInWindow).mockReturnValue({ page: 'closed', open });
+    rerender(<SetupWizard />);
+    expect(screen.getByText('guide: spotify spotify')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in here' }));
+    expect(open).toHaveBeenCalledTimes(1);
+    // The phone's own sign-in still works meanwhile.
+    expect(useSetupSignIn).toHaveBeenCalled();
   });
 
   it('is not there without the setting, nor on the Wi-Fi chapter', () => {
