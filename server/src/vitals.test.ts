@@ -1,8 +1,8 @@
-// cspell:ignore bavail gencmd nwid vcio
+// cspell:ignore bavail gencmd intr iowait irq nwid softirq vcio
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { Result } from './run-command.ts';
-import { readVitals } from './vitals.ts';
+import { cpuMeter, readUnderVoltage, readVitals } from './vitals.ts';
 import type { VitalsSources } from './vitals.ts';
 
 /** /proc/net/wireless as the Pi's kernel writes it: two lines of headings, then a line for each Wi-Fi adapter. */
@@ -35,6 +35,7 @@ function pi({
   const asked: string[] = [];
   const sources: VitalsSources = {
     readText: file => Promise.resolve({ ...FILES, ...files }[file] ?? null),
+    cpu: () => Promise.resolve(37.5),
     run: argv => {
       ran.push(argv);
       return Promise.resolve(throttled);
@@ -55,6 +56,9 @@ describe('readVitals', () => {
       throttled: false,
       under_voltage: false,
       uptime_s: 432_010,
+      cpu_percent: 37.5,
+      // All of MemTotal's 7,999,384 kB.
+      memory_total_mb: 8191,
       // 5,000,000 blocks of 4096 bytes, and 5,000,000 kB of 1024 bytes, in megabytes of 1,000,000 bytes.
       disk_free_mb: 20_480,
       memory_available_mb: 5120,
@@ -113,6 +117,9 @@ describe('readVitals', () => {
     });
     const none = {
       cpu_temp_c: null,
+      // The fake meter's, which reads no file of these.
+      cpu_percent: 37.5,
+      memory_total_mb: null,
       throttled: null,
       under_voltage: null,
       uptime_s: null,
@@ -128,5 +135,77 @@ describe('readVitals', () => {
     await expect(readVitals(odd.sources)).resolves.toEqual({ ...none, throttled: false, under_voltage: false });
     const { sources } = pi({ files: { '/sys/class/thermal/thermal_zone0/temp': null } });
     await expect(readVitals(sources)).resolves.toMatchObject({ cpu_temp_c: null, uptime_s: 432_010 });
+  });
+});
+
+/** /proc/stat's first line: user, nice, system, idle, iowait, irq, softirq, steal, guest and guest_nice. */
+const stat = (...ticks: number[]) => `cpu  ${ticks.join(' ')}\ncpu0 1 2 3 4 5 6 7 8 9 10\n`;
+
+/** A meter whose /proc/stat and clock are as set. */
+function meter() {
+  const at = { text: stat(100, 0, 100, 700, 100, 0, 0, 0, 0, 0) as string | null, ms: 1_000_000 };
+  const asked: string[] = [];
+  const cpu = cpuMeter(
+    file => {
+      asked.push(file);
+      return Promise.resolve(at.text);
+    },
+    () => at.ms
+  );
+  return { at, asked, cpu };
+}
+
+describe('cpuMeter', () => {
+  it('is the mean since the start at first, then since the sample before, with iowait as idle', async () => {
+    const { at, asked, cpu } = meter();
+    await expect(cpu()).resolves.toBe(20);
+    expect(asked).toEqual(['/proc/stat']);
+    // 1,000 ticks on: 300 idle and 75 waiting. Guest time is in user's already, so it counts once.
+    at.text = stat(600, 0, 225, 1000, 175, 0, 0, 0, 500, 0);
+    at.ms += 10_000;
+    await expect(cpu()).resolves.toBe(62.5);
+  });
+
+  it('repeats the last value for a read within 10 s, and keeps the sample it goes from', async () => {
+    const { at, cpu } = meter();
+    await cpu();
+    at.text = stat(1100, 0, 100, 700, 100, 0, 0, 0, 0, 0);
+    at.ms += 9999;
+    await expect(cpu()).resolves.toBe(20);
+    at.ms += 1;
+    await expect(cpu()).resolves.toBe(100);
+  });
+
+  it('is null when the file cannot be read or says something else, and goes on from the last sample', async () => {
+    const { at, cpu } = meter();
+    await cpu();
+    at.ms += 10_000;
+    at.text = null;
+    await expect(cpu()).resolves.toBeNull();
+    at.text = 'intr 1 2 3\n';
+    await expect(cpu()).resolves.toBeNull();
+    at.text = stat(600, 0, 100, 1200, 100, 0, 0, 0, 0, 0);
+    await expect(cpu()).resolves.toBe(50);
+  });
+
+  it('stays from 0 to 100 when iowait goes back, and is null when no tick has passed', async () => {
+    const { at, cpu } = meter();
+    await cpu();
+    at.ms += 10_000;
+    at.text = stat(200, 0, 100, 700, 50, 0, 0, 0, 0, 0);
+    await expect(cpu()).resolves.toBe(100);
+    at.ms += 10_000;
+    await expect(cpu()).resolves.toBeNull();
+  });
+});
+
+/** What readUnderVoltage makes of `vcgencmd get_throttled` answering as given. */
+const underVoltage = (throttled: Result) => readUnderVoltage(pi({ throttled }).sources.run);
+
+describe('readUnderVoltage', () => {
+  it('reads the bit for now alone, and is null when vcgencmd cannot say', async () => {
+    await expect(underVoltage(answer('throttled=0x50001\n'))).resolves.toBe(true);
+    await expect(underVoltage(answer('throttled=0x50000\n'))).resolves.toBe(false);
+    await expect(underVoltage(answer('', 127))).resolves.toBeNull();
   });
 });

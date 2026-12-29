@@ -9,7 +9,7 @@ import type { BluetoothDevice, ConnectResult as BluetoothConnectResult } from '.
 import type { CameraMode, Viewer } from './camera.ts';
 import type { Turn } from './claude/guide.ts';
 import type { HandoverStore } from './handover.ts';
-import type { HealthReport, HealthTaken } from './health-report.ts';
+import type { HealthReport, HealthState, HealthTaken } from './health-report.ts';
 import type { HotspotInfo, HotspotStatus } from './hotspot.ts';
 import type { UpdateStatus } from './image-update.ts';
 import type { ConfigRequest, LightsStatus, SetRequest, SetResult } from './lights.ts';
@@ -53,6 +53,7 @@ export interface Deps {
   /** The health report, and keeping what a taken one carried: a failure, and how far its errors went (health-report.ts). */
   healthReport: {
     read: () => Promise<HealthReport>;
+    state: () => Promise<HealthState>;
     ack: (taken: HealthTaken) => Promise<void>;
   };
   log: (entry: AppLog) => void;

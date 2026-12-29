@@ -274,6 +274,12 @@ function appOnlyGet(
       sendJson(response, 200, await deps.healthReport.read());
     };
   }
+  // The same of what the app reports as soon as it changes.
+  if (url === '/health/state') {
+    return async () => {
+      sendJson(response, 200, await deps.healthReport.state());
+    };
+  }
   // Following the speakers opens a listening port on the home network, so only the app may ask.
   if (url === '/sonos/events') {
     return () => {

@@ -19,7 +19,8 @@ import { readPage } from './claude/page.ts';
 import type { Deps } from './deps.ts';
 import { deviceAuth } from './device-auth.ts';
 import { handoverFile } from './handover.ts';
-import { errorJournal, readHealthReport, reportedFile, updateJournal } from './health-report.ts';
+import { errorJournal, readHealthReport, readHealthState, reportedFile, updateJournal } from './health-report.ts';
+import type { HealthSources } from './health-report.ts';
 import { callService, followEntities, sessionFile } from './home-assistant.ts';
 import { listenForHotspot } from './hotspot-portal.ts';
 import { Hotspot } from './hotspot.ts';
@@ -52,7 +53,7 @@ import { setTimezone } from './timezone.ts';
 import { attachUpdateSocket } from './update-socket.ts';
 import type { Update } from './update-socket.ts';
 import { runUpdate } from './update.ts';
-import { readVitals } from './vitals.ts';
+import { readUnderVoltage, readVitals } from './vitals.ts';
 import { CHECK_MS, chromiumPid, monotonicNow, stopChromium, Watchdog } from './watchdog.ts';
 
 /** How long after a new time zone the session restarts, so the app hears its answer first. */
@@ -224,6 +225,20 @@ export function serveSpeakers(
     const address = streamAddress();
     return address ? tabletStreamUrl(address, streamPort) : null;
   };
+  const healthSources: HealthSources = {
+    history: () => updateHistory({ readText }),
+    journal: updateJournal,
+    reported: reported.read,
+    errors: errorJournal,
+    errorsSent: errorsSent.read,
+    startedAt,
+    vitals: () => readVitals(),
+    underVoltage: () => readUnderVoltage(),
+    tailscale: () => tailscaleState(runCommand),
+    tailscaleNode: () => tailscaleNode(runCommand),
+    registryId: () => registryId(deps.registryFile),
+    serial: () => readSerial()
+  };
   const handler = handleRequest(origin, {
     ...deps,
     perform,
@@ -237,20 +252,8 @@ export function serveSpeakers(
     log: journalLog(),
     cspLog: journalLog(undefined, monotonicNow, 'csp'),
     healthReport: {
-      read: () =>
-        readHealthReport({
-          history: () => updateHistory({ readText }),
-          journal: updateJournal,
-          reported: reported.read,
-          errors: errorJournal,
-          errorsSent: errorsSent.read,
-          startedAt,
-          vitals: () => readVitals(),
-          tailscale: () => tailscaleState(runCommand),
-          tailscaleNode: () => tailscaleNode(runCommand),
-          registryId: () => registryId(deps.registryFile),
-          serial: () => readSerial()
-        }),
+      read: () => readHealthReport(healthSources),
+      state: () => readHealthState(healthSources),
       ack: async ({ at, cursor }) => {
         if (at !== undefined) await reported.write(at);
         if (cursor !== undefined) await errorsSent.write(cursor);

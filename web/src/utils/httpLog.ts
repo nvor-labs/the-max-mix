@@ -65,7 +65,7 @@ export const HTTP_GROUPS: readonly HttpGroup[] = [
   {
     id: 'kiosk-heartbeat',
     label: 'Kiosk heartbeat and error reports',
-    matches: url => url.host === KIOSK_HOST && (url.pathname === '/heartbeat' || url.pathname === '/log')
+    matches: url => url.host === KIOSK_HOST && ['/heartbeat', '/log', '/health/state'].includes(url.pathname)
   },
   {
     id: 'lyrics',

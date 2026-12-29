@@ -113,6 +113,7 @@ describe('httpLog', () => {
       expect(groupOf(`${kiosk}/speakers`, 'GET')).toBe('kiosk-speakers');
       expect(groupOf(`${kiosk}/heartbeat`, 'POST')).toBe('kiosk-heartbeat');
       expect(groupOf(`${kiosk}/log`, 'POST')).toBe('kiosk-heartbeat');
+      expect(groupOf(`${kiosk}/health/state`, 'GET')).toBe('kiosk-heartbeat');
       expect(groupOf(`${kiosk}/lyrics?title=a&artist=b`, 'GET')).toBe('lyrics');
       expect(groupOf(`${kiosk}/bluetooth/devices`, 'GET')).toBe('kiosk');
       expect(groupOf('https://api.github.com/repos/a/b', 'GET')).toBe('other');
