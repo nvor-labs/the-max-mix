@@ -129,7 +129,8 @@ function sources(overrides: Partial<HealthSources> = {}) {
     startedAt: STARTED,
     vitals: () => Promise.resolve(VITALS),
     tailscale: () => Promise.resolve('joined'),
-    tailscaleNodeId: () => Promise.resolve(null),
+    tailscaleNode: () => Promise.resolve(null),
+    registryId: () => Promise.resolve(null),
     serial: () => Promise.resolve(null),
     ...overrides
   };
@@ -137,14 +138,17 @@ function sources(overrides: Partial<HealthSources> = {}) {
 }
 
 describe('readHealthReport', () => {
-  it('says which Pi it is and its node on the tailnet, when it can', async () => {
+  it('says which Pi it is, its node on the tailnet and its ID on the registry, when it can', async () => {
     const { all } = sources({
       serial: () => Promise.resolve('10000000a1b2c3d4'),
-      tailscaleNodeId: () => Promise.resolve('nExample4CNTRL')
+      tailscaleNode: () => Promise.resolve({ id: 'nExample4CNTRL', name: 'the-max-mix-2.example.ts.net' }),
+      registryId: () => Promise.resolve('a1b2c3d4e5f6')
     });
     await expect(readHealthReport(all)).resolves.toMatchObject({
       serial: '10000000a1b2c3d4',
-      tailscale_node_id: 'nExample4CNTRL'
+      tailscale_node_id: 'nExample4CNTRL',
+      tailscale_name: 'the-max-mix-2.example.ts.net',
+      registry_device_id: 'a1b2c3d4e5f6'
     });
   });
 

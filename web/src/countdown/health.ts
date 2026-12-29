@@ -64,7 +64,9 @@ function reportOf(pi: PiReport, status: AppStatus | null): KioskHealthReport {
     ...(pi.vitals && { vitals: pi.vitals }),
     ...(pi.errors && { errors: pi.errors }),
     ...(pi.serial && { serial: pi.serial }),
-    ...(pi.tailscale_node_id && { tailscale_node_id: pi.tailscale_node_id })
+    ...(pi.tailscale_node_id && { tailscale_node_id: pi.tailscale_node_id }),
+    ...(pi.tailscale_name && { tailscale_name: pi.tailscale_name }),
+    ...(pi.registry_device_id && { registry_device_id: pi.registry_device_id })
   };
 }
 

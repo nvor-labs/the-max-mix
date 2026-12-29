@@ -1,15 +1,16 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { Result, Run } from './run-command.ts';
-import { backendState, parseBackendState, tailscaleNodeId, tailscaleState } from './tailscale.ts';
+import { backendState, parseBackendState, tailscaleNode, tailscaleState } from './tailscale.ts';
 
 const ok = (stdout: string): Result => ({ code: 0, stdout, stderr: '' });
 const ACTIVE = ok('active\n');
 const NOT_RUNNING: Result = { code: 1, stdout: '', stderr: 'failed to connect to local tailscaled' };
 const status = (state: string) => JSON.stringify({ Version: '1.80.0', BackendState: state, Self: { Online: false } });
 
-/** Tailscale's status with the Pi's own node `id` in it. */
-const self = (state: string, id: unknown) => JSON.stringify({ BackendState: state, Self: { ID: id } });
+/** Tailscale's status with the Pi's own node in it, by its `id` and its name in DNS. */
+const self = (state: string, id: unknown, name: unknown = 'the-max-mix-2.example.ts.net.') =>
+  JSON.stringify({ BackendState: state, Self: { ID: id, DNSName: name } });
 
 /** systemctl answers `active`, tailscale prints `json` (or fails with none). */
 const pi =
@@ -46,10 +47,18 @@ describe('backendState', () => {
   });
 });
 
-describe('tailscaleNodeId', () => {
+describe('tailscaleNode', () => {
   it.each(['Running', 'NeedsMachineAuth'])('is the node the Pi is on while Tailscale is %s', async state => {
     const run = pi(ACTIVE, self(state, 'nExample4CNTRL'));
-    await expect(tailscaleNodeId(run)).resolves.toBe('nExample4CNTRL');
+    await expect(tailscaleNode(run)).resolves.toEqual({
+      id: 'nExample4CNTRL',
+      name: 'the-max-mix-2.example.ts.net'
+    });
+  });
+
+  it.each(['', null, 'the-max-mix-2', 'not a.name'])('has no name when Tailscale gives %j', async name => {
+    const run = pi(ACTIVE, self('Running', 'nExample4CNTRL', name));
+    await expect(tailscaleNode(run)).resolves.toEqual({ id: 'nExample4CNTRL', name: null });
   });
 
   it('is null while the Pi is on none, or Tailscale would not say', async () => {
@@ -63,7 +72,7 @@ describe('tailscaleNodeId', () => {
     ]) {
       const run = pi(ACTIVE, json);
       // eslint-disable-next-line no-await-in-loop
-      await expect(tailscaleNodeId(run)).resolves.toBeNull();
+      await expect(tailscaleNode(run)).resolves.toBeNull();
     }
   });
 });

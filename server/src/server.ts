@@ -30,7 +30,7 @@ import { discoverPhones, nameKiosk } from './phone-discovery.ts';
 import { forgetPhone, PhonePairing, readPhones, savePhone } from './phone-pairing.ts';
 import { Presence, scanLe } from './presence.ts';
 import { raucOverDbus } from './rauc.ts';
-import { registryFile } from './registry.ts';
+import { registryFile, registryId } from './registry.ts';
 import { handleRequest } from './requests.ts';
 import { LIGHTS_CALLBACK } from './routes/lights.ts';
 import { runCommand } from './run-command.ts';
@@ -43,7 +43,7 @@ import { SonosEventHub } from './sonos-events.ts';
 import { libraryEvents } from './sonos-library.ts';
 import { runSonosRequest, sonos } from './sonos.ts';
 import { DEFAULT_STREAM_PORT, serveTabletStream, streamAddress, tabletStreamUrl } from './tablet-stream.ts';
-import { tailscaleNodeId, tailscaleState } from './tailscale.ts';
+import { tailscaleNode, tailscaleState } from './tailscale.ts';
 import { setTimezone } from './timezone.ts';
 import { attachUpdateSocket } from './update-socket.ts';
 import type { Update } from './update-socket.ts';
@@ -231,7 +231,8 @@ export function serveSpeakers(
           startedAt,
           vitals: () => readVitals(),
           tailscale: () => tailscaleState(runCommand),
-          tailscaleNodeId: () => tailscaleNodeId(runCommand),
+          tailscaleNode: () => tailscaleNode(runCommand),
+          registryId: () => registryId(deps.registryFile),
           serial: () => readSerial()
         }),
       ack: async ({ at, cursor }) => {
