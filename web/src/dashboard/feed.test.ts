@@ -34,9 +34,7 @@ function stream() {
  */
 function feedClient(answers: (ReturnType<typeof stream> | number)[], tokens?: string[]) {
   const calls: { url: string; init: RequestInit | undefined }[] = [];
-  const token = vi.fn<(options?: { refresh?: boolean }) => Promise<string>>(() =>
-    Promise.resolve(tokens?.shift() ?? '')
-  );
+  const token = vi.fn<() => Promise<string>>(() => Promise.resolve(tokens?.shift() ?? ''));
   const fetch = vi.fn((input: string | URL | Request, init?: RequestInit) => {
     calls.push({ url: input instanceof Request ? input.url : input.toString(), init });
     const answer = answers.shift();
@@ -208,39 +206,8 @@ describe('openFeed', () => {
 
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(bearers()).toEqual(['Bearer a-token', 'Bearer the-next-token']);
-    expect(token.mock.calls).toEqual([[{ refresh: false }], [{ refresh: false }]]);
+    expect(token).toHaveBeenCalledTimes(2);
     expect(statuses).toEqual(['open', 'open']);
-    close();
-  });
-
-  it('asks for a new token and opens the stream once more when the server refuses the one it had', async () => {
-    vi.useFakeTimers();
-    const { client, fetch, token, bearers } = feedClient([401, stream()], ['an-old-token', 'a-new-token']);
-    const { statuses, handlers } = listen();
-    const close = openFeed(client, handlers);
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect(fetch).toHaveBeenCalledTimes(2);
-    expect(bearers()).toEqual(['Bearer an-old-token', 'Bearer a-new-token']);
-    expect(token.mock.calls).toEqual([[{ refresh: false }], [{ refresh: true }]]);
-    // The feed never went down for it.
-    expect(statuses).toEqual(['open']);
-    close();
-  });
-
-  it('tries a refused token only once more, then waits a minute as for any refusal', async () => {
-    vi.useFakeTimers();
-    const { client, fetch, bearers } = feedClient([401, 401, stream()], ['an-old-token', 'a-new-token', 'a-third']);
-    const { statuses, handlers } = listen();
-    const close = openFeed(client, handlers);
-
-    await vi.advanceTimersByTimeAsync(59_999);
-    expect(fetch).toHaveBeenCalledTimes(2);
-    expect(statuses).toEqual(['down']);
-    await vi.advanceTimersByTimeAsync(1);
-
-    expect(bearers()).toEqual(['Bearer an-old-token', 'Bearer a-new-token', 'Bearer a-third']);
-    expect(statuses).toEqual(['down', 'open']);
     close();
   });
 
@@ -257,18 +224,6 @@ describe('openFeed', () => {
 
     expect(bearers()).toEqual(['Bearer device-secret', 'Bearer device-secret']);
     expect(statuses).toEqual(['down', 'open']);
-    close();
-  });
-
-  it('opens the stream with the secret when the refused token cannot be replaced', async () => {
-    vi.useFakeTimers();
-    const { client, bearers } = feedClient([401, stream()], ['an-old-token', '']);
-    const { statuses, handlers } = listen();
-    const close = openFeed(client, handlers);
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect(bearers()).toEqual(['Bearer an-old-token', 'Bearer device-secret']);
-    expect(statuses).toEqual(['open']);
     close();
   });
 

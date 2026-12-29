@@ -7,7 +7,7 @@
 import type { ConfigResponse, TouchscreenConfig } from 'countdown-api';
 import { getConfig, putConfigSection } from '../../../vendor/countdown-api/src/countdown_api/client';
 import type { Client } from '../../../vendor/countdown-api/src/countdown_api/client';
-import { deviceCredentials, kioskAccessToken } from './registration';
+import { deviceCredentials, kioskClient } from './registration';
 import { countdownApi } from './server';
 
 const CONFIG_KEY = 'maxmix.deviceConfig';
@@ -58,15 +58,13 @@ export function cacheDeviceConfig(config: TouchscreenConfig): void {
 
 /**
  * countdown-server's screens' API as the kiosk, or null when the kiosk isn't registered with one. Each call goes with
- * the access token the Pi keeps for the kiosk's OAuth client (kioskAccessToken), and with the device secret while there
- * is none: off the Pi, on a server that makes no clients, or before the Pi has been handed the client. Its `token`
- * answers a new token when asked to (`refresh`), which the calls the app makes by hand do once after a 401 (the live
- * feed's streams, dashboard/feed.ts); countdown-api's own calls ask it for the one the Pi keeps.
+ * the access token the Pi keeps for the kiosk's OAuth client, and with the device secret while there is none: off the
+ * Pi, on a server that makes no clients, or before the Pi has been handed the client (kioskClient).
  */
 export function serverClient(): Client | null {
   const server = countdownApi();
   const credentials = deviceCredentials();
-  return server && credentials ? { baseUrl: server, secret: credentials.secret, token: kioskAccessToken } : null;
+  return server && credentials ? kioskClient(server, credentials.secret) : null;
 }
 
 /** The server's answer, or null when the kiosk isn't registered, the server can't be reached or refuses it. */

@@ -353,7 +353,7 @@ function setupClient(): Client | null {
   const api = countdownApi();
   const secret = read(SECRET_KEY);
   if (!api || !secret) return null;
-  return read(DEVICE_ID_KEY) ? { baseUrl: api, secret, token: kioskAccessToken } : { baseUrl: api, secret };
+  return read(DEVICE_ID_KEY) ? kioskClient(api, secret) : { baseUrl: api, secret };
 }
 
 /**
@@ -654,6 +654,35 @@ export async function kioskAccessToken({
   const answer = await readKioskToken(api, refresh);
   if (answer === 'refused') void renewOAuthClient(api);
   return typeof answer === 'object' ? answer.token : '';
+}
+
+/**
+ * The screens' API as a kiosk someone owns: each call goes with its access token, and with its secret while it has
+ * none. A call refused with a token (401) goes once more with a new one, as the server may have stopped taking the one
+ * the Pi kept, and then with the secret, as the Pi's own calls do (server/src/device-auth.ts), so that a server that
+ * takes no tokens still has the kiosk.
+ */
+export function kioskClient(api: string, secret: string): Client {
+  return {
+    baseUrl: api,
+    secret,
+    token: kioskAccessToken,
+    fetch: async (input, init) => {
+      const first = await fetch(input, init);
+      const sent = new Headers(init?.headers).get('Authorization');
+      if (sent === null || first.status !== 401 || sent === `Bearer ${secret}`) return first;
+      const askAgain = async (bearer: string, refusal: Response) => {
+        await refusal.body?.cancel();
+        const headers = new Headers(init?.headers);
+        headers.set('Authorization', `Bearer ${bearer}`);
+        return fetch(input, { ...init, headers });
+      };
+      const token = await kioskAccessToken({ refresh: true, api });
+      if (!token) return askAgain(secret, first);
+      const second = await askAgain(token, first);
+      return second.status === 401 ? askAgain(secret, second) : second;
+    }
+  };
 }
 
 /**

@@ -8,6 +8,7 @@
 //   GET /<file>           anything else at the top of the build (public/)
 import { readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
+import { REGISTRY_API } from './registry.ts';
 
 /** A file of the app: its media type, its bytes, how long the browser may keep it and its security headers. */
 export interface AppFile {
@@ -79,6 +80,8 @@ const NRK_IMAGES = 'https://gfx.nrk.no';
  */
 export function contentSecurityPolicy(countdownApis: readonly string[] = COUNTDOWN_APIS): string {
   const countdown = countdownApis.join(' ');
+  // A beta app also asks production for the Pi's OAuth client there, for the updater (web/src/countdown/registration.ts).
+  const connectable = [...new Set([...countdownApis, REGISTRY_API])].join(' ');
   return [
     "default-src 'none'",
     // WebAssembly for the QR code reader (zxing-wasm); no eval and no inline script.
@@ -91,7 +94,7 @@ export function contentSecurityPolicy(countdownApis: readonly string[] = COUNTDO
     // Clips play from object URLs; hls.js feeds podcasts through Media Source (blob:); MP3 podcasts play directly.
     `media-src blob: ${NRK_AUDIO.join(' ')}`,
     // The kiosk server's HTTP, server-sent events and WebSockets, countdown-server, Spotify, NRK's HLS.
-    `connect-src 'self' http://${KIOSK} ws://${KIOSK} ${countdown} ${SPOTIFY_API.join(' ')} ${NRK_AUDIO.join(' ')}`,
+    `connect-src 'self' http://${KIOSK} ws://${KIOSK} ${connectable} ${SPOTIFY_API.join(' ')} ${NRK_AUDIO.join(' ')}`,
     // MapLibre's module worker; hls.js's ESM build runs without one.
     "worker-src 'self'",
     "object-src 'none'",

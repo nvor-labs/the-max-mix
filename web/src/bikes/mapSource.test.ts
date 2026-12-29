@@ -104,13 +104,13 @@ describe('bikeMapSource', () => {
     expect(token.mock.calls).toEqual([[], [{ refresh: true }]]);
   });
 
-  // The wording is pmtiles' own: the one retry goes by it, so a pmtiles that words it otherwise fails here.
-  it('gives up on a range refused with the new token too', async () => {
-    const fetch = stubFetch([401, 401]);
+  // The wording is pmtiles' own: the retries go by it, so a pmtiles that words it otherwise fails here.
+  it('reads a range refused with the new token too with the secret, whose refusal is final', async () => {
+    const fetch = stubFetch([401, 401, 401]);
     const { tiles } = tilesWithToken(['an-old-token', 'a-new-token']);
 
     await expect(readRange(bikeMapSource(tiles))).rejects.toThrow('Bad response code: 401');
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(bearers(fetch)).toEqual(['Bearer an-old-token', 'Bearer a-new-token', 'Bearer device-secret']);
   });
 
   it('reads with the secret while the kiosk has no token, and once more with it when a refused token has no successor', async () => {

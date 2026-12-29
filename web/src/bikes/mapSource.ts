@@ -8,11 +8,16 @@ import type { MapTiles } from './mapTiles';
 /** What FetchSource throws for a range request the server refused as its bearer (401): pmtiles' own message. */
 const REFUSED = 'Bad response code: 401';
 
+/** Whether a range request's error is a refusal of `token`, which another bearer may get past. */
+const isRefused = (error: unknown, token: string) =>
+  token !== '' && error instanceof Error && error.message === REFUSED;
+
 /**
  * A FetchSource that asks for the kiosk's access token before each range request and sends it as the bearer, in place
  * of the device secret in the extract's headers, which a request goes with while there is no token. A request refused
- * with a token (401) is made once more with a new one, as the server may have stopped taking the one the Pi kept: the
- * map reads its tiles over hours, and a token lasts one.
+ * with a token (401) is made once more with a new one, as the server may have stopped taking the one the Pi kept (the
+ * map reads its tiles over hours, and a token lasts one), and then with the secret, as the kiosk's other calls are
+ * (registration.ts's kioskClient).
  */
 class TokenSource extends FetchSource {
   private readonly headers: Headers;
@@ -44,8 +49,14 @@ class TokenSource extends FetchSource {
     try {
       return await this.getBytesAs(token, offset, length, signal, etag);
     } catch (error) {
-      if (!token || !(error instanceof Error) || error.message !== REFUSED) throw error;
-      return this.getBytesAs(await this.token({ refresh: true }), offset, length, signal, etag);
+      if (!isRefused(error, token)) throw error;
+    }
+    const newToken = await this.token({ refresh: true });
+    try {
+      return await this.getBytesAs(newToken, offset, length, signal, etag);
+    } catch (error) {
+      if (!isRefused(error, newToken)) throw error;
+      return this.getBytesAs('', offset, length, signal, etag);
     }
   }
 }
