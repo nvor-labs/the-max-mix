@@ -3,6 +3,9 @@
 // once for each move (matchIdentityToApi marks it), from the config the kiosk put away when it moved: never from beta
 // to production, and never at a start on beta that isn't a move. Each section goes through the same save as Settings'
 // (PUT /api/devices/config/{section}), one after another, each with the version the one before answered as If-Match.
+// Production's server is never asked (what is copied is the config the kiosk kept from it), so the copy needs nothing
+// of the production identity: the dev server is read and written as every other call of the kiosk's is, with the
+// token the Pi keeps for the dev device, or its secret (serverClient).
 
 import type { ConfigResponse, TouchscreenConfig } from 'countdown-api';
 import { getConfig, putConfigSection } from '../../../vendor/countdown-api/src/countdown_api/client';

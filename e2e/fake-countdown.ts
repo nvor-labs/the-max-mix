@@ -1,5 +1,6 @@
 // cspell:ignore GZZLUEAC GZZLUBOR GZZLULBN Effra Southwrk Lambeth TIMS Dagsnytt Abels tårn Efmt podkast
 import type { Page } from '@playwright/test';
+import oauthClientJson from '../vendor/countdown-api/src/countdown_api/fixtures/device_oauth_client.json' with { type: 'json' };
 import panelsJson from '../vendor/countdown-api/src/countdown_api/fixtures/device_panels.json' with { type: 'json' };
 import podcastsJson from '../vendor/countdown-api/src/countdown_api/fixtures/podcasts.json' with { type: 'json' };
 import searchJson from '../vendor/countdown-api/src/countdown_api/fixtures/search.json' with { type: 'json' };
@@ -16,6 +17,11 @@ const search = searchJson as {
 };
 
 const panels = panelsJson as { arrivals: object };
+
+const oauthClient = oauthClientJson as {
+  device_id: string;
+  answers: { created: { status: number; answer: { client_id: string } }; not_paired: { status: number } };
+};
 
 // countdown-server's screens' API, as the app's config names it (web/public/config.json).
 const API = 'https://api.countdown.build';
@@ -329,6 +335,38 @@ export async function fakeCountdownServer(
   return { authorizations, saves, soloistKey, spotifySignIns, change };
 }
 
+/**
+ * Stands in for countdown-server's making of a kiosk's OAuth client (POST /api/devices/oauth-client), which a kiosk
+ * waiting for its owner asks, with its secret, to learn that it has one: not paired (409) until someone owns the kiosk
+ * (`pair()`), then the client, as countdown-api's own example of the route answers (device_oauth_client.json).
+ * `deviceId` is the device the example's client is of, for the test's registration to answer. Returns the
+ * Authorization header of each request.
+ */
+export async function fakeOAuthClient(page: Page) {
+  const authorizations: string[] = [];
+  let isPaired = false;
+  const { created, not_paired: notPaired } = oauthClient.answers;
+  await page.route(`${API}/api/devices/oauth-client`, route => {
+    const request = route.request();
+    const cors = corsFor(request.headers()['origin']);
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    authorizations.push(request.headers()['authorization'] ?? '');
+    return route.fulfill(
+      isPaired
+        ? { status: created.status, headers: cors, json: created.answer }
+        : { status: notPaired.status, headers: cors }
+    );
+  });
+  return {
+    authorizations,
+    deviceId: oauthClient.device_id,
+    clientId: created.answer.client_id,
+    pair: () => {
+      isPaired = true;
+    }
+  };
+}
+
 /** What a touchscreen reports of its own setup (countdown-api's SetupReport). */
 interface SetupReport {
   spotify?: { client_id: string; code_challenge: string; scope: string };
@@ -352,11 +390,13 @@ interface SetupReport {
  * `rest.server` is the rest of the fake server (fakeCountdownServer), once the test has made it: its Soloist key is
  * what the key step is read from, and its Spotify sign-ins are where the phone's sign-in is made. `phone` is
  * what the owner does on their phone, on the settings site: fake-phone.ts has a page do them, through the phone's
- * half of the wizard. `status` is what both are answered, and `reports` is every report the kiosk sent.
+ * half of the wizard. `status` is what both are answered, `reports` is every report the kiosk sent, and
+ * `authorizations` the Authorization header of each of the kiosk's requests.
  */
 export async function fakeSetup(page: Page, rest: { server?: Awaited<ReturnType<typeof fakeCountdownServer>> }) {
   const server = () => rest.server;
   const reports: SetupReport[] = [];
+  const authorizations: string[] = [];
   let reported: SetupReport | null = null;
   let isOwned = false;
   let isLocationDone = false;
@@ -379,6 +419,7 @@ export async function fakeSetup(page: Page, rest: { server?: Awaited<ReturnType<
     const request = route.request();
     const cors = corsFor(request.headers()['origin']);
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    authorizations.push(request.headers()['authorization'] ?? '');
     if (request.method() === 'PUT') {
       const report = request.postDataJSON() as SetupReport;
       reports.push(report);
@@ -392,6 +433,7 @@ export async function fakeSetup(page: Page, rest: { server?: Awaited<ReturnType<
   let isBackFromSpotify = false;
   return {
     reports,
+    authorizations,
     step,
     status,
     phone: {

@@ -132,6 +132,8 @@ beforeEach(() => {
   report.mockResolvedValue(true);
   // The server follows the setup, which is on Account until someone owns the kiosk.
   onServer({ step: 'account' });
+  // Pairing has never failed to finish.
+  vi.mocked(useRegistration).mockReturnValue(false);
 });
 
 afterEach(() => {
@@ -271,6 +273,26 @@ describe('SetupWizard, before anyone owns the kiosk', () => {
     expect(current()).toBe('Account');
     expect(await screen.findByRole('img', { name: CODE })).toBeInTheDocument();
     expect(useRegistration).toHaveBeenLastCalledWith(true, expect.any(Function));
+  });
+
+  it('says under the lead that pairing could not be finished, with the code still up, for as long as that is so', async () => {
+    const UNFINISHED = 'Couldn’t finish adding this screen to your account. Trying again.';
+    vi.mocked(deviceCredentials).mockReturnValue(null);
+    vi.mocked(peopleOnKiosk).mockReturnValue([]);
+    const { rerender } = render(<SetupWizard />);
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }));
+    expect(chapter('Account')).toHaveTextContent('Scan to proceed.');
+    expect(screen.queryByText(UNFINISHED)).not.toBeInTheDocument();
+
+    // Someone owns the kiosk on the server, which couldn't make its OAuth client (useRegistration).
+    vi.mocked(useRegistration).mockReturnValue(true);
+    rerender(<SetupWizard />);
+    expect(chapter('Account')).toHaveTextContent(UNFINISHED);
+    expect(await screen.findByRole('img', { name: CODE })).toBeInTheDocument();
+
+    vi.mocked(useRegistration).mockReturnValue(false);
+    rerender(<SetupWizard />);
+    expect(screen.queryByText(UNFINISHED)).not.toBeInTheDocument();
   });
 });
 

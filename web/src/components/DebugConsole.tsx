@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { X, Bug, RotateCw, Trash2, KeyRound, ChevronDown, ChevronRight, Eraser } from 'lucide-react';
 import { appVersion } from '../config/runtimeConfig';
 import { forgetDeviceConfig } from '../countdown/config';
-import { deviceCredentials, forgetRegistration } from '../countdown/registration';
+import { deviceCredentials, forgetRegistration, resetOAuthClient } from '../countdown/registration';
 import { clearDebugLog, getDebugEntries, subscribeDebugLog } from '../utils/debugLog';
 import type { DebugEntry } from '../utils/debugLog';
 import { getHttpLogMode, getMutedHttpGroups, HTTP_GROUPS, setHttpGroupMuted, setHttpLogMode } from '../utils/httpLog';
@@ -319,10 +319,15 @@ function DebugConsolePanel({
 
 const reloadPage = () => location.reload();
 
-/** Forgets the kiosk's device ID, secret and config, so the app starts again as a new screen to countdown-server. */
-function forgetDevice(): void {
+/**
+ * Forgets the kiosk's device ID, secret and config, and has the Pi forget the OAuth client it keeps for that device, so
+ * the app starts again as a new screen to countdown-server. Resolves once the Pi has answered (or hasn't in a few
+ * seconds): the page is loaded again after this, which would cut the request off.
+ */
+async function forgetDevice(): Promise<void> {
   forgetRegistration();
   forgetDeviceConfig();
+  await resetOAuthClient();
 }
 
 /** A full-screen view of the app's state and recent log, opened by a hidden gesture on the kiosk. */
@@ -349,8 +354,7 @@ export default function DebugConsole({
       onRegisterAgain={
         onRegisterAgain ??
         (() => {
-          forgetDevice();
-          onReload();
+          void forgetDevice().then(onReload);
         })
       }
       onFactoryReset={onFactoryReset ?? (() => factoryReset())}
