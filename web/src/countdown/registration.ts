@@ -315,18 +315,18 @@ export function forgetSetupVerifier(): void {
  * The kiosk's first setup report: the name its Soloist goes by in Spotify (the kiosk's own, server/src/kiosk-name.ts),
  * so the owner's phone has it from the start; and what its first person's Spotify sign-in asks for, with the challenge
  * of the verifier it keeps (a new one the first time, the same one after), so the server can make that sign-in when the
- * phone gets there. Once someone is signed in on the kiosk (as on a Pi moved from stable to beta, whose people stay), no
+ * phone gets there. Once someone is active on the kiosk (as on a Pi moved from stable to beta, whose people stay), no
  * sign-in but that Spotify is signed in, and that their phone is paired when it is, so the phone skips those steps.
+ * People who are signed in with nobody active (after Register again) skip nothing.
  */
 export async function setupStart(): Promise<SetupReport> {
   const facts: SetupReport = { soloist_device: BRAND_NAME };
-  const people = peopleOnKiosk();
-  if (people.length > 0) {
-    const person = people.find(someone => someone.active) ?? people[0];
+  const person = peopleOnKiosk().find(someone => someone.active);
+  if (person) {
     return {
       ...facts,
       spotify_signed_in: true,
-      ...(person && person.phoneAddress !== '' && { phone_paired: true })
+      ...(person.phoneAddress !== '' && { phone_paired: true })
     };
   }
   let verifier = read(SETUP_VERIFIER_KEY);

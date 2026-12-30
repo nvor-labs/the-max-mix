@@ -4,6 +4,8 @@ import { X, Bug, RotateCw, Trash2, KeyRound, ChevronDown, ChevronRight, Eraser }
 import { appVersion } from '../config/runtimeConfig';
 import { forgetDeviceConfig } from '../countdown/config';
 import { deviceCredentials, forgetRegistration, resetOAuthClient } from '../countdown/registration';
+import { forgetSoloistPerson } from '../countdown/soloist';
+import { forgetActivePerson } from '../spotify/auth';
 import { clearDebugLog, getDebugEntries, subscribeDebugLog } from '../utils/debugLog';
 import type { DebugEntry } from '../utils/debugLog';
 import { getHttpLogMode, getMutedHttpGroups, HTTP_GROUPS, setHttpGroupMuted, setHttpLogMode } from '../utils/httpLog';
@@ -336,14 +338,16 @@ function DebugConsolePanel({
 const reloadPage = () => location.reload();
 
 /**
- * Forgets the kiosk's device ID, secret and config, and has the Pi forget the OAuth client it keeps for that device, so
- * the app starts again as a new screen to countdown-server. Resolves once the Pi has answered (or hasn't in a few
- * seconds): the page is loaded again after this, which would cut the request off.
+ * Forgets the kiosk's device ID, secret and config, and the active person, whose Spotify sign-in the setup would skip
+ * otherwise; the other people stay. Has the Pi forget the OAuth client it keeps for that device and that person's Soloist
+ * session, so the app starts again as a new screen to countdown-server. Resolves once the Pi has answered (or hasn't in a
+ * few seconds): the page is loaded again after this, which would cut the requests off.
  */
 async function forgetDevice(): Promise<void> {
   forgetRegistration();
   forgetDeviceConfig();
-  await resetOAuthClient();
+  const person = forgetActivePerson();
+  await Promise.all([resetOAuthClient(), person && forgetSoloistPerson(person)]);
 }
 
 /** A full-screen view of the app's state and recent log, opened by a hidden gesture on the kiosk. */

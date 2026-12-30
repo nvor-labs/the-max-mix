@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { setRuntimeConfig } from '../config/runtimeConfig';
+import { peopleOnKiosk } from '../spotify/auth';
 import { fetchSpotify, resetSpotifyRateLimit } from '../spotify/http';
+import { getClientId } from '../spotify/settings';
 import { deferred } from '../test/deferred';
 import { getClaudeSetup } from '../utils/claudeSetup';
 import { clearDebugLog, debugLog } from '../utils/debugLog';
@@ -215,6 +217,27 @@ describe('DebugConsole', () => {
     await waitFor(() => {
       expect(onReload).toHaveBeenCalled();
     });
+    leaveKiosk();
+  });
+
+  it('on the kiosk, Register again forgets the active person, on the Pi too, and nobody else', async () => {
+    const fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 204 })));
+    vi.stubGlobal('fetch', fetchMock);
+    const onReload = openOnRegisteredKiosk();
+    const person = (spotifyId: string) => ({ spotifyId, name: spotifyId, refreshToken: `r-${spotifyId}` });
+    localStorage.setItem(
+      'maxmix.people',
+      JSON.stringify({ clientId: getClientId(), activeId: 'max', people: [person('max'), person('friend')] })
+    );
+    fireEvent.click(screen.getByRole('button', { name: /register again/i }));
+    await waitFor(() => {
+      expect(onReload).toHaveBeenCalled();
+    });
+    expect(peopleOnKiosk()).toMatchObject([{ spotifyId: 'friend', active: false, signedIn: true }]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://127.0.0.1:7341/soloist/forget',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ person: 'max' }) })
+    );
     leaveKiosk();
   });
 

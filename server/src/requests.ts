@@ -20,6 +20,7 @@ import {
   ackStatus,
   brightnessStatus,
   claudeSetupStatus,
+  forgetSoloistStatus,
   getLyrics,
   getScreen,
   handleHandover,
@@ -97,6 +98,10 @@ async function post(request: IncomingMessage, response: ServerResponse, deps: De
     }
     case '/soloist/stop': {
       await deps.stopSoloist();
+      break;
+    }
+    case '/soloist/forget': {
+      status = await forgetSoloistStatus(request, deps);
       break;
     }
     case '/claude/turn': {
