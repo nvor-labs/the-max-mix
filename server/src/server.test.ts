@@ -348,7 +348,8 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
       },
       status: () =>
         Promise.resolve(popups.length > 0 ? { url: 'https://accounts.spotify.com/login', title: 'Log in' } : null),
-      soloistKey: () => Promise.resolve(popups.includes(SOLOIST_KEY_PAGE) ? 'spak_the-key' : null)
+      soloistKey: () => Promise.resolve(popups.includes(SOLOIST_KEY_PAGE) ? 'spak_the-key' : null),
+      soloistKeyInBackground: () => Promise.resolve(popups.length > 0 ? 'spak_the-key' : null)
     },
     saveSoloistKey: (device, key) => {
       savedKeys.push([device, key]);
@@ -821,6 +822,24 @@ describe('/popup', () => {
     ]);
     const elsewhere = { ...device, server: 'https://evil.example' };
     expect((await post(base, '/popup/soloist-key', { body: elsewhere })).status).toBe(400);
+  });
+
+  it('saves the key read in the background, and closes once it is saved', async () => {
+    const { deps, popups, savedKeys } = fakes();
+    const base = await start(deps);
+    const device = { server: 'https://api.countdown.run', secret: 'ab'.repeat(32) };
+    const take = async (): Promise<unknown> =>
+      (await post(base, '/popup/soloist-key/background', { body: device })).json();
+    expect(await take()).toEqual({ key: 'none' });
+    await post(base, '/popup/open', { body: { url: SOLOIST_KEY_PAGE } });
+    expect(await take()).toEqual({ key: 'failed' });
+    expect(await take()).toEqual({ key: 'saved' });
+    expect(popups).toEqual([]);
+    expect(savedKeys).toEqual([
+      [device, 'spak_the-key'],
+      [device, 'spak_the-key']
+    ]);
+    expect((await post(base, '/popup/soloist-key/background', { body: { secret: 'x' } })).status).toBe(400);
   });
 
   it('opens nothing else, and answers no other page', async () => {

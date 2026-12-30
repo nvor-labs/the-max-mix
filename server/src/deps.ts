@@ -126,8 +126,10 @@ export interface Deps {
     open: (url: string) => Promise<void>;
     close: () => Promise<void>;
     status: () => Promise<PopupStatus | null>;
-    /** The Soloist key its page shows, or null. */
+    /** The Soloist key its surfaced page shows, or null. */
     soloistKey: () => Promise<string | null>;
+    /** The Soloist key read off the dashboard in a background page, with nothing shown, or null (popup.ts). */
+    soloistKeyInBackground: () => Promise<string | null>;
   };
   /** Home Assistant's lights that the kiosk's config allows (lights.ts). */
   lights: {

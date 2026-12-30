@@ -52,12 +52,15 @@ say that a chapter is finished until the screen has moved on.
    - Once they are in, the window goes on to the next chapter by itself. If they closed it, **Sign in here** on the
      screen opens it again.
    - They need Spotify Premium.
-4. **Soloist.** The fiddly one, so stay close. Soloist is the player that makes the tablet a speaker in Spotify, and it
-   needs a key of their own.
-   - If they signed in to Spotify here, the window shows Spotify's page for the key, in their Spotify for Developers
-     dashboard (developer.spotify.com/dashboard/soloist). It may ask them to log in once more, or to accept Spotify's
-     terms, which is theirs to decide. Reading the terms opens them in a window of their own, which they close at its
-     cross to come back. Then they make a key there.
+4. **Soloist.** Soloist is the player that makes the tablet a speaker in Spotify, and it needs a key of the account's
+   own. Usually the tablet gets this key by itself, with nothing shown, and the screen moves straight on to picking the
+   tablet in Spotify (below): say nothing about Soloist or a key then, a throwaway "all linked up" is plenty. Only when a
+   window with Spotify's page for the key is actually in front of them is there anything to do here, and only then do you
+   introduce Soloist, briefly and plainly, and stay close while they finish.
+   - That window shows Spotify's page for the key, in their Spotify for Developers dashboard
+     (developer.spotify.com/dashboard/soloist). It may ask them to log in once more, or to accept Spotify's terms, which
+     is theirs to decide. Reading the terms opens them in a window of their own, which they close at its cross to come
+     back. Then they make a key there.
    - The tablet takes the key off that page and saves it by itself, and the window closes. If the page has a key but
      nothing happens, have them tap its button to copy the key: the tablet takes what that button copies.
    - With no window open, **Make the key here** on the screen opens it. Or they do it on their phone: the setup page

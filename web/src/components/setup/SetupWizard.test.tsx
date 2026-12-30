@@ -798,18 +798,18 @@ describe('Claude beside the setup', () => {
     onServer({ step: 'soloist_key' });
     const open = vi.fn();
     const dashboard = 'https://developer.spotify.com/dashboard/soloist Soloist';
-    vi.mocked(useSoloistKeyWindow).mockReturnValue({ page: dashboard, hasFailed: false, open });
+    vi.mocked(useSoloistKeyWindow).mockReturnValue({ page: dashboard, hasFailed: false, isBackground: false, open });
     const { rerender } = render(<SetupWizard />);
     expect(chapter('Soloist')).toHaveTextContent(
       'Make one here and we’ll store it securely, or enter it on your phone.'
     );
     expect(screen.getByText(`guide: soloist soloist_key ${dashboard}`)).toBeInTheDocument();
     // The window is over the problem, so Claude hears of it.
-    vi.mocked(useSoloistKeyWindow).mockReturnValue({ page: dashboard, hasFailed: true, open });
+    vi.mocked(useSoloistKeyWindow).mockReturnValue({ page: dashboard, hasFailed: true, isBackground: false, open });
     rerender(<SetupWizard />);
     expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t save the key. Trying again.');
     expect(screen.getByText(/^guide: .* Couldn’t save the key/)).toBeInTheDocument();
-    vi.mocked(useSoloistKeyWindow).mockReturnValue({ page: 'closed', hasFailed: false, open });
+    vi.mocked(useSoloistKeyWindow).mockReturnValue({ page: 'closed', hasFailed: false, isBackground: false, open });
     rerender(<SetupWizard />);
     await userEvent.click(screen.getByRole('button', { name: 'Make the key here' }));
     expect(open).toHaveBeenCalledTimes(1);
@@ -817,6 +817,22 @@ describe('Claude beside the setup', () => {
     onServer({ step: 'soloist_sign_in' });
     rerender(<SetupWizard />);
     expect(closeWindow).toHaveBeenCalledTimes(1);
+  });
+
+  it('says nothing while the key is read in the background, with no window shown', () => {
+    setClaudeSetup(true);
+    history.replaceState(null, '', '/?kiosk=1');
+    onServer({ step: 'soloist_key' });
+    vi.mocked(useSoloistKeyWindow).mockReturnValue({
+      page: 'opening',
+      hasFailed: false,
+      isBackground: true,
+      open: vi.fn()
+    });
+    render(<SetupWizard />);
+    // No window is surfaced, so Claude is not briefed about Soloist or the key.
+    expect(screen.getByText('guide: waiting')).toBeInTheDocument();
+    expect(screen.queryByText(/soloist_key/)).not.toBeInTheDocument();
   });
 
   it('is not there without the setting, nor on the Wi-Fi chapter', () => {

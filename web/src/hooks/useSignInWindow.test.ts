@@ -111,15 +111,17 @@ describe('useSignInWindow', () => {
     expect(kiosk.popup).not.toBeNull();
   });
 
-  it('has the window go to the page for the Soloist key, and only then goes on, once someone is signed in', async () => {
-    const onSignedIn = vi.fn(() => {
-      expect(posts().at(-1)).toEqual(['/popup/open', { url: SOLOIST_KEY_PAGE }]);
-    });
+  it('goes on once someone is signed in, leaving the window open and signed in for the key', async () => {
+    const onSignedIn = vi.fn();
     renderHook(() => useSignInWindow(onSignedIn));
     await pass();
     vi.mocked(usePhoneSignIn).mock.lastCall?.[0]();
     await pass();
     expect(onSignedIn).toHaveBeenCalledTimes(1);
+    // The window is not sent to the key page; it stays signed in so the key can be read in its background.
+    expect(
+      posts().some(([path, body]) => path === '/popup/open' && (body as { url?: string }).url === SOLOIST_KEY_PAGE)
+    ).toBe(false);
   });
 
   it('is closed when the kiosk can not open one, or there is no sign-in to be had', async () => {

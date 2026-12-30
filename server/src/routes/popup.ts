@@ -3,8 +3,10 @@
 //   POST /popup/open        {"url"}   opens it on that page, or has the open one go there: 204, or 400 for anything but
 //                           countdown-server's page for a Spotify sign-in and Spotify's for the Soloist key
 //   POST /popup/close       closes it: 204, also when there was none
-//   POST /popup/soloist-key {"server", "secret"}   takes the Soloist key its page shows, if any, and saves it on
-//                           countdown-server: 200 {"key"}, which says "saved" (the window closes), "none" or "failed"
+//   POST /popup/soloist-key {"server", "secret"}   takes the Soloist key its surfaced page shows, if any, and saves it
+//                           on countdown-server: 200 {"key"}, which says "saved" (the window closes), "none" or "failed"
+//   POST /popup/soloist-key/background {"server", "secret"}   takes the key off the dashboard in a background page,
+//                           with nothing shown, and saves it: the same 200 {"key"}; "none" until it is there
 //   GET  /popup             where it stands: {"url", "title"} of the page in it, or null when there is no window. It closes
 //                           by itself once nobody has asked for half a minute
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -21,10 +23,12 @@ export async function popupOpenStatus(request: IncomingMessage, deps: Deps): Pro
   return 204;
 }
 
-export async function postPopupSoloistKey(
+/** Takes the key `read` finds, if any, and saves it on countdown-server, closing the window once it is saved. */
+async function takeSoloistKey(
   request: IncomingMessage,
   response: ServerResponse,
-  deps: Deps
+  deps: Deps,
+  read: () => Promise<string | null>
 ): Promise<void> {
   const { server, secret } = ((await parseJsonBody(request)) ?? {}) as { server?: unknown; secret?: unknown };
   const device = parseDevice(server, secret);
@@ -32,7 +36,7 @@ export async function postPopupSoloistKey(
     response.writeHead(400).end();
     return;
   }
-  const key = await deps.popup.soloistKey();
+  const key = await read();
   if (key === null) {
     sendJson(response, 200, { key: 'none' });
     return;
@@ -41,3 +45,12 @@ export async function postPopupSoloistKey(
   if (result === 'saved') await deps.popup.close();
   sendJson(response, 200, { key: result });
 }
+
+export const postPopupSoloistKey = (request: IncomingMessage, response: ServerResponse, deps: Deps): Promise<void> =>
+  takeSoloistKey(request, response, deps, () => deps.popup.soloistKey());
+
+export const postPopupSoloistKeyBackground = (
+  request: IncomingMessage,
+  response: ServerResponse,
+  deps: Deps
+): Promise<void> => takeSoloistKey(request, response, deps, () => deps.popup.soloistKeyInBackground());

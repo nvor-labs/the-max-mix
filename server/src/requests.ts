@@ -14,7 +14,7 @@ import { postBluetooth, postPick, presenceStatus, sendDevices, sendMonitor } fro
 import { postClaudeTurn } from './routes/claude.ts';
 import { finishLightsSignIn, LIGHTS_CALLBACK, postLights, streamLights } from './routes/lights.ts';
 import { handleOAuth, isOAuthRequest } from './routes/oauth.ts';
-import { popupOpenStatus, postPopupSoloistKey } from './routes/popup.ts';
+import { popupOpenStatus, postPopupSoloistKey, postPopupSoloistKeyBackground } from './routes/popup.ts';
 import { getSonos, postSonos, streamSonosEvents } from './routes/sonos.ts';
 import {
   ackStatus,
@@ -115,6 +115,10 @@ async function post(request: IncomingMessage, response: ServerResponse, deps: De
     }
     case '/popup/soloist-key': {
       await postPopupSoloistKey(request, response, deps);
+      return;
+    }
+    case '/popup/soloist-key/background': {
+      await postPopupSoloistKeyBackground(request, response, deps);
       return;
     }
     case '/popup/close': {

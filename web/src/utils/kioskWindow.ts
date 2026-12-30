@@ -42,11 +42,24 @@ export async function askWindowPage(): Promise<WindowPage | null> {
   }
 }
 
+/** What comes of asking the kiosk for the key: it was saved, there is none yet, or it could not be saved. */
+export type KeyResult = 'saved' | 'none' | 'failed';
+
 /**
- * Has the kiosk save the Soloist key the window shows on countdown-server; `none` while it shows none. The key itself
- * never comes here.
+ * Has the kiosk save the Soloist key the surfaced window shows on countdown-server; `none` while it shows none. The key
+ * itself never comes here.
  */
-export async function takeSoloistKey(server: string, secret: string): Promise<'saved' | 'none' | 'failed'> {
+export async function takeSoloistKey(server: string, secret: string): Promise<KeyResult> {
   const response = await post('/popup/soloist-key', { server, secret });
-  return response ? ((await response.json()) as { key: 'saved' | 'none' | 'failed' }).key : 'none';
+  return response ? ((await response.json()) as { key: KeyResult }).key : 'none';
+}
+
+/**
+ * Has the kiosk read the key off the dashboard in a background page of the signed-in window and save it, with nothing
+ * shown; `none` while it is not there yet (a fresh account with terms to accept, for which the window is surfaced
+ * instead). The key itself never comes here.
+ */
+export async function grabSoloistKey(server: string, secret: string): Promise<KeyResult> {
+  const response = await post('/popup/soloist-key/background', { server, secret });
+  return response ? ((await response.json()) as { key: KeyResult }).key : 'none';
 }

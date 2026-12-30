@@ -83,6 +83,48 @@ async function devtools(
   return { address: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, commands };
 }
 
+/**
+ * A window's DevTools port where the key is read in the background: its browser endpoint opens and closes pages
+ * (Target.*), and its page list gains Spotify's page for the key, showing `key`, once a background page is opened on it.
+ */
+async function backgroundDevtools(
+  key: string | null
+): Promise<{ address: string; created: string[]; closed: string[] }> {
+  const created: string[] = [];
+  const closed: string[] = [];
+  const server = createServer((request, response) => {
+    const { port } = server.address() as AddressInfo;
+    const ws = (path: string) => `ws://127.0.0.1:${port}/${path}`;
+    if (request.url === '/json/version') {
+      response.end(JSON.stringify({ webSocketDebuggerUrl: ws('browser') }));
+      return;
+    }
+    const pages = [{ type: 'page', url: PAGE, title: 'Login - Spotify', webSocketDebuggerUrl: ws('1') }];
+    if (created.length > closed.length) {
+      pages.push({ type: 'page', url: SOLOIST_KEY_PAGE, title: 'Soloist', webSocketDebuggerUrl: ws('1') });
+    }
+    response.end(JSON.stringify(pages));
+  });
+  new WebSocketServer({ server }).on('connection', socket => {
+    socket.on('message', (data: Buffer) => {
+      const { id, method } = JSON.parse(data.toString('utf8')) as { id: number; method: string };
+      let result: object = { result: { value: { shown: key, copied: '' } } };
+      if (method === 'Target.createTarget') {
+        created.push('bg');
+        result = { targetId: 'bg' };
+      } else if (method === 'Target.closeTarget') {
+        closed.push('bg');
+      }
+      socket.send(JSON.stringify({ id, result }));
+    });
+  });
+  servers.push(server);
+  await new Promise<void>(resolve => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  return { address: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, created, closed };
+}
+
 describe('popupPage', () => {
   it('takes only the settings site’s page for a Spotify sign-in, and Spotify’s for the Soloist key', () => {
     expect(popupPage(PAGE)).toBe(PAGE);
@@ -172,6 +214,38 @@ describe('Popup', () => {
     expect(await popup.soloistKey()).toBeNull();
     await popup.open(SOLOIST_KEY_PAGE);
     expect(await popup.soloistKey()).toBe('AbC1.dE2f');
+    await popup.close();
+  });
+
+  it('reads the key off the dashboard in the background, no window shown, and surfaces it as the fallback', async () => {
+    const { start } = programs();
+    const { address, created, closed } = await backgroundDevtools('AbC1.dE2f');
+    const popup = new Popup({ start, devtools: address });
+    expect(await popup.soloistKeyInBackground()).toBeNull();
+
+    await popup.open(PAGE);
+    expect(popup.devtools).toBe(address);
+    expect(await popup.soloistKeyInBackground()).toBe('AbC1.dE2f');
+    expect(created).toEqual(['bg']);
+    // While it reads in the background it is no window to the app or to Claude.
+    expect(popup.devtools).toBeNull();
+    expect(await popup.status()).toBeNull();
+
+    // The fallback surfaces it, closing the background page it read in.
+    await popup.open(SOLOIST_KEY_PAGE);
+    expect(closed).toEqual(['bg']);
+    expect(popup.devtools).toBe(address);
+    expect(await popup.status()).not.toBeNull();
+    await popup.close();
+  });
+
+  it('finds no key in the background before there is one', async () => {
+    const { start } = programs();
+    const { address, created } = await backgroundDevtools(null);
+    const popup = new Popup({ start, devtools: address });
+    await popup.open(PAGE);
+    expect(await popup.soloistKeyInBackground()).toBeNull();
+    expect(created).toEqual(['bg']);
     await popup.close();
   });
 
