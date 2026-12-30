@@ -22,12 +22,26 @@ const PORT = 9223;
  * enough for the app's page to load again in between, as it does after a sign-in.
  */
 export const UNWATCHED_MS = 30_000;
-/** How long Chromium has to show its page before the window goes on without KEEP_IN_VIEW. */
+/** How long Chromium has to show its page before the window goes on without EVERY_PAGE. */
 const START_TRIES = 100;
 const START_RETRY_MS = 200;
 const KILL_AFTER_MS = 3000;
 /** The window gets shorter as the keyboard comes up, which can leave the box being typed in below its edge. */
 const KEEP_IN_VIEW = `addEventListener('resize', () => document.activeElement?.scrollIntoView({ block: 'center' }))`;
+/**
+ * The window is in front of the app, whose own wake lock may not count meanwhile (web/src/hooks/useScreenSleep.ts), so
+ * its pages hold one too. It is asked for again as the window gets the focus, for the same reason.
+ */
+const KEEP_AWAKE = `{
+  let lock = Promise.resolve();
+  const ask = () => {
+    lock = lock.then(held => held?.release()).then(() => navigator.wakeLock.request('screen')).catch(() => undefined);
+  };
+  addEventListener('focus', ask);
+  ask();
+}`;
+/** What runs in each of the window's pages. */
+const EVERY_PAGE = `${KEEP_IN_VIEW};${KEEP_AWAKE}`;
 
 /** Where the window stands: the page in it, without its address's query. */
 export interface PopupStatus {
@@ -158,7 +172,7 @@ export class Popup {
       this.#end(open);
     });
     this.#watched();
-    void this.#keepInView(open);
+    void this.#prepare(open);
   }
 
   async #stop(): Promise<void> {
@@ -211,8 +225,8 @@ export class Popup {
     });
   }
 
-  /** Has every page of the window keep the box being typed in where it can be seen, for as long as the window is open. */
-  async #keepInView(open: Open, triesLeft = START_TRIES): Promise<void> {
+  /** Has every page of the window run EVERY_PAGE, for as long as the window is open. */
+  async #prepare(open: Open, triesLeft = START_TRIES): Promise<void> {
     if (this.#open !== open) return;
     try {
       const page = await openPage(this.#devtools);
@@ -220,8 +234,8 @@ export class Popup {
       const connection = await connect(page.address);
       open.connection = connection;
       await connection.send('Page.enable');
-      await connection.send('Page.addScriptToEvaluateOnNewDocument', { source: KEEP_IN_VIEW });
-      await connection.send('Runtime.evaluate', { expression: KEEP_IN_VIEW });
+      await connection.send('Page.addScriptToEvaluateOnNewDocument', { source: EVERY_PAGE });
+      await connection.send('Runtime.evaluate', { expression: EVERY_PAGE });
     } catch (error) {
       if (triesLeft <= 1) {
         console.warn(`The pop-up window: ${describeError(error)}`);
@@ -229,7 +243,7 @@ export class Popup {
       }
       open.connection?.close();
       await sleep(START_RETRY_MS);
-      await this.#keepInView(open, triesLeft - 1);
+      await this.#prepare(open, triesLeft - 1);
     }
   }
 

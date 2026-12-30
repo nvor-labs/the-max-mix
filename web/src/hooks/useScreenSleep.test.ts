@@ -335,6 +335,28 @@ describe('useScreenSleep', () => {
     expect(result.current.wakeLock).toBe('held');
   });
 
+  it('asks again on focus for a wake lock it got without the focus, which Chromium passes on to nobody', async () => {
+    const { request, locks } = fakeWakeLock();
+    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    const focus = () =>
+      act(async () => {
+        window.dispatchEvent(new Event('focus'));
+        await vi.advanceTimersByTimeAsync(0);
+      });
+    const { result } = renderSleep();
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(request).toHaveBeenCalledTimes(1);
+    hasFocus.mockReturnValue(true);
+    await focus();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(locks.map(({ released }) => released)).toEqual([true, false]);
+    expect(result.current.wakeLock).toBe('held');
+    // This one counts, so it stays.
+    await focus();
+    expect(request).toHaveBeenCalledTimes(2);
+    hasFocus.mockRestore();
+  });
+
   it('says when the browser has no wake lock', () => {
     const { result } = renderSleep();
     expect(result.current.wakeLock).toBe('unsupported');
