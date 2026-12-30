@@ -99,7 +99,7 @@ jobs:
       - name: Install the build tools
         run: |
           install() {
-            sudo env NEEDRESTART_SUSPEND=1 apt-get install --yes --no-install-recommends rauc dosfstools mtools e2fsprogs zstd jq
+            sudo env NEEDRESTART_SUSPEND=1 apt-get install --yes --no-install-recommends rauc dosfstools mtools e2fsprogs fdisk zstd jq
           }
           install || { sudo apt-get update -q && install; }
       # The base layer's inputs: the newest Raspberry Pi OS Lite, the package list and its archives, the build script,
@@ -202,6 +202,40 @@ jobs:
           [[ $(jq -S . <<< "$app_config") == $(jq -S . <<< "$expected") ]] || fail "the app's config.json is $app_config"
           grep -qx 'KIOSK_RELEASE_REF=v0.0.0' <<< "$release" || fail "release.env is: $release"
           echo "Promoted $version: config.json and release.env as expected"
+      # The cards promote.yml makes from that bundle, which otherwise are first built once a stable release is out. Each must
+      # unpack to what Imager's list says, with root-a where its partition is, and a screen's own must have its lines.
+      # cspell:ignore mtype ltrimstr
+      - name: Build and check the cards
+        if: ${{ !inputs.sign }}
+        run: |
+          card=$RUNNER_TEMP/card
+          sudo env RAUC_KEYRING="$RUNNER_TEMP/check.cert.pem" IMAGE_URL=https://example.com/the-max-mix-v0.0.0.img.zst \
+            image/build.sh card "$RUNNER_TEMP/promoted/the-max-mix.raucb" "$card"
+          fail() {
+            echo "::error::Card: $*"
+            exit 1
+          }
+          root_sha=$(sudo sha256sum "$RUNNER_TEMP/promote-check/rootfs.ext4" | cut -d' ' -f1)
+          while IFS=$'\t' read -r url size sha image; do
+            file=$card/${url##*/}
+            zstd --quiet --decompress --stdout "$file" > "$RUNNER_TEMP/card.img"
+            [[ $(stat --format=%s "$RUNNER_TEMP/card.img") == "$size" ]] || fail "$file is not $size bytes unpacked"
+            [[ $(sha256sum < "$RUNNER_TEMP/card.img" | cut -d' ' -f1) == "$sha" ]] || fail "$file unpacks to another sha256"
+            start() {
+              sfdisk --dump "$RUNNER_TEMP/card.img" 2> /dev/null | sed -n "s/.*start= *\([0-9]*\),.*name=\"$1\".*/\1/p"
+            }
+            root_a=$(($(start root-a) * 512))
+            [[ $(tail --bytes=+$((root_a + 1)) "$RUNNER_TEMP/card.img" | sha256sum | cut -d' ' -f1) == "$root_sha" ]] \
+              || fail "$file does not hold the bundle's rootfs.ext4 at root-a"
+            config=$(MTOOLS_SKIP_CHECK=1 mtype -i "$RUNNER_TEMP/card.img@@$(($(start boot-a) * 512))" ::/config.txt)
+            while IFS= read -r line; do
+              grep -qxF -- "$line" <<< "$config" || fail "$file's config.txt lacks: $line"
+            done < <(jq -r --arg image "$image" '.[] | select((.image // "") == $image) | .config // [] | .[]' image/screens.json)
+            rm "$RUNNER_TEMP/card.img"
+            echo "$file unpacks as its list entry says"
+          done < <(jq -r '.os_list[]
+            | [.url, .extract_size, .extract_sha256, (.devices[0] | ltrimstr("the-max-mix") | ltrimstr("-"))] | @tsv' \
+            "$card/the-max-mix.rpi-imager-manifest")
       # Straight from the runner's disk, under the release's names: passing the 1.1 GB bundle to another job as an
       # artifact took minutes. A beta made with the New release form may be marked as the latest release, which every
       # stable Pi would then install: it becomes a pre-release before its bundle goes up. Nothing here names the bundle

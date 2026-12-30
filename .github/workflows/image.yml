@@ -2,8 +2,8 @@ name: Image bundle
 
 # Builds the A/B update bundle (image/build.sh bundle, the-max-mix.raucb) as a check, and publishes nothing: on every
 # merge to main, on a pull request that changes image/ or this build, and by hand on a branch (Run workflow). The build
-# itself is bundle.yml's check build, which signs with a throwaway key, tries promote.yml's step on the bundle it built
-# and uploads no bundle.
+# itself is bundle.yml's check build, which signs with a throwaway key, tries promote.yml's steps on the bundle it built
+# (the stable bundle and the cards) and uploads nothing.
 # Bundles reach the Pis only through release.yml (a beta release, from a v*-beta tag) and promote.yml (the stable release
 # made from it).
 # The build on main also keeps the base layer's cache, which release.yml reads: a cache saved by one tag's run cannot be
