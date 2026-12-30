@@ -154,17 +154,25 @@ export function useScreenSleep({
     }
   }, [wokenForMusic]);
 
-  // The wake lock, held while not asleep (dimmed too). The browser drops it whenever the page is hidden, so it is asked for again on return.
+  // The wake lock, held while not asleep (dimmed too). The browser drops it whenever the page is hidden, so it is asked
+  // for again on return. Chromium passes it on to labwc (an idle inhibitor) only when its window has the focus as the lock
+  // is asked for, and doesn't say so: one asked for at a start, or under another window, is asked for again on focus.
   const supported = typeof navigator !== 'undefined' && 'wakeLock' in navigator;
   useEffect(() => {
     if (!enabled || !supported || asleep) return;
     let cancelled = false;
     let sentinel: WakeLockSentinel | null = null;
+    let wasFocused = false;
     const listeners = new AbortController();
     const onRelease = () => setLockHeld(false);
     const request = async () => {
-      if (document.visibilityState !== 'visible' || (sentinel && !sentinel.released)) return;
+      if (document.visibilityState !== 'visible') return;
       try {
+        if (sentinel && !sentinel.released) {
+          if (wasFocused) return;
+          await sentinel.release();
+        }
+        wasFocused = document.hasFocus();
         const lock = await navigator.wakeLock.request('screen');
         if (cancelled) {
           void lock.release();
@@ -177,12 +185,16 @@ export function useScreenSleep({
         debugLog('error', 'screen', `Could not keep the screen on: ${errorMessage(caught)}`);
       }
     };
-    const onVisibility = () => void request();
-    void request();
-    document.addEventListener('visibilitychange', onVisibility);
+    // One at a time, so that a lock is never left behind by another asked for meanwhile.
+    let last = Promise.resolve();
+    const ask = () => {
+      last = last.then(request);
+    };
+    ask();
+    document.addEventListener('visibilitychange', ask, { signal: listeners.signal });
+    window.addEventListener('focus', ask, { signal: listeners.signal });
     return () => {
       cancelled = true;
-      document.removeEventListener('visibilitychange', onVisibility);
       listeners.abort();
       void sentinel?.release();
       setLockHeld(false);

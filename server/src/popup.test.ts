@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocketServer } from 'ws';
 import { SOLOIST_KEY_PAGE } from '../../shared/src/soloist.ts';
@@ -46,12 +47,13 @@ afterEach(() => {
   }
 });
 
-/** The window's DevTools port, on Spotify's page; keeps the commands it was sent, and answers a script with `value`. */
+/** The window's DevTools port, on Spotify's page; keeps the commands and scripts it was sent, and answers a script with `value`. */
 async function devtools(
   url = 'https://accounts.spotify.com/en/login?continue=secret',
   value?: object
-): Promise<{ address: string; commands: string[] }> {
+): Promise<{ address: string; commands: string[]; scripts: string[] }> {
   const commands: string[] = [];
+  const scripts: string[] = [];
   const server = createServer((_request, response) => {
     const { port } = server.address() as AddressInfo;
     response.end(
@@ -70,8 +72,10 @@ async function devtools(
       const { id, method, params } = JSON.parse(data.toString('utf8')) as {
         id: number;
         method: string;
-        params?: { expression?: string };
+        params?: { expression?: string; source?: string };
       };
+      const script = params?.source ?? params?.expression;
+      if (script !== undefined) scripts.push(script);
       commands.push(params?.expression?.startsWith('location') ? params.expression : method);
       socket.send(JSON.stringify({ id, result: { result: { value } } }));
     });
@@ -80,7 +84,7 @@ async function devtools(
   await new Promise<void>(resolve => {
     server.listen(0, '127.0.0.1', resolve);
   });
-  return { address: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, commands };
+  return { address: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, commands, scripts };
 }
 
 /**
@@ -169,6 +173,35 @@ describe('Popup', () => {
     await vi.waitFor(() => {
       expect(existsSync(profileOf(started[1]?.args))).toBe(false);
     });
+  });
+
+  it('has each of its pages hold a screen wake lock, asked for again as the window gets the focus', async () => {
+    const { start } = programs();
+    const { address, scripts } = await devtools();
+    const popup = new Popup({ start, devtools: address });
+    await popup.open(PAGE);
+    await vi.waitFor(() => {
+      expect(scripts).toHaveLength(2);
+    });
+    // The page that is there, and every one after it.
+    const [script = '', now] = scripts;
+    expect(now).toBe(script);
+
+    const release = vi.fn(() => Promise.resolve());
+    const request = vi.fn(() => Promise.resolve({ release }));
+    const listeners = new Map<string, () => void>();
+    const addEventListener = (type: string, listener: () => void) => listeners.set(type, listener);
+    // eslint-disable-next-line sonarjs/code-eval -- the script the module sends to its own window
+    runInNewContext(script, { addEventListener, navigator: { wakeLock: { request } } });
+    await vi.waitFor(() => {
+      expect(request).toHaveBeenCalledExactlyOnceWith('screen');
+    });
+    listeners.get('focus')?.();
+    await vi.waitFor(() => {
+      expect(request).toHaveBeenCalledTimes(2);
+    });
+    expect(release).toHaveBeenCalledTimes(1);
+    await popup.close();
   });
 
   it('is gone, keyboard and all, once someone taps its cross', async () => {
