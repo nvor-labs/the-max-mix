@@ -119,11 +119,15 @@ export interface Deps {
   forgetSoloist: (person: string) => Promise<void>;
   /** Claude, who guides the person through the setup (claude/guide.ts); rejects with a GuideError. */
   claude: { turn: (turn: Turn) => Promise<GuideReply> };
-  /** The window over the kiosk's page that the setup signs in to Spotify in (popup.ts). */
+  /** Saves the kiosk's Soloist key on countdown-server (soloist-key.ts). */
+  saveSoloistKey: (device: Turn['device'], key: string) => Promise<'saved' | 'failed'>;
+  /** The window over the kiosk's page that the setup signs in to Spotify and gets the Soloist key in (popup.ts). */
   popup: {
     open: (url: string) => Promise<void>;
     close: () => Promise<void>;
     status: () => Promise<PopupStatus | null>;
+    /** The Soloist key its page shows, or null. */
+    soloistKey: () => Promise<string | null>;
   };
   /** Home Assistant's lights that the kiosk's config allows (lights.ts). */
   lights: {

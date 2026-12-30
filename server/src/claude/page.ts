@@ -34,9 +34,10 @@ const INPUTS = new Set(['textbox', 'searchbox', 'combobox', 'spinbutton']);
 /** What only holds other nodes, or repeats the text above it. */
 const SILENT = new Set(['none', 'generic', 'InlineTextBox', 'LineBreak', 'ListMarker', 'RootWebArea']);
 
-/** Hides email addresses, and anything long and unbroken with both letters and digits in it, as keys and tokens are. */
+/** Hides email addresses, Soloist keys (spak_…), and anything long and unbroken with both letters and digits in it, as keys and tokens are. */
 export function hideKeys(text: string): string {
   return text
+    .replaceAll(/spak_\S*/gi, '[hidden]')
     .replaceAll(/\S+/g, word => (/.@./.test(word) ? '[hidden]' : word))
     .replaceAll(/[\w-]{20,}/g, word => (/\d/.test(word) && /[a-z]/i.test(word) ? '[hidden]' : word));
 }

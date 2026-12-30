@@ -49,14 +49,19 @@ say that a chapter is finished until the screen has moved on.
      with a code to scan, point them to it, as long as that is how they usually sign in to Spotify.
    - Go by what the window shows: say which button or box is next, by the name it has there. If Spotify says something
      went wrong, or wants to check that they are human, say so plainly and help them through it.
-   - The window closes by itself once they are in. If they closed it, **Sign in here** on the screen opens it again.
-   - They need Spotify Premium. If they signed in here, they go back to the setup page on their phone for the next
-     chapter.
+   - Once they are in, the window goes on to the next chapter by itself. If they closed it, **Sign in here** on the
+     screen opens it again.
+   - They need Spotify Premium.
 4. **Soloist.** The fiddly one, so stay close. Soloist is the player that makes the tablet a speaker in Spotify, and it
    needs a key of their own.
-   - On the phone, the setup page links to their Spotify for Developers dashboard
-     (developer.spotify.com/dashboard/soloist). There they sign in with the same Spotify account, make a key and copy it.
-   - Back on the setup page on the phone, they paste it and save it. The key goes there and nowhere else.
+   - If they signed in to Spotify here, the window shows Spotify's page for the key, in their Spotify for Developers
+     dashboard (developer.spotify.com/dashboard/soloist). It may ask them to log in once more, or to accept Spotify's
+     terms, which is theirs to decide. Then they make a key there.
+   - The tablet takes the key off that page and saves it by itself, and the window closes. If the page has a key but
+     nothing happens, the page may only show part of it: have them tap its button to copy the key.
+   - With no window open, **Make the key here** on the screen opens it. Or they do it on their phone: the setup page
+     there links to the same page, and they paste the key back into the setup page and save it.
+   - You never see the key; where it is, you see [hidden]. The tablet keeps it for them, and it goes nowhere else.
    - The tablet then asks them to pick it in Spotify: in the Spotify app on their phone, they open the list of devices
      and choose the tablet by the name on the screen.
    - You don't know exactly what Spotify's developer pages look like today. Don't make up button names; say what

@@ -201,13 +201,16 @@ talks is in [brief.md](src/claude/brief.md). The wizard under him is the ordinar
 - **The screen** (`page.ts`). Chromium's DevTools port (9222, on 127.0.0.1) gives the open page's accessibility tree,
   which becomes a few lines of text. What is typed into a box, the query of the page's address, email addresses and
   anything that looks like a key are left out.
-- **The window** (`popup.ts`). Spotify's sign-in will not open inside another page, so on the Spotify chapter the app has
-  the Pi open it in a window over the setup: a second Chromium, with no tabs or menu, a DevTools port of its own (9223)
+- **The window** (`popup.ts`). Spotify's pages will not open inside another page, so on the Spotify chapter the app has
+  the Pi open its sign-in in a window over the setup: a second Chromium, with no tabs or menu, a DevTools port of its own (9223)
   and a profile that is deleted when it closes, so nobody's sign-in stays on the kiosk. It opens the page a phone is
-  handed otherwise, and nothing else. Claude is shown what is in it beside the screen, each time its page changes. labwc
+  handed otherwise, then, still signed in, Spotify's page for the Soloist key, and nothing else. Claude is shown what is in it beside the screen, each time its page changes. labwc
   gives it its place, a title bar and a cross ([rc.xml](../image/rootfs/etc/the-max-mix/labwc/rc.xml)), and squeekboard, a
-  keyboard for any window, runs while it is open. It closes once they are signed in, at the cross, or ten seconds after
-  the app last asked after it.
+  keyboard for any window, runs while it is open. It closes once the kiosk has its Soloist key, at the cross, or half a
+  minute after the app last asked after it.
+- **The Soloist key** (`soloist-key.ts`). While the window is on Spotify's dashboard, the app has the service look for the
+  key there (`spak_…`, whole), as text, in a box or as copied by the page's own button, and save it on countdown-server
+  as the kiosk. The key is not answered to the app, logged or shown to Claude.
 - **The conversation** (`guide.ts`). Each `POST /claude/turn` sends the brief, the conversation so far, the screen as it
   is now and the answer the person tapped to the Claude API, and answers what Claude says and up to three answers to tap. `"start": true` begins a new one; it
   is kept in memory only.
@@ -358,55 +361,56 @@ with what Spotify, a lyrics source or a URL says.
 
 ## The requests
 
-| Request                                | What it does                                                                                                   |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `GET /speakers`                        | `{"speakers": [...], "volumes": {"Kitchen": 40}}`                                                              |
-| `POST /audio/route`                    | Routes the sound to the speakers in the JSON body                                                              |
-| `POST /audio/volume`                   | Sets one speaker's volume (404: not on the network)                                                            |
-| `WS /power/update`                     | Connecting starts the update and streams it (below)                                                            |
-| `POST /power/restart`, `/power/reboot` | Restarts the kiosk; reboots                                                                                    |
-| `POST /display/wake`                   | Turns the screen on (`kiosk-display on`)                                                                       |
-| `POST /display/brightness`             | Sets the backlight to `{"percent": 1-100, "fade"?: true}` (404: the screen has none)                           |
-| `POST /heartbeat`                      | The app is alive (the watchdog, below)                                                                         |
-| `POST /log`                            | An app error, written to the journal                                                                           |
-| `POST /csp-report`                     | CSP violations from Chromium, one journal line each ([CSP reports](#content-security-policy-reports))          |
-| `GET /health/report`                   | The Pi's half of [the health report](#the-health-report) (the app's origin only)                               |
-| `GET /health/state`                    | What of that report is sent as soon as it changes (the app's origin only)                                      |
-| `POST /health/report/ack`              | `{"at"?, "errors_cursor"?}`: the failure and the errors that were taken, so they are not sent again            |
-| `GET /lyrics?title=&artist=&duration=` | Lyrics: `{"source"}` with `"lrc"`, `"plain"` or `"instrumental"` (404, 502)                                    |
-| `GET /bluetooth/devices`               | `{"devices": [{"address", "name", "paired", "connected"}]}`                                                    |
-| `POST /bluetooth/scan`                 | Looks for speakers for 30 seconds, or until one is connected; the same answer                                  |
-| `POST /bluetooth/connect`              | Pairs, trusts and connects `{"address"}`                                                                       |
-| `POST /bluetooth/remove`               | Forgets `{"address"}`                                                                                          |
-| `POST /wifi/hotspot`                   | Starts the setup hotspot: name, password, address, QR codes                                                    |
-| `POST /wifi/hotspot/stop`              | Ends it and puts the earlier network back                                                                      |
-| `GET /wifi/hotspot`                    | `{"state": "running" \| "connected" \| "joining" \| "joined" \| "failed" \| "idle"}`                           |
-| `POST /setup/claude`                   | Keeps whether Claude guides the setup, `{"on"}`; the page is told in a `claude-setup` meta tag                 |
-| `GET /test-setup`                      | The [kept setup](#a-setup-kept-for-testing), the app's part of it (the local app only, as the four below)      |
-| `POST /test-setup`                     | Keeps the setup from now on, or deletes what is kept: `{"on"}`                                                 |
-| `POST /test-setup/save`                | Keeps the app's part, `{"people", "devices"}`, and collects the Pi's                                           |
-| `POST /test-setup/restore`             | Puts back the Pi's part (404: nothing kept)                                                                    |
-| `POST /test-setup/done`                | The app has everything: the restore is over                                                                    |
-| `POST /claude/turn`                    | What Claude says next in the setup: `{"say", "chips"}` ([The setup's guide](#the-setups-guide))                |
-| `POST /popup/open`                     | Opens countdown-server's page for a Spotify sign-in, `{"url"}`, in a window over the app (400: any other page) |
-| `POST /popup/close`                    | Closes that window                                                                                             |
-| `GET /popup`                           | The page in it, `{"url", "title"}`, or `null` for no window                                                    |
-| `POST /oauth/client`                   | Keeps the screen's OAuth client on an API ([Tokens](#tokens-for-countdown-server); the local app only)         |
-| `GET /oauth/token?api=`                | `{"accessToken", "expiresAt"}` for that API (404: no client; 502: refused; 503: unreachable)                   |
-| `POST /oauth/reset`                    | Forgets the client on `{"api"}`                                                                                |
-| `POST /lights/config`                  | Reads the config's lights from `{"server", "secret"}`; answers the status ([Lights](#lights))                  |
-| `GET /lights`, `GET /lights/events`    | The status; the status as server-sent events, now and after every change (the app's origin only)               |
-| `POST /lights/set`                     | `{"id", "on", "brightness"?: 1-100, "colour"?}` switches a light (403: not allowed; 409: not signed in; 502)   |
-| `POST /lights/sign-in`                 | Starts a sign-in: `{"url"}`, Home Assistant's login page to go to (409: no lights)                             |
-| `GET /lights/callback?code=&state=`    | Where that login comes back to; keeps the sign-in and sends the browser to the app's plain address             |
-| `POST /lights/sign-out`                | Forgets the sign-in to Home Assistant                                                                          |
-| `GET /camera`                          | `{"available": true}`: whether the kiosk has a camera, a USB webcam included (the app's origin only)           |
-| `GET /camera/stream`                   | The camera's picture as JPEG frames while the request is open (the app's origin only)                          |
-| `GET /camera/stream?mode=clip`         | The same, 640x480 at 15 frames a second, for a video message (the Messages tab)                                |
-| `GET /wifi/status`                     | `{"ssid"}`: the network the Wi-Fi is on, or null (the app only)                                                |
-| `GET /tailscale/status`                | `{"state"}`: off, not-joined, waiting (for approval), joined or unknown (the app only)                         |
-| `GET /wifi/networks`                   | The Wi-Fi networks in range, strongest first (the app only)                                                    |
-| `POST /wifi/connect`                   | Joins one (`{"ssid", "password", "hidden", "security"}`)                                                       |
+| Request                                | What it does                                                                                                 |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `GET /speakers`                        | `{"speakers": [...], "volumes": {"Kitchen": 40}}`                                                            |
+| `POST /audio/route`                    | Routes the sound to the speakers in the JSON body                                                            |
+| `POST /audio/volume`                   | Sets one speaker's volume (404: not on the network)                                                          |
+| `WS /power/update`                     | Connecting starts the update and streams it (below)                                                          |
+| `POST /power/restart`, `/power/reboot` | Restarts the kiosk; reboots                                                                                  |
+| `POST /display/wake`                   | Turns the screen on (`kiosk-display on`)                                                                     |
+| `POST /display/brightness`             | Sets the backlight to `{"percent": 1-100, "fade"?: true}` (404: the screen has none)                         |
+| `POST /heartbeat`                      | The app is alive (the watchdog, below)                                                                       |
+| `POST /log`                            | An app error, written to the journal                                                                         |
+| `POST /csp-report`                     | CSP violations from Chromium, one journal line each ([CSP reports](#content-security-policy-reports))        |
+| `GET /health/report`                   | The Pi's half of [the health report](#the-health-report) (the app's origin only)                             |
+| `GET /health/state`                    | What of that report is sent as soon as it changes (the app's origin only)                                    |
+| `POST /health/report/ack`              | `{"at"?, "errors_cursor"?}`: the failure and the errors that were taken, so they are not sent again          |
+| `GET /lyrics?title=&artist=&duration=` | Lyrics: `{"source"}` with `"lrc"`, `"plain"` or `"instrumental"` (404, 502)                                  |
+| `GET /bluetooth/devices`               | `{"devices": [{"address", "name", "paired", "connected"}]}`                                                  |
+| `POST /bluetooth/scan`                 | Looks for speakers for 30 seconds, or until one is connected; the same answer                                |
+| `POST /bluetooth/connect`              | Pairs, trusts and connects `{"address"}`                                                                     |
+| `POST /bluetooth/remove`               | Forgets `{"address"}`                                                                                        |
+| `POST /wifi/hotspot`                   | Starts the setup hotspot: name, password, address, QR codes                                                  |
+| `POST /wifi/hotspot/stop`              | Ends it and puts the earlier network back                                                                    |
+| `GET /wifi/hotspot`                    | `{"state": "running" \| "connected" \| "joining" \| "joined" \| "failed" \| "idle"}`                         |
+| `POST /setup/claude`                   | Keeps whether Claude guides the setup, `{"on"}`; the page is told in a `claude-setup` meta tag               |
+| `GET /test-setup`                      | The [kept setup](#a-setup-kept-for-testing), the app's part of it (the local app only, as the four below)    |
+| `POST /test-setup`                     | Keeps the setup from now on, or deletes what is kept: `{"on"}`                                               |
+| `POST /test-setup/save`                | Keeps the app's part, `{"people", "devices"}`, and collects the Pi's                                         |
+| `POST /test-setup/restore`             | Puts back the Pi's part (404: nothing kept)                                                                  |
+| `POST /test-setup/done`                | The app has everything: the restore is over                                                                  |
+| `POST /claude/turn`                    | What Claude says next in the setup: `{"say", "chips"}` ([The setup's guide](#the-setups-guide))              |
+| `POST /popup/open`                     | Opens a Spotify sign-in or the Soloist key's page, `{"url"}`, in a window over the app (400: any other page) |
+| `POST /popup/close`                    | Closes that window                                                                                           |
+| `POST /popup/soloist-key`              | Saves the Soloist key it shows on countdown-server: `{"key"}` is `"saved"`, `"none"` or `"failed"`           |
+| `GET /popup`                           | The page in it, `{"url", "title"}`, or `null` for no window                                                  |
+| `POST /oauth/client`                   | Keeps the screen's OAuth client on an API ([Tokens](#tokens-for-countdown-server); the local app only)       |
+| `GET /oauth/token?api=`                | `{"accessToken", "expiresAt"}` for that API (404: no client; 502: refused; 503: unreachable)                 |
+| `POST /oauth/reset`                    | Forgets the client on `{"api"}`                                                                              |
+| `POST /lights/config`                  | Reads the config's lights from `{"server", "secret"}`; answers the status ([Lights](#lights))                |
+| `GET /lights`, `GET /lights/events`    | The status; the status as server-sent events, now and after every change (the app's origin only)             |
+| `POST /lights/set`                     | `{"id", "on", "brightness"?: 1-100, "colour"?}` switches a light (403: not allowed; 409: not signed in; 502) |
+| `POST /lights/sign-in`                 | Starts a sign-in: `{"url"}`, Home Assistant's login page to go to (409: no lights)                           |
+| `GET /lights/callback?code=&state=`    | Where that login comes back to; keeps the sign-in and sends the browser to the app's plain address           |
+| `POST /lights/sign-out`                | Forgets the sign-in to Home Assistant                                                                        |
+| `GET /camera`                          | `{"available": true}`: whether the kiosk has a camera, a USB webcam included (the app's origin only)         |
+| `GET /camera/stream`                   | The camera's picture as JPEG frames while the request is open (the app's origin only)                        |
+| `GET /camera/stream?mode=clip`         | The same, 640x480 at 15 frames a second, for a video message (the Messages tab)                              |
+| `GET /wifi/status`                     | `{"ssid"}`: the network the Wi-Fi is on, or null (the app only)                                              |
+| `GET /tailscale/status`                | `{"state"}`: off, not-joined, waiting (for approval), joined or unknown (the app only)                       |
+| `GET /wifi/networks`                   | The Wi-Fi networks in range, strongest first (the app only)                                                  |
+| `POST /wifi/connect`                   | Joins one (`{"ssid", "password", "hidden", "security"}`)                                                     |
 
 ## Bluetooth speakers
 

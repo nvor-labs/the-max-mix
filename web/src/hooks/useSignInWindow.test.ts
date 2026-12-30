@@ -1,8 +1,10 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SOLOIST_KEY_PAGE } from '../../../shared/src/soloist';
+import { WINDOW_POLL_MS } from '../utils/kioskWindow';
 import { usePhoneSignIn } from './usePhoneSignIn';
 import type { PhoneSignInState } from './usePhoneSignIn';
-import { useSignInWindow, WINDOW_POLL_MS } from './useSignInWindow';
+import { useSignInWindow } from './useSignInWindow';
 
 vi.mock('./usePhoneSignIn', () => ({ usePhoneSignIn: vi.fn() }));
 
@@ -109,9 +111,9 @@ describe('useSignInWindow', () => {
     expect(kiosk.popup).not.toBeNull();
   });
 
-  it('closes the window, and only then goes on, once someone is signed in', async () => {
+  it('has the window go to the page for the Soloist key, and only then goes on, once someone is signed in', async () => {
     const onSignedIn = vi.fn(() => {
-      expect(kiosk.popup).toBeNull();
+      expect(posts().at(-1)).toEqual(['/popup/open', { url: SOLOIST_KEY_PAGE }]);
     });
     renderHook(() => useSignInWindow(onSignedIn));
     await pass();

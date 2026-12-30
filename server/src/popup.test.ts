@@ -8,8 +8,9 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocketServer } from 'ws';
+import { SOLOIST_KEY_PAGE } from '../../shared/src/soloist.ts';
 import { silence } from './fixtures.ts';
-import { Popup, signInPage, UNWATCHED_MS } from './popup.ts';
+import { Popup, popupPage, UNWATCHED_MS } from './popup.ts';
 
 const PAGE = `https://app.countdown.build/spotify/sign-in?id=${'a1'.repeat(16)}`;
 
@@ -63,8 +64,12 @@ async function devtools(): Promise<{ address: string; commands: string[] }> {
   });
   new WebSocketServer({ server }).on('connection', socket => {
     socket.on('message', (data: Buffer) => {
-      const { id, method } = JSON.parse(data.toString('utf8')) as { id: number; method: string };
-      commands.push(method);
+      const { id, method, params } = JSON.parse(data.toString('utf8')) as {
+        id: number;
+        method: string;
+        params?: { expression?: string };
+      };
+      commands.push(params?.expression?.startsWith('location') ? params.expression : method);
       socket.send(JSON.stringify({ id, result: {} }));
     });
   });
@@ -75,19 +80,21 @@ async function devtools(): Promise<{ address: string; commands: string[] }> {
   return { address: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, commands };
 }
 
-describe('signInPage', () => {
-  it('takes only the settings site’s page for a Spotify sign-in', () => {
-    expect(signInPage(PAGE)).toBe(PAGE);
-    expect(signInPage(`${PAGE}&next=https://evil.example#x`)).toBe(PAGE);
+describe('popupPage', () => {
+  it('takes only the settings site’s page for a Spotify sign-in, and Spotify’s for the Soloist key', () => {
+    expect(popupPage(PAGE)).toBe(PAGE);
+    expect(popupPage(SOLOIST_KEY_PAGE)).toBe(SOLOIST_KEY_PAGE);
+    expect(popupPage(`${PAGE}&next=https://evil.example#x`)).toBe(PAGE);
     for (const other of [
       null,
       'not an address',
       PAGE.replace('https:', 'http:'),
       PAGE.replace('countdown.build', 'countdown.build.evil.example'),
       PAGE.replace('/spotify/sign-in', '/account'),
-      'https://app.countdown.build/spotify/sign-in?id=1'
+      'https://app.countdown.build/spotify/sign-in?id=1',
+      'https://developer.spotify.com/dashboard'
     ]) {
-      expect(signInPage(other)).toBeNull();
+      expect(popupPage(other)).toBeNull();
     }
   });
 });
@@ -131,11 +138,25 @@ describe('Popup', () => {
     expect(started[0]?.isKilled).toBe(true);
   });
 
-  it('has the old window gone before a new one opens', async () => {
-    const { started, start, running } = programs();
-    const { address } = await devtools();
+  it('has the open window go to another page, so whoever signed in there still is', async () => {
+    const { started, start } = programs();
+    const { address, commands } = await devtools();
     const popup = new Popup({ start, devtools: address });
-    await Promise.all([popup.open(PAGE), popup.open(PAGE)]);
+    await popup.open(PAGE);
+    await popup.open(SOLOIST_KEY_PAGE);
+    await popup.open(SOLOIST_KEY_PAGE);
+    expect(started).toHaveLength(2);
+    expect(commands.filter(command => command.startsWith('location'))).toEqual([
+      `location.assign("${SOLOIST_KEY_PAGE}")`
+    ]);
+    await popup.close();
+  });
+
+  it('has a window that does not answer gone before a new one opens', async () => {
+    silence('warn');
+    const { started, start, running } = programs();
+    const popup = new Popup({ start, devtools: 'http://127.0.0.1:9' });
+    await Promise.all([popup.open(PAGE), popup.open(SOLOIST_KEY_PAGE)]);
     expect(started).toHaveLength(4);
     expect(running()).toEqual(['squeekboard', 'chromium']);
     await popup.close();

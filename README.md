@@ -37,7 +37,8 @@ resolution, shape or way round, so long as it is tablet-sized; phone and desktop
 
 Spotify Premium and access to a Spotify developer app are required for real
 playback. Playing on the kiosk itself also needs a Soloist API key: the kiosk has
-one, its owner's, which they paste on their phone during setup (or later, from the
+one, its owner's, which they paste on their phone during setup, or make on the kiosk
+with **Set up with Claude** on (or later, from the
 kiosk's page on countdown-server's settings site, or when adding a person under
 Settings › Spotify while it has none).
 
