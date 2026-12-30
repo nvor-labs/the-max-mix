@@ -38,11 +38,15 @@ async function askPage(): Promise<SignInWindowPage | null> {
 
 /**
  * Spotify's sign-in in a window over the kiosk's page: the same sign-in a phone is handed (usePhoneSignIn), opened in a
- * browser window of the kiosk's own. It opens by itself, moves to a new sign-in when the last one lapses or signed nobody
- * in, and closes once someone is signed in (then `onSignedIn` is called) or this is no longer shown. `page` says what is in
- * it. Closed by whoever is there, it stays closed until `open`.
+ * browser window of the kiosk's own. It opens by itself, moves to a new sign-in when the last one lapses, and closes once
+ * someone is signed in (then `onSignedIn` is called) or this is no longer shown. `page` says what is in it. Closed by
+ * whoever is there, or because Spotify signed nobody in (`error` says why), it stays closed until `open`.
  */
-export function useSignInWindow(onSignedIn: () => void): { page: SignInWindowPage; open: () => void } {
+export function useSignInWindow(onSignedIn: () => void): {
+  page: SignInWindowPage;
+  error: string | null;
+  open: () => void;
+} {
   const [page, setPage] = useState<SignInWindowPage>('opening');
   const [isWanted, setIsWanted] = useState(true);
   const onSignedInRef = useRef(onSignedIn);
@@ -52,9 +56,21 @@ export function useSignInWindow(onSignedIn: () => void): { page: SignInWindowPag
   const finish = useCallback(() => {
     void post('/popup/close').then(() => onSignedInRef.current());
   }, []);
-  const { code } = usePhoneSignIn(finish);
+  const { code, error } = usePhoneSignIn(finish);
   const url = typeof code === 'object' ? code.pageUrl : null;
   const isUnavailable = code === 'unavailable';
+  // The sign-in after one that signed nobody in waits to be asked for: opened by itself, it would hide the error.
+  const [lastUrl, setLastUrl] = useState(url);
+  if (url !== lastUrl) {
+    setLastUrl(url);
+    if (error !== null) {
+      setIsWanted(false);
+      setPage('closed');
+    }
+  }
+  useEffect(() => {
+    if (error !== null) void post('/popup/close');
+  }, [error, url]);
 
   useEffect(() => {
     if (!isWanted || url === null) return;
@@ -88,5 +104,5 @@ export function useSignInWindow(onSignedIn: () => void): { page: SignInWindowPag
     setPage('opening');
     setIsWanted(true);
   }, []);
-  return { page: isUnavailable ? 'closed' : page, open };
+  return { page: isUnavailable ? 'closed' : page, error, open };
 }

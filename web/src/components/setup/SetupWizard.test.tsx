@@ -766,16 +766,21 @@ describe('Claude beside the setup', () => {
     vi.mocked(peopleOnKiosk).mockReturnValue([]);
     onServer({ step: 'spotify' });
     const open = vi.fn();
-    vi.mocked(useSignInWindow).mockReturnValue({ page: 'opening', open });
+    vi.mocked(useSignInWindow).mockReturnValue({ page: 'opening', error: null, open });
     const { rerender } = render(<SetupWizard />);
     expect(chapter('Spotify')).toHaveTextContent('Sign in to Spotify here, or on your phone.');
     expect(screen.getByText('guide: waiting')).toBeInTheDocument();
-    vi.mocked(useSignInWindow).mockReturnValue({ page: 'https://accounts.spotify.com/login Log in', open });
+    vi.mocked(useSignInWindow).mockReturnValue({
+      page: 'https://accounts.spotify.com/login Log in',
+      error: null,
+      open
+    });
     rerender(<SetupWizard />);
     expect(screen.getByText('guide: spotify spotify https://accounts.spotify.com/login Log in')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Sign in here' })).not.toBeInTheDocument();
-    vi.mocked(useSignInWindow).mockReturnValue({ page: 'closed', open });
+    vi.mocked(useSignInWindow).mockReturnValue({ page: 'closed', error: 'Spotify sign-in was declined.', open });
     rerender(<SetupWizard />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Spotify sign-in was declined.');
     expect(screen.getByText('guide: spotify spotify')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Sign in here' }));
     expect(open).toHaveBeenCalledTimes(1);
