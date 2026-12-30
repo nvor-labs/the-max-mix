@@ -5,7 +5,7 @@ import type { PersonOnKiosk } from '../spotify/auth';
 import { KIOSK_SERVICE } from '../utils/kioskService';
 import { stubRuntimeConfig } from '../config/runtimeConfig';
 import * as registration from './registration';
-import { lastSoloistState, startSoloistPerson, tellSoloistPerson } from './soloist';
+import { forgetSoloistPerson, lastSoloistState, startSoloistPerson, tellSoloistPerson } from './soloist';
 
 const SECRET = fixture.registration.secret;
 // Their Spotify ID, which names their data folder on the Pi.
@@ -81,6 +81,14 @@ describe('tellSoloistPerson', () => {
     expect(requests(fetch).map(request => request.url)).toEqual([`${KIOSK_SERVICE}/soloist/stop`]);
   });
 
+  it('stops Soloist when the people signed in are all inactive', async () => {
+    register();
+    signIn([{ ...someone, active: false }]);
+    const fetch = answer({ status: 204 });
+    await expect(tellSoloistPerson()).resolves.toBe('stopped');
+    expect(requests(fetch).map(request => request.url)).toEqual([`${KIOSK_SERVICE}/soloist/stop`]);
+  });
+
   it("is null when the kiosk's service does not answer", async () => {
     register();
     signIn();
@@ -97,6 +105,22 @@ describe('tellSoloistPerson', () => {
     answer({ body: { state: 'no-key' } });
     await expect(tellSoloistPerson()).resolves.toBe('no-key');
     expect(lastSoloistState()).toBe('no-key');
+  });
+});
+
+describe('forgetSoloistPerson', () => {
+  it("has the kiosk's service forget the person's Spotify session", async () => {
+    const fetch = answer({ status: 204 });
+    await forgetSoloistPerson(PERSON);
+    const [request] = requests(fetch);
+    expect(request?.url).toBe(`${KIOSK_SERVICE}/soloist/forget`);
+    expect(request?.method).toBe('POST');
+    expect(await request?.json()).toEqual({ person: PERSON });
+  });
+
+  it("goes on when the kiosk's service does not answer", async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    await expect(forgetSoloistPerson(PERSON)).resolves.toBeUndefined();
   });
 });
 

@@ -692,6 +692,28 @@ describe('spotify/auth', () => {
       expect(people()).toBeNull();
       expect(auth.isSignedIn()).toBe(false);
     });
+
+    it('forgets the active person and leaves nobody active, with everyone else still signed in', async () => {
+      setClientId('client-1');
+      store('a', ['a', 'b']);
+      localStorage.setItem('maxmix.knownSpeakers', JSON.stringify({ a: [{ id: 'x' }], b: [{ id: 'y' }] }));
+      const auth = await load();
+      expect(auth.forgetActivePerson()).toBe('a');
+      expect(auth.peopleOnKiosk()).toMatchObject([{ spotifyId: 'b', active: false, signedIn: true }]);
+      expect(auth.isSignedIn()).toBe(false);
+      expect(storedJson('maxmix.knownSpeakers')).toEqual({ b: [{ id: 'y' }] });
+      // Nobody is active now, so there is nobody left to forget.
+      expect(auth.forgetActivePerson()).toBeNull();
+      expect(auth.peopleOnKiosk()).toHaveLength(1);
+    });
+
+    it('signs out when the active person it forgets is the only one', async () => {
+      setClientId('client-1');
+      store('a', ['a']);
+      const auth = await load();
+      expect(auth.forgetActivePerson()).toBe('a');
+      expect(people()).toBeNull();
+    });
   });
 
   describe('switching person', () => {

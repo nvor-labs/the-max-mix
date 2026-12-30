@@ -486,12 +486,12 @@ describe('the first setup report', () => {
     expect(setupVerifier()).toBeNull();
   });
 
-  const signIn = (phoneAddress: string) =>
+  const signIn = (phoneAddress: string, activeId: string | null = 'max') =>
     localStorage.setItem(
       'maxmix.people',
       JSON.stringify({
         clientId: touchscreen.setup_start.spotify.client_id,
-        active: 'max',
+        activeId,
         people: [{ spotifyId: 'max', name: 'Max', imageUrl: '', refreshToken: 'r', phoneAddress }]
       })
     );
@@ -509,6 +509,14 @@ describe('the first setup report', () => {
       spotify_signed_in: true,
       phone_paired: true
     });
+  });
+
+  it('asks for a Spotify sign-in when the people on the kiosk are signed in but none is active', async () => {
+    signIn('1C:3C:78:F2:61:1D', null);
+    const start = await setupStart();
+    expect(start.spotify?.code_challenge).toMatch(/^[\w-]{43}$/);
+    expect(start).not.toHaveProperty('spotify_signed_in');
+    expect(start).not.toHaveProperty('phone_paired');
   });
 
   it('still answers the report when the verifier cannot be kept', async () => {

@@ -178,6 +178,9 @@ On the kiosk, **Set up with Claude** chooses a setup that Claude guides
 ([server](server/README.md#the-setups-guide)). It is off by default and is kept through **Register again** and
 **Factory reset**.
 
+**Register again** makes the kiosk a new screen to countdown-server and starts the setup again. It signs the active person
+out of Spotify, so the setup asks who is using the kiosk; the other people on it stay signed in.
+
 ## Releases
 
 THE MAX MIX is not hosted anywhere: each kiosk serves the copy of the web app that came in its update bundle (server,

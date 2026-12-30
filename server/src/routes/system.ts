@@ -16,7 +16,8 @@
 //                           /screen says which: "brightness_control")
 //   POST /soloist/person   {"person", "server", "secret"}   run Spotify Soloist for the active person (their Spotify ID),
 //                           with their key from countdown-server (soloist.ts): 200 {"state"}
-//   POST /soloist/stop      stop it, when nobody is signed in on the kiosk: 204
+//   POST /soloist/stop      stop it, when nobody is active on the kiosk: 204
+//   POST /soloist/forget   {"person"}   stop it and delete the Spotify session it keeps for that person: 204
 //   POST /setup/claude      {"on": boolean}   keep whether Claude guides the setup (claude-setup.ts), which the page is
 //                           told in <meta name="claude-setup"> (app-files.ts): 204
 //   POST /setup/finish      {"timezone"?: "America/New_York", "deviceId"?}   the setup wizard's Done: keep the device
@@ -56,7 +57,7 @@ import { describeError, isFromApp, LOCAL_ORIGIN, MAX_BODY, parseJsonBody, sendJs
 import { parseLyricsQuery } from '../lyrics.ts';
 import { parseHandedIdentity, REGISTRY_API } from '../registry.ts';
 import { parseDeviceId } from '../setup-done.ts';
-import { validSoloistRequest } from '../soloist.ts';
+import { validSoloistPerson, validSoloistRequest } from '../soloist.ts';
 import { validTimezone } from '../timezone.ts';
 
 /** The largest report body read: Chromium batches the Reporting API's reports. */
@@ -105,6 +106,14 @@ export async function postSoloistPerson(request: IncomingMessage, response: Serv
     return;
   }
   sendJson(response, 200, { state: await deps.soloist(soloistRequest) });
+}
+
+/** POST /soloist/forget: forgets a person's Spotify session; the status to answer with. */
+export async function forgetSoloistStatus(request: IncomingMessage, deps: Deps): Promise<number> {
+  const person = validSoloistPerson(await parseJsonBody(request));
+  if (person === null) return 400;
+  await deps.forgetSoloist(person);
+  return 204;
 }
 
 /** GET /screen: the screen, and to the app which Pi it is, both of which it registers with. 503 with no screen. */

@@ -306,6 +306,7 @@ export function serveSpeakers(
     },
     soloist: request => soloistPlayer.play(request),
     stopSoloist: () => soloistPlayer.stop(),
+    forgetSoloist: person => soloistPlayer.forget(person),
     claude,
     popup,
     lights: {
