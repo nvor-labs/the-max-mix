@@ -9,9 +9,10 @@
 //    FRESH_CARD on the card's first partition), and on the boot after kiosk-reset, which leaves RESET_FLAG on it. Imager
 //    writes only the image, which ends before the data partition, so a card that was a kiosk before still holds its old
 //    one: FRESH_CARD has it formatted all the same, so that every card starts as a new kiosk. A reset keeps the Pi's
-//    name, its kiosk.env, its config.txt lines and who guides its setup (RESET_KEEPS), and wipes the rest. Each step is written down before
-//    the next, so a power cut at any point leaves the next boot to finish the job: FRESH_CARD comes off the card only
-//    once the new filesystem is synced, and a reset copies what it keeps onto the card (RESET_STAGE) before it formats.
+//    name, its kiosk.env, its config.txt lines, who guides its setup and a setup kept for testing (RESET_KEEPS), and
+//    wipes the rest. Each step is written down before the next, so a power cut at any point leaves the next boot to finish
+//    the job: FRESH_CARD comes off the card only once the new filesystem is synced, and a reset copies what it keeps onto
+//    the card (RESET_STAGE) before it formats.
 // 3. Imager's user-data and network-config (cloud-init's format, which the flash image's Imager list asks for) become
 //    the Pi's own: the host name, the nikolai account's SSH keys, and the Wi-Fi as a NetworkManager profile. Imager writes
 //    them to the card's first partition (rpi-imager's downloadthread.cpp), the autoboot one, which nothing else mounts,
@@ -28,7 +29,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Stats } from 'node:fs';
 import { constants } from 'node:fs';
-import { access, chown, mkdir, mkdtemp, readFile, realpath, rm, rmdir, stat, writeFile } from 'node:fs/promises';
+import { access, chown, mkdir, mkdtemp, open, readFile, realpath, rm, rmdir, stat, writeFile } from 'node:fs/promises';
+import type { FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -57,7 +59,11 @@ export const DATA_PATHS = {
   /** /data/the-max-mix/kiosk-name, the kiosk's name (shared/src/brand.ts kioskNameFor), kiosk-name.ts */
   kioskName: 'the-max-mix/kiosk-name',
   /** /data/the-max-mix/claude-setup, whether Claude guides the setup, claude-setup.ts */
-  claudeSetup: 'the-max-mix/claude-setup'
+  claudeSetup: 'the-max-mix/claude-setup',
+  /** /data/the-max-mix/test-setup/saved.json, the owner's setup kept for testing the wizard, test-setup.ts */
+  testSetup: 'the-max-mix/test-setup/saved.json',
+  /** /data/the-max-mix/test-bonds.json, its Bluetooth keys, kiosk-bonds.ts */
+  testBonds: 'the-max-mix/test-bonds.json'
 } as const;
 
 /** kiosk-reset leaves this on /data; the next boot formats it again. */
@@ -77,15 +83,20 @@ export const CARD_CONFIG = 'the-max-mix-config.txt';
 /**
  * What a reset keeps: the Pi's name and its settings, which belong to the Pi and its screen, not to its owner. Its
  * config.txt lines are among them: without a screen's dtoverlay the Pi shows nothing after its next update. So is
- * whether Claude guides the setup, which a reset is there to start.
+ * whether Claude guides the setup, which a reset is there to start. And the owner's own setup, but only while they have
+ * the debug console keep it for testing that start (test-setup.ts): it holds their sign-ins, so nobody else may read it.
  */
-const RESET_KEEPS = [
-  DATA_PATHS.hostname,
-  DATA_PATHS.kioskEnv,
-  DATA_PATHS.ownConfig,
-  DATA_PATHS.kioskName,
-  DATA_PATHS.claudeSetup
-] as const;
+const RESET_KEEPS: readonly { file: string; mode: number; isKiosks?: true }[] = [
+  { file: DATA_PATHS.hostname, mode: 0o644 },
+  { file: DATA_PATHS.kioskEnv, mode: 0o644 },
+  { file: DATA_PATHS.ownConfig, mode: 0o644 },
+  { file: DATA_PATHS.kioskName, mode: 0o644 },
+  { file: DATA_PATHS.claudeSetup, mode: 0o644 },
+  { file: DATA_PATHS.testSetup, mode: 0o600, isKiosks: true },
+  { file: DATA_PATHS.testBonds, mode: 0o600 }
+];
+/** The most a kept file may hold, as they all go onto the card's first partition (32 MiB) for a while. */
+const MAX_KEPT = 2 * 1024 * 1024;
 /**
  * Where a reset keeps RESET_KEEPS while it formats the data partition: a folder on the card's first partition, the one
  * place off /data that is written to and outlives a power cut (root is read-only, and the boot slots are the image's).
@@ -96,8 +107,16 @@ export const RESET_STAGE = 'the-max-mix-reset';
 /** Written into RESET_STAGE once every kept file is on the card and synced, and taken out first when it goes. */
 const STAGE_DONE = 'complete';
 
+/** An account's IDs. */
+interface Owner {
+  uid: number;
+  gid: number;
+}
+
 /** The nikolai account (sysusers.d in the image), whose SSH keys Imager's are. */
 const NIKOLAI = { uid: 1000, gid: 1000 } as const;
+/** The kiosk account (there too), which kiosk-server and the app run as. */
+const KIOSK = { uid: 1001, gid: 1001 } as const;
 /** The files Imager's customisation writes to the card (cloud-init's NoCloud data). */
 const IMAGER_FILES = ['user-data', 'network-config', 'meta-data'] as const;
 /** The GPT keeps a copy of itself in the last 33 sectors; a partition that ends within this many sectors (1 MiB) of
@@ -296,7 +315,7 @@ function readOr<T>(name: string, document: string | undefined, read: (document: 
 export async function importImager(
   card: string,
   data: string,
-  { owner = NIKOLAI, run = runCommand }: { owner?: { uid: number; gid: number }; run?: Run } = {}
+  { owner = NIKOLAI, run = runCommand }: { owner?: Owner; run?: Run } = {}
 ): Promise<Imported | undefined> {
   const userData = await readOptional(path.join(card, 'user-data'));
   const networkConfig = await readOptional(path.join(card, 'network-config'));
@@ -451,13 +470,42 @@ async function format(run: Run, partition: string): Promise<void> {
 /** A reset's kept files, as path (relative to /data) and content. */
 type Kept = [file: string, content: string][];
 
+/**
+ * A file to keep, or undefined when there is none, it is a link or it is too large: the kiosk user can write in the
+ * folder of one of them, and this runs as root, which must not be led to copy another file for that user to read.
+ */
+async function readKept(file: string): Promise<string | undefined> {
+  let handle: FileHandle | undefined;
+  try {
+    handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const info = await handle.stat();
+    return info.isFile() && info.size <= MAX_KEPT ? await handle.readFile('utf8') : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    await handle?.close();
+  }
+}
+
 /** The files a reset keeps, read from `root`: the data partition's mount point, or RESET_STAGE. */
 async function keptFiles(root: string): Promise<Kept> {
-  const contents = await Promise.all(RESET_KEEPS.map(file => readOptional(path.join(root, file))));
-  return RESET_KEEPS.flatMap((file, index): Kept => {
+  const contents = await Promise.all(RESET_KEEPS.map(({ file }) => readKept(path.join(root, file))));
+  return RESET_KEEPS.flatMap(({ file }, index): Kept => {
     const content = contents[index];
     return content === undefined ? [] : [[file, content]];
   });
+}
+
+/** Puts the kept files back on the new data partition, each with its mode and owner (`kiosk`: the kiosk account). */
+async function putBack(root: string, kept: Kept, kiosk: Owner): Promise<void> {
+  await Promise.all(
+    kept.map(async ([name, content]) => {
+      const { mode = 0o600, isKiosks = false } = RESET_KEEPS.find(({ file }) => file === name) ?? {};
+      const file = path.join(root, name);
+      await writeInFolder(file, content, mode);
+      if (isKiosks) await chown(file, kiosk.uid, kiosk.gid);
+    })
+  );
 }
 
 /**
@@ -574,7 +622,12 @@ interface Prepared {
 export async function prepareData(
   partition: string,
   mountpoint: string,
-  { run = runCommand, sys, cards = [] }: { run?: Run; sys?: string; cards?: readonly string[] } = {}
+  {
+    run = runCommand,
+    sys,
+    cards = [],
+    kiosk = KIOSK
+  }: { run?: Run; sys?: string; cards?: readonly string[]; kiosk?: Owner } = {}
 ): Promise<Prepared> {
   const place = await partitionPlace(partition, sys);
   const isGrown = canGrow(place);
@@ -604,9 +657,7 @@ export async function prepareData(
   if (isFormatted) {
     await format(run, partition);
     await mount();
-    await Promise.all(
-      (kept ?? []).map(([file, content]) => writeInFolder(path.join(mountpoint, file), content, 0o644))
-    );
+    await putBack(mountpoint, kept ?? [], kiosk);
     await sync(run);
     if (stageCard !== undefined) await clearStage(run, stageCard);
     await forgetFlash(run, fresh);

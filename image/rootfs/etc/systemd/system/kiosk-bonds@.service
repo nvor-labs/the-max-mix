@@ -1,0 +1,24 @@
+# The Bluetooth keys of a setup kept for testing the wizard (kiosk-bonds.ts): kiosk-bonds@save, @restore and @forget,
+# which kiosk-server starts (test-setup.ts) and polkit lets the kiosk user start. BlueZ's folder is root's alone.
+[Unit]
+Description=Bluetooth keys of the kept setup (%i)
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/local/lib/the-max-mix/app-node kiosk-bonds.ts %i
+TimeoutStartSec=1min
+# cspell:ignore Tunables
+ProtectSystem=strict
+ReadWritePaths=/var/lib/bluetooth /data/the-max-mix
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+# systemctl, to stop and start bluetooth.service
+RestrictAddressFamilies=AF_UNIX

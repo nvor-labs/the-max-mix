@@ -332,6 +332,37 @@ export class Nmcli {
     return code === 0 ? parseActiveSsid(stdout) : null;
   }
 
+  /**
+   * The network the Wi-Fi is on, with its password, as `connect` would join it (test-setup.ts); null when it is on none,
+   * or on one `connect` does not join (a company's, with a name and a password of one's own).
+   */
+  async joined(): Promise<ConnectRequest | null> {
+    const [uuid] = await this.wifiUuids(true);
+    if (uuid === undefined) return null;
+    // --show-secrets, as the password is not shown otherwise. The security comes last: an open network has none, and
+    // nmcli then prints no line for it.
+    const { code, stdout } = await this.call([
+      'nmcli',
+      '--show-secrets',
+      '-g',
+      '802-11-wireless.ssid,802-11-wireless.hidden,802-11-wireless.mode,802-11-wireless-security.key-mgmt,802-11-wireless-security.psk',
+      'connection',
+      'show',
+      'uuid',
+      uuid
+    ]);
+    if (code !== 0) return null;
+    const [ssid = '', hiddenAnswer = '', mode = '', keys = '', password = ''] = stdout
+      .split('\n')
+      .map(line => splitTerse(line).join(':'));
+    if (ssid === '' || mode === 'ap') return null;
+    const isHidden = hiddenAnswer === 'yes';
+    if (keys === '') return { ssid, password: '', hidden: isHidden, security: 'open' };
+    return password !== '' && (keys === 'wpa-psk' || keys === 'sae')
+      ? { ssid, password, hidden: isHidden, security: 'psk' }
+      : null;
+  }
+
   /** Turns the radio on, then lists the networks in range. Rejects with a ScanError whose message is safe to show. */
   async scan(): Promise<Network[]> {
     const pending = (this.scanning ??= this.rescan());

@@ -2,8 +2,12 @@
 # Factory reset of an image-based kiosk, for handing it to someone else: logs out of Tailscale (which takes the Pi off
 # the tailnet), marks /data to be wiped and reboots. The next boot formats /data before anything uses it
 # (kiosk-first-boot.ts), keeping only the Pi's name and its settings (identity/hostname, and kiosk.env, config.txt,
-# kiosk-name and claude-setup in the-max-mix), so the Wi-Fi, the people, their Spotify logins, the Bluetooth pairings, the countdown device ID and the SSH host keys go. The
-# Pi then starts as a new kiosk: the Wi-Fi step and the QR code. The image itself, on its read-only slots, stays.
+# kiosk-name and claude-setup in the-max-mix), so the Wi-Fi, the people, their Spotify logins, the Bluetooth pairings,
+# the countdown device ID and the SSH host keys go. The Pi then starts as a new kiosk: the Wi-Fi step and the QR code.
+# The image itself, on its read-only slots, stays.
+# The one exception is "Keep my setup for testing" in the debug console: while it is on, a copy of the owner's setup is
+# kept too, sign-ins and passwords and all (test-setup/saved.json and test-bonds.json in the-max-mix), for whoever holds
+# the logo in the setup wizard. Switch it off, which deletes the copy, before handing the Pi to someone else.
 #   sudo kiosk-reset          asks first
 #   sudo kiosk-reset --yes    does not (kiosk-reset.service, from the app's debug console)
 set -euo pipefail
@@ -15,6 +19,9 @@ fi
 if ! mountpoint --quiet /data; then
   echo 'kiosk-reset: /data is not mounted; this Pi is not image-based' >&2
   exit 1
+fi
+if [[ -e /data/the-max-mix/test-setup/saved.json ]]; then
+  echo 'kiosk-reset: "Keep my setup for testing" is on, so a copy of the setup stays, sign-ins and all' >&2
 fi
 if [[ ${1:-} != --yes ]]; then
   if [[ ! -t 0 ]]; then

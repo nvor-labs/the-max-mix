@@ -11,7 +11,7 @@ import { deviceAuth } from './device-auth.ts';
 import { TokenError } from './oauth-client.ts';
 import type { GetBearerToken } from './oauth-client.ts';
 import { fetchSoloistKey, SoloistPlayer, soloistDeviceId, validSoloistRequest } from './soloist.ts';
-import type { FetchKey, KeyResult, SoloistRequest } from './soloist.ts';
+import type { FetchKey, KeptKeys, KeyResult, SoloistRequest } from './soloist.ts';
 
 const REQUEST: SoloistRequest = { person: 'nikolai', server: 'https://api.countdown.build', secret: 'device-secret' };
 const TOKEN = 'first.token.one';
@@ -78,7 +78,7 @@ afterEach(async () => {
   await Promise.all(stateDirs.splice(0).map(folder => rm(folder, { recursive: true, force: true })));
 });
 
-async function player() {
+async function player(keptKeys?: KeptKeys) {
   const stateDir = await mkdtemp(path.join(tmpdir(), 'soloist-'));
   stateDirs.push(stateDir);
   const children: FakeChild[] = [];
@@ -92,6 +92,7 @@ async function player() {
     stateDir,
     deviceName: 'The Max Mix 4',
     fetchKey,
+    ...(keptKeys && { keptKeys }),
     restartMs: 5,
     log: () => {
       // Quiet in tests.
@@ -227,6 +228,26 @@ describe('SoloistPlayer', () => {
     const { soloist, runs } = await player();
     expect(await soloist.play({ ...REQUEST, person: 'nobody' })).toBe('no-key');
     expect(runs).toEqual([]);
+  });
+
+  it('keeps each key it was given, and plays with the kept one when the server has none', async () => {
+    const remember = vi.fn<KeptKeys['remember']>(() => Promise.resolve());
+    const { soloist, runs } = await player({ remember, recall: () => Promise.resolve('kept-key') });
+    expect(await soloist.play(REQUEST)).toBe('playing');
+    expect(remember).toHaveBeenCalledExactlyOnceWith('key-n');
+    expect(await soloist.play({ ...REQUEST, person: 'nobody' })).toBe('playing');
+    expect(argument(runs[1], '--api-key')).toBe('kept-key');
+    expect(soloist.person).toBe('nobody');
+  });
+
+  it('still says no-key when none is kept, or the kept one cannot be read', async () => {
+    const none = await player({ remember: () => Promise.resolve(), recall: () => Promise.resolve(null) });
+    expect(await none.soloist.play({ ...REQUEST, person: 'nobody' })).toBe('no-key');
+    const broken = await player({
+      remember: () => Promise.resolve(),
+      recall: () => Promise.reject(new Error('no disk'))
+    });
+    expect(await broken.soloist.play({ ...REQUEST, person: 'nobody' })).toBe('no-key');
   });
 
   it('starts Soloist again, with a fresh key, when it stops by itself', async () => {

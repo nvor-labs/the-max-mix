@@ -2,6 +2,8 @@
 # start). Over SSH, run `sudo kiosk-reset` instead, which asks first.
 [Unit]
 Description=THE MAX MIX factory reset
+# The Bluetooth keys of a setup kept for testing, when kiosk-server has just asked for them to be saved.
+After=kiosk-bonds@save.service
 
 [Service]
 Type=oneshot

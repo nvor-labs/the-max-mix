@@ -2,7 +2,7 @@
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
 import { SOLOIST_PATH, SoloistBridge, soloistCommand } from './soloist-socket.ts';
 import { attachUpdateSocket } from './update-socket.ts';
@@ -111,9 +111,12 @@ describe('the Soloist WebSocket', () => {
 
   it("adds Soloist's device id, once it is known, to the auth_state it passes on, and asks Soloist for one", async () => {
     const soloist = await fakeSoloist();
-    const bridge = new SoloistBridge({ url: soloist.url, retryMs: 20 });
+    const onSignedIn = vi.fn();
+    const bridge = new SoloistBridge({ url: soloist.url, retryMs: 20, onSignedIn });
     const client = app(await service(soloist.url, bridge));
     await client.until(() => client.messages.some(message => message['type'] === 'auth_state'));
+    // Whether or not its device id is known yet.
+    expect(onSignedIn).toHaveBeenCalledTimes(1);
     expect(client.messages.find(message => message['type'] === 'auth_state')).not.toHaveProperty('device_id');
 
     bridge.setDeviceId('568d069d-1234');

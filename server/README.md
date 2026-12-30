@@ -91,7 +91,7 @@ first network it joins fetches the `nikolai` account's SSH keys from GitHub and 
 `sudo kiosk-reset` over SSH, or **Factory reset** in the debug console (`POST /power/reset`, which starts
 `kiosk-reset.service`), logs out of Tailscale, marks `/data` and reboots. The next boot formats `/data`, keeping only
 the Pi's name, `kiosk.env`, its own `config.txt` lines and **Set up with Claude**, so the Pi starts as a new kiosk with the Wi-Fi step and the
-QR code.
+QR code. It also keeps [a setup kept for testing](#a-setup-kept-for-testing), if there is one.
 
 `POST /display/brightness` sets that backlight (`backlight.ts`): `{"percent": 40}` is 40% of the panel's own full
 brightness, and never off, which is `kiosk-display`'s. With `"fade": true` it gets there in steps over 1.5 s, answering once the
@@ -169,6 +169,27 @@ with `brightness` in percent, or null for a light that is off or does not dim, a
 is on, `{"hue", "saturation"}` or a white as `{"kelvin"}`, or null. `colourful` says whether its colour can be set:
 `POST /lights/set` with a `colour` turns it on in that colour (`hs_color` or `color_temp_kelvin`), which the app's
 Lights tab offers as the Tapo app's seven presets.
+
+## A setup kept for testing
+
+With **Keep my setup for testing** ticked in the debug console, the Pi keeps a copy of the owner's setup
+(`test-setup.ts`), and holding the logo in the setup wizard for two seconds puts it back
+(`web/src/countdown/testSetup.ts`). [The design](../docs/superpowers/specs/2026-12-30-restore-test-setup-design.md) has
+the reasons.
+
+- **What is kept**: the Wi-Fi and its password, the people and their Spotify sign-ins, the kiosk's device on each
+  countdown-server with its last config, the Soloist key, Soloist's session for each person, and the paired phones. The
+  app sends its part when it changes; the Pi collects its own with it, and again before a factory reset.
+- **Where**: `/data/the-max-mix/test-setup/saved.json`, which only the `kiosk` user can read. The file is the switch:
+  switching off deletes it. The phones' Bluetooth keys are root's, so `kiosk-bonds@.service` (`kiosk-bonds.ts`) keeps
+  them, in `/data/the-max-mix/test-bonds.json`. A factory reset keeps both files; flashing the card does not.
+- **What is put back**: only what this run of the wizard has not done. The app registers with the kept device's secret,
+  so nothing has to be scanned while countdown-server still has that device; once a phone has linked another in its
+  place, the QR code shows.
+- **The Soloist key** stays on the Pi: with none on countdown-server for the device, Soloist starts with the kept one.
+  Adding a person in Settings asks countdown-server, so it still asks for the key.
+- **The update channel** is countdown-server's, by device. The production device is put back, so the Pi follows its
+  channel again; a device that replaced it starts on stable.
 
 ## The setup's guide
 
@@ -361,6 +382,11 @@ with what Spotify, a lyrics source or a URL says.
 | `POST /wifi/hotspot/stop`              | Ends it and puts the earlier network back                                                                      |
 | `GET /wifi/hotspot`                    | `{"state": "running" \| "connected" \| "joining" \| "joined" \| "failed" \| "idle"}`                           |
 | `POST /setup/claude`                   | Keeps whether Claude guides the setup, `{"on"}`; the page is told in a `claude-setup` meta tag                 |
+| `GET /test-setup`                      | The [kept setup](#a-setup-kept-for-testing), the app's part of it (the local app only, as the four below)      |
+| `POST /test-setup`                     | Keeps the setup from now on, or deletes what is kept: `{"on"}`                                                 |
+| `POST /test-setup/save`                | Keeps the app's part, `{"people", "devices"}`, and collects the Pi's                                           |
+| `POST /test-setup/restore`             | Puts back the Pi's part (404: nothing kept)                                                                    |
+| `POST /test-setup/done`                | The app has everything: the restore is over                                                                    |
 | `POST /claude/turn`                    | What Claude says next in the setup: `{"say", "chips"}` ([The setup's guide](#the-setups-guide))                |
 | `POST /popup/open`                     | Opens countdown-server's page for a Spotify sign-in, `{"url"}`, in a window over the app (400: any other page) |
 | `POST /popup/close`                    | Closes that window                                                                                             |

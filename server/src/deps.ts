@@ -27,6 +27,7 @@ import type { SoloistRequest, SoloistState } from './soloist.ts';
 import type { SonosChange } from './sonos-events.ts';
 import type { SonosOperations, SonosRequest } from './sonos.ts';
 import type { TailscaleState } from './tailscale.ts';
+import type { TestSetup } from './test-setup.ts';
 import type { TimezoneResult } from './timezone.ts';
 
 /** What the service needs: PipeWire's graph, routing, and a way to run an action; tests pass fakes. */
@@ -106,6 +107,8 @@ export interface Deps {
   finishSetup: (zone: string | null, deviceId: string | null) => Promise<TimezoneResult | 'none'>;
   /** Keeps whether Claude guides the setup (claude-setup.ts). */
   setClaudeSetup: (isOn: boolean) => Promise<void>;
+  /** The owner's setup, kept for testing the setup wizard (test-setup.ts). */
+  testSetup: Pick<TestSetup, 'state' | 'setOn' | 'save' | 'restore' | 'done'>;
   /** The device that finished its setup on this Pi (setup-done.ts), or null when none has. */
   setupDone: () => Promise<string | null>;
   /** Runs Spotify Soloist for the person asked for, with their own key (soloist.ts). */

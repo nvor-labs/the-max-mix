@@ -25,12 +25,13 @@ import type { HealthSources } from './health-report.ts';
 import { callService, followEntities, sessionFile } from './home-assistant.ts';
 import { listenForHotspot } from './hotspot-portal.ts';
 import { Hotspot } from './hotspot.ts';
-import { LOCAL_ORIGIN, SPEAKERS_PORT } from './http.ts';
+import { describeError, LOCAL_ORIGIN, SPEAKERS_PORT } from './http.ts';
 import { readText, updateIO } from './image-update-io.ts';
 import { history as updateHistory, readState, status as updateStatus } from './image-update.ts';
 import { KIOSK_LABEL } from './kiosk-name.ts';
 import { Lights, SIGN_IN_MS } from './lights.ts';
 import { lyricsLookup } from './lyrics.ts';
+import type { ConnectRequest } from './nmcli.ts';
 import { oauthClients } from './oauth-client.ts';
 import { discoverPhones, nameKiosk } from './phone-discovery.ts';
 import { forgetPhone, PhonePairing, readPhones, savePhone } from './phone-pairing.ts';
@@ -51,6 +52,7 @@ import { libraryEvents } from './sonos-library.ts';
 import { runSonosRequest, sonos } from './sonos.ts';
 import { DEFAULT_STREAM_PORT, serveTabletStream, streamAddress, tabletStreamUrl } from './tablet-stream.ts';
 import { tailscaleNode, tailscaleState } from './tailscale.ts';
+import { testSetup } from './test-setup.ts';
 import { setTimezone } from './timezone.ts';
 import { attachUpdateSocket } from './update-socket.ts';
 import type { Update } from './update-socket.ts';
@@ -138,6 +140,11 @@ export function serveSpeakers(
     setupDoneFile: string;
     /** Where it is kept whether Claude guides the setup (claude-setup.ts). */
     claudeSetupFile: string;
+    /** Where a setup is kept for testing the setup wizard (test-setup.ts), and that one is being put back. */
+    testSetupFile: string;
+    testRestoreFile: string;
+    /** The Wi-Fi the Pi is on, with its password (Nmcli.joined), to keep with it. */
+    joinedWifi: () => Promise<ConnectRequest | null>;
     /** Gets what to stop before the service ends: the setup hotspot and the tablet's stream. */
     onShutdown?: (stop: () => Promise<void>) => void;
   },
@@ -210,8 +217,24 @@ export function serveSpeakers(
     readPopup: () => (popup.devtools === null ? Promise.resolve(null) : readPage(popup.devtools)),
     send: claudeThroughServer(claudeAuth)
   });
-  const soloist = new SoloistBridge();
+  const keptSetup = testSetup({
+    file: deps.testSetupFile,
+    markerFile: deps.testRestoreFile,
+    registryFile: deps.registryFile,
+    phonesFile: deps.phonesFile,
+    soloistStateDir: deps.soloistStateDir,
+    wifi: { joined: deps.joinedWifi, address: deps.wifi.address, connect: deps.wifi.connect },
+    stopSoloist: () => soloistPlayer.stop(),
+    perform
+  });
+  const soloist = new SoloistBridge({
+    onSignedIn: () => {
+      const { person } = soloistPlayer;
+      if (person !== null) keptSetup.signedIn(person);
+    }
+  });
   const soloistPlayer = new SoloistPlayer({
+    keptKeys: keptSetup.keys,
     stateDir: deps.soloistStateDir,
     deviceName: deps.kioskName,
     onDeviceId: id => {
@@ -251,7 +274,18 @@ export function serveSpeakers(
   };
   const handler = handleRequest(origin, {
     ...deps,
-    perform,
+    perform: async action => {
+      // What changed since the last save, before a factory reset wipes it.
+      if (action === 'reset') {
+        try {
+          await keptSetup.save({});
+        } catch (error) {
+          console.warn(`Kept setup: before the reset: ${describeError(error)}`);
+        }
+      }
+      await perform(action);
+    },
+    testSetup: keptSetup,
     sonos: request => runSonosRequest(request, sonos, streamUrl),
     streamUrl,
     sonosCalls: sonos,
