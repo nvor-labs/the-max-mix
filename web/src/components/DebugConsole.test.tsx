@@ -5,6 +5,7 @@ import { peopleOnKiosk } from '../spotify/auth';
 import { fetchSpotify, resetSpotifyRateLimit } from '../spotify/http';
 import { getClientId } from '../spotify/settings';
 import { deferred } from '../test/deferred';
+import { setUpAgain } from '../countdown/setUpAgain';
 import { canKeepSetup, setSetupKept } from '../countdown/testSetup';
 import { getClaudeSetup } from '../utils/claudeSetup';
 import { clearDebugLog, debugLog } from '../utils/debugLog';
@@ -17,6 +18,7 @@ vi.mock('./BluetoothDebug', () => ({ default: () => <p>The Pi’s Bluetooth</p> 
 const settle = () => act(() => Promise.resolve());
 const showStatus = () => fireEvent.click(screen.getByRole('button', { name: 'Status' }));
 
+vi.mock('../countdown/setUpAgain', () => ({ setUpAgain: vi.fn() }));
 vi.mock('../countdown/testSetup', () => ({
   canKeepSetup: vi.fn(() => false),
   isSetupKept: vi.fn(() => false),
@@ -157,6 +159,24 @@ describe('DebugConsole', () => {
     fireEvent.click(keep);
     expect(setSetupKept).toHaveBeenLastCalledWith(false);
     await waitFor(() => expect(keep).toBeChecked());
+    vi.mocked(canKeepSetup).mockReturnValue(false);
+  });
+
+  it('goes through the setup again from a step, and says so when it can’t', async () => {
+    const onReload = vi.fn();
+    const { unmount } = render(<DebugConsole isOpen onClose={vi.fn()} status={[]} onReload={onReload} />);
+    expect(screen.queryByRole('group', { name: 'Set up again from' })).not.toBeInTheDocument();
+    unmount();
+    vi.mocked(canKeepSetup).mockReturnValue(true);
+    vi.mocked(setUpAgain).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    render(<DebugConsole isOpen onClose={vi.fn()} status={[]} onReload={onReload} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Spotify' }));
+    expect(screen.getByRole('button', { name: 'Phone' })).toBeDisabled();
+    expect(await screen.findByRole('alert')).toHaveTextContent('No answer, so nothing has changed.');
+    expect(onReload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Pick in Spotify' }));
+    expect(setUpAgain).toHaveBeenLastCalledWith('soloist_sign_in');
+    await waitFor(() => expect(onReload).toHaveBeenCalled());
     vi.mocked(canKeepSetup).mockReturnValue(false);
   });
 

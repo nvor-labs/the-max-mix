@@ -49,8 +49,10 @@ import { countdownApi, countdownServer } from './server';
 const SECRET_KEY = 'maxmix.deviceSecret';
 const DEVICE_ID_KEY = 'maxmix.deviceId';
 const DEVICE_ID_PATTERN = /^[\w-]{1,64}$/;
-// Set once the first-time setup wizard is done (components/setup/SetupWizard.tsx).
+// '1' once the first-time setup wizard is done (components/setup/SetupWizard.tsx), SETUP_AGAIN while a finished one is
+// gone through again from one of its steps (setUpAgain.ts).
 const SETUP_DONE_KEY = 'maxmix.setupDone';
+const SETUP_AGAIN = 'again';
 // The PKCE verifier of the first person's Spotify sign-in, from the kiosk's first setup report until they are signed
 // in: pairing reloads the page in between.
 const SETUP_VERIFIER_KEY = 'maxmix.setupVerifier';
@@ -339,7 +341,7 @@ export function pairingPageUrl(server: string, token: string, version = appVersi
  */
 export function needsSetup(): boolean {
   return (
-    isKiosk() && countdownServer() !== null && countdownApi() !== null && read(SETUP_DONE_KEY) === null && canStore()
+    isKiosk() && countdownServer() !== null && countdownApi() !== null && read(SETUP_DONE_KEY) !== '1' && canStore()
   );
 }
 
@@ -347,11 +349,11 @@ export function needsSetup(): boolean {
  * Takes the kiosk's word that this device finished its setup, when the app's own record of it is missing. Done restarts
  * the session a second after it is written, and Chromium can stop before it has written its storage out; without this,
  * the browser that came back showed the wizard until countdown-server said the setup was done. Resolves once the
- * kiosk has answered (or not), before the app is drawn.
+ * kiosk has answered (or not), before the app is drawn. Not while the setup is gone through again: it finished before.
  */
 export async function restoreSetupDone(): Promise<void> {
   const credentials = deviceCredentials();
-  if (!credentials || !needsSetup()) return;
+  if (!credentials || !needsSetup() || isSetupAgain()) return;
   if ((await kioskSetupDoneFor()) === credentials.deviceId) finishSetup();
 }
 
@@ -361,6 +363,20 @@ export function finishSetup(): void {
     localStorage.setItem(SETUP_DONE_KEY, '1');
   } catch {
     // Storage is unavailable: the wizard comes back at the next start, with every chapter ticked.
+  }
+}
+
+/** Whether a setup that was finished before is being gone through again (setUpAgain.ts). */
+export function isSetupAgain(): boolean {
+  return read(SETUP_DONE_KEY) === SETUP_AGAIN;
+}
+
+/** Has the next start open the wizard on a setup that was finished, until it is again. */
+export function reopenSetup(): void {
+  try {
+    localStorage.setItem(SETUP_DONE_KEY, SETUP_AGAIN);
+  } catch {
+    // Storage is unavailable, so the kiosk has no setup to go through (needsSetup).
   }
 }
 
@@ -379,10 +395,29 @@ export function forgetSetupVerifier(): void {
 }
 
 /**
+ * What the first person's Spotify sign-in asks for, with the challenge of the verifier the kiosk keeps for it: a new one
+ * the first time, the same one after.
+ */
+export async function setupSignInRequest(): Promise<NonNullable<SetupReport['spotify']>> {
+  let verifier = read(SETUP_VERIFIER_KEY);
+  let challenge: string;
+  if (verifier) {
+    challenge = await challengeFor(verifier);
+  } else {
+    ({ verifier, challenge } = await newVerifier());
+    try {
+      localStorage.setItem(SETUP_VERIFIER_KEY, verifier);
+    } catch {
+      // Storage is unavailable: the sign-in can't be finished after a reload, and the phone is asked to try again.
+    }
+  }
+  return { client_id: getClientId(), code_challenge: challenge, scope: SCOPES };
+}
+
+/**
  * The kiosk's first setup report: the name its Soloist goes by in Spotify (the kiosk's own, server/src/kiosk-name.ts),
- * so the owner's phone has it from the start; and what its first person's Spotify sign-in asks for, with the challenge
- * of the verifier it keeps (a new one the first time, the same one after), so the server can make that sign-in when the
- * phone gets there. Once someone is active on the kiosk (as on a Pi moved from stable to beta, whose people stay), no
+ * so the owner's phone has it from the start; and what its first person's Spotify sign-in asks for
+ * (setupSignInRequest), so the server can make that sign-in when the phone gets there. Once someone is active on the kiosk (as on a Pi moved from stable to beta, whose people stay), no
  * sign-in but that Spotify is signed in, and that their phone is paired when it is, so the phone skips those steps.
  * People who are signed in with nobody active (after Register again) skip nothing.
  */
@@ -396,19 +431,7 @@ export async function setupStart(): Promise<SetupReport> {
       ...(person.phoneAddress !== '' && { phone_paired: true })
     };
   }
-  let verifier = read(SETUP_VERIFIER_KEY);
-  let challenge: string;
-  if (verifier) {
-    challenge = await challengeFor(verifier);
-  } else {
-    ({ verifier, challenge } = await newVerifier());
-    try {
-      localStorage.setItem(SETUP_VERIFIER_KEY, verifier);
-    } catch {
-      // Storage is unavailable: the sign-in can't be finished after a reload, and the phone is asked to try again.
-    }
-  }
-  return { ...facts, spotify: { client_id: getClientId(), code_challenge: challenge, scope: SCOPES } };
+  return { ...facts, spotify: await setupSignInRequest() };
 }
 
 /**

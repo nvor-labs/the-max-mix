@@ -4,7 +4,7 @@ import fixture from '../../../vendor/countdown-api/src/countdown_api/fixtures/to
 import { peopleOnKiosk } from '../spotify/auth';
 import { getClientId } from '../spotify/settings';
 import { KIOSK_SERVICE } from '../utils/kioskService';
-import { deviceCredentials, finishSetup } from './registration';
+import { deviceCredentials, finishSetup, reopenSetup } from './registration';
 import type { KeptDevice } from './registration';
 
 const RUN = 'https://api.countdown.run';
@@ -13,11 +13,11 @@ const CONFIG = fixture.config as TouchscreenConfig;
 const BETA: KeptDevice = { deviceId: 'beta', secret: 'beta-secret', config: JSON.stringify(CONFIG) };
 const STABLE: KeptDevice = { deviceId: 'stable', secret: 'stable-secret', config: null };
 
-const people = (refreshToken: string) =>
+const people = (refreshToken: string, phoneAddress = '') =>
   JSON.stringify({
     clientId: getClientId(),
     activeId: 'max',
-    people: [{ spotifyId: 'max', name: 'Max', imageUrl: '', refreshToken, phoneAddress: '' }]
+    people: [{ spotifyId: 'max', name: 'Max', imageUrl: '', refreshToken, phoneAddress }]
   });
 
 /** The Pi's service with `state` kept, and countdown-server, which says of a secret it is asked about what `owns` does. */
@@ -90,6 +90,26 @@ describe('keeping the setup', () => {
     finishSetup();
     await vi.advanceTimersByTimeAsync(SAVE_EVERY_MS);
     expect(sent('/save').at(-1)).toEqual({ people: people('a-login'), devices: { [BUILD]: BETA, [RUN]: STABLE } });
+  });
+
+  it('keeps the phone someone had while they have none in a setup that isn’t finished, and puts it back', async () => {
+    const PHONE = '1C:3C:78:F2:61:1D';
+    const { sent } = pi({ people: people('a-login', PHONE) });
+    const { startTestSetup, restoreSetup, SAVE_EVERY_MS } = await page();
+    await startTestSetup(KIOSK_SERVICE);
+    store(BETA);
+    // Their sign-in was renewed since, and the phone is to be paired again.
+    localStorage.setItem('maxmix.people', people('a-newer-login'));
+    reopenSetup();
+    await vi.advanceTimersByTimeAsync(SAVE_EVERY_MS);
+    expect(sent('/save').at(-1)).toMatchObject({ people: people('a-newer-login', PHONE) });
+    await restoreSetup();
+    expect(peopleOnKiosk()).toMatchObject([{ name: 'Max', phoneAddress: PHONE }]);
+    // Unlinked in Settings, in a finished setup, it is not kept.
+    localStorage.setItem('maxmix.people', people('a-newer-login'));
+    finishSetup();
+    await vi.advanceTimersByTimeAsync(SAVE_EVERY_MS);
+    expect(sent('/save').at(-1)).toMatchObject({ people: people('a-newer-login') });
   });
 
   it('sends nothing while it is off, nor from another copy of the app than the Pi’s', async () => {

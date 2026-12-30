@@ -10,6 +10,7 @@ import {
   finishSetup,
   hasProductionIdentity,
   isSeedFromProdPending,
+  isSetupAgain,
   pairingPageUrl,
   pairingToken
 } from '../../countdown/registration';
@@ -409,8 +410,9 @@ export default function SetupWizard({
   // Claude beside the chapters after Wi-Fi, when the debug console says so (ClaudeGuide).
   const [isClaudeSetup] = useState(() => isKiosk() && getClaudeSetup());
   const [windowPage, setWindowPage] = useState<WindowPage>('closed');
-  // A Pi moved here from production (stable to beta), which has been through all of this there.
-  const [fromProduction] = useState(hasProductionIdentity);
+  // A Pi moved here from production (stable to beta), which has been through all of this there; not one that goes
+  // through it again to test it.
+  const [fromProduction] = useState(() => hasProductionIdentity() && !isSetupAgain());
   const [wifiDone, setWifiDone] = useState(registered);
   const { hold, isBeginning, isRestoring, isJoining, isLinking } = useRestore(wifiDone, onRestored);
   // A kiosk nobody owns yet opens on the welcome, which says what is coming; once owned (the page reloads on the way),
