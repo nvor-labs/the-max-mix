@@ -145,6 +145,7 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
   const soloistStops: true[] = [];
   const claudeTurns: Turn[] = [];
   const popups: string[] = [];
+  const claudeSetups: boolean[] = [];
   const lightCalls: unknown[] = [];
   const lightListeners = new Set<(status: LightsStatus) => void>();
   const routed: Choice[][] = [];
@@ -289,6 +290,10 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
       return Promise.resolve(zone === 'Mars/Olympus_Mons' ? 'unknown' : 'changed');
     },
     setupDone: () => Promise.resolve(finishedDevices.at(-1) ?? null),
+    setClaudeSetup: isOn => {
+      claudeSetups.push(isOn);
+      return Promise.resolve();
+    },
     soloist: request => {
       soloistRequests.push(request);
       return Promise.resolve(request.person === 'no-key-person' ? 'no-key' : 'playing');
@@ -410,6 +415,7 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
     soloistRequests,
     claudeTurns,
     popups,
+    claudeSetups,
     soloistStops,
     lightCalls,
     lightListeners,
@@ -683,6 +689,17 @@ describe('POST /claude/turn', () => {
     const elsewhere = await post(base, '/claude/turn', { origin: 'https://evil.example', body: device });
     expect(elsewhere.status).toBe(403);
     expect(claudeTurns).toEqual([]);
+  });
+});
+
+describe('POST /setup/claude', () => {
+  it('keeps whether Claude guides the setup, and nothing else', async () => {
+    const { deps, claudeSetups } = fakes();
+    const base = await start(deps);
+    expect((await post(base, '/setup/claude', { body: { on: true } })).status).toBe(204);
+    expect((await post(base, '/setup/claude', { body: { on: false } })).status).toBe(204);
+    expect((await post(base, '/setup/claude', { body: { on: 'yes' } })).status).toBe(400);
+    expect(claudeSetups).toEqual([true, false]);
   });
 });
 

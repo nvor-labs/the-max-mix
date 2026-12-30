@@ -465,7 +465,8 @@ const KEPT = {
   [DATA_PATHS.hostname]: 'kitchen\n',
   [DATA_PATHS.kioskEnv]: 'KIOSK_VIDEO_MODE=1280x800@60\n',
   [DATA_PATHS.ownConfig]: 'dtoverlay=vc4-kms-dsi-waveshare-panel,10_1_inch,dsi0\n',
-  [DATA_PATHS.kioskName]: 'The Max Mix 4\n'
+  [DATA_PATHS.kioskName]: 'The Max Mix 4\n',
+  [DATA_PATHS.claudeSetup]: 'on\n'
 };
 const WIPED = {
   [DATA_PATHS.machineId]: '0123456789abcdef0123456789abcdef\n',

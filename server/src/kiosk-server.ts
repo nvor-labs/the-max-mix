@@ -5,6 +5,7 @@
 import { homedir, networkInterfaces } from 'node:os';
 import path from 'node:path';
 import { lanAddress } from './address.ts';
+import { CLAUDE_SETUP_FILE } from './claude-setup.ts';
 import { useJournalPriorities } from './journal.ts';
 import { KIOSK_NAME } from './kiosk-name.ts';
 import { Nmcli } from './nmcli.ts';
@@ -87,6 +88,7 @@ if (process.argv[2] === 'watch') {
     healthReportedFile: path.join(stateHome, 'the-max-mix', 'health-reported'),
     healthErrorsFile: path.join(stateHome, 'the-max-mix', 'health-errors-sent'),
     setupDoneFile: path.join(stateHome, 'the-max-mix', 'setup-done.json'),
+    claudeSetupFile: CLAUDE_SETUP_FILE,
     kioskName: KIOSK_NAME,
     onShutdown: stop => {
       stops.push(stop);

@@ -83,6 +83,18 @@ describe('appFiles', () => {
     expect((await appFiles(current)('/'))?.body.toString()).not.toContain('kiosk-name');
   });
 
+  it('says in the page whether Claude guides the setup, as it is by then', async () => {
+    const { folder, current } = await release();
+    await writeFile(path.join(folder, 'index.html'), '<html><head></head></html>');
+    let isOn = false;
+    const files = appFiles(current, undefined, () => Promise.resolve(isOn));
+    expect((await files('/'))?.body.toString()).toBe('<html><head></head></html>');
+    isOn = true;
+    expect((await files('/'))?.body.toString()).toBe(
+      '<html><head><meta name="claude-setup" content="on" /></head></html>'
+    );
+  });
+
   it('serves nothing without a folder', async () => {
     expect(await appFiles('')('/')).toBeNull();
     expect(await appFiles('/nowhere/at/all')('/')).toBeNull();
