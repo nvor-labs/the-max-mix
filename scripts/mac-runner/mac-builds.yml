@@ -1,0 +1,25 @@
+name: Max Mix image
+
+# Goes in the private repository nvor-labs/mac-builds as .github/workflows/max-mix-image.yml (see the-max-mix's
+# scripts/mac-runner/README.md). Builds the kiosk's image as the-max-mix's own check build does, on the Mac mini's runner:
+# signed with a throwaway key, checked and published nowhere.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: The branch, tag or commit of the-max-mix to build. Its code runs as root on the runner
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    uses: nvor-labs/the-max-mix/.github/workflows/bundle.yml@main
+    with:
+      ref: ${{ inputs.ref }}
+      runner: mac-mini
+      base-cache: /var/cache/the-max-mix
+      channel: check
+      sign: false

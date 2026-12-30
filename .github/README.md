@@ -51,6 +51,9 @@ a throwaway key, tries `promote.yml`'s steps on it (the stable bundle and the ca
 reach the Pis only through `release.yml` and `promote.yml`. Only the build on `main` saves the base layer's cache, which
 pull requests and `release.yml` read: a pull request or tag that misses it builds the layer without saving.
 
+`bundle.yml` can also run on a Mac mini at home, by hand and from a private repository only: see
+[scripts/mac-runner](../scripts/mac-runner/README.md). No workflow in this repository may use that runner.
+
 The Actions cache holds 10 GB per repository, and a pull request's caches can only be read by that pull request, so
 the large caches (the base layer and `node_modules`) are saved only on `main`, and pull requests read those.
 `pr-screenshots-cleanup.yml` also deletes a pull request's own caches when it closes.

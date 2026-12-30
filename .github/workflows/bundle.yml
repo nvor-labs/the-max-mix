@@ -9,6 +9,9 @@ name: Build bundle
 # Fast on purpose: the slow part, Raspberry Pi OS with image/packages.txt installed, is a cached base layer rebuilt only
 # when its inputs change or once a week, on GitHub's arm64 runners (no QEMU). The web app and kiosk-server are built in
 # their own job and dropped in; nothing is compiled in the chroot.
+#
+# The private repository nvor-labs/mac-builds calls it too, for a check build on a runner of our own
+# (scripts/mac-runner/README.md), so the checkouts name this repository, and runner and base-cache say where it runs.
 on:
   workflow_call:
     inputs:
@@ -30,6 +33,21 @@ on:
         description: Sign with OpenBao's key and upload the bundle to the channel's release; else a throwaway key
         required: true
         type: boolean
+      ref:
+        description: The branch, tag or commit to build; the caller's own when empty (from another repository, main)
+        required: false
+        type: string
+        default: ''
+      runner:
+        description: The label of the arm64 runner that builds the bundle
+        required: false
+        type: string
+        default: ubuntu-26.04-arm
+      base-cache:
+        description: A folder on the runner that keeps the base layers between jobs; GitHub's cache when empty
+        required: false
+        type: string
+        default: ''
 
 # No workflow-wide permissions: the bundle job takes its caller's (see there), and the artefacts job only reads.
 jobs:
@@ -41,6 +59,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          repository: nvor-labs/the-max-mix
+          ref: ${{ inputs.ref }}
           persist-credentials: false
           submodules: true
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -85,7 +105,7 @@ jobs:
 
   bundle:
     needs: artefacts
-    runs-on: ubuntu-26.04-arm
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 40
     # No permissions of its own, so it has exactly what its caller grants: release.yml grants id-token: write (GitHub's
     # OIDC token, to log in to OpenBao) and contents: write (for the upload step), image.yml only contents: read. As in
@@ -93,6 +113,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          repository: nvor-labs/the-max-mix
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       # The runner's own package lists usually still have these, so `apt-get update` runs only when they do not. Nor
       # does needrestart look for services to restart on a runner that is thrown away.
@@ -109,21 +131,43 @@ jobs:
       # Actions cache and push out everything else.
       - name: Find Raspberry Pi OS
         id: upstream
+        env:
+          INPUTS: ${{ hashFiles('image/packages.txt', 'image/rootfs/etc/apt/**', 'image/build.sh') }}
         run: |
           image/build.sh upstream > "$RUNNER_TEMP/upstream.json"
-          echo "sha=$(jq -r .os.extract_sha256 "$RUNNER_TEMP/upstream.json")" >> "$GITHUB_OUTPUT"
-          echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+          sha=$(jq -r .os.extract_sha256 "$RUNNER_TEMP/upstream.json")
+          echo "key=image-base-$sha-$(date -u +%G-%V)-$INPUTS" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: base
+        if: inputs.base-cache == ''
         with:
           path: ${{ runner.temp }}/base
-          key: >-
-            image-base-${{ steps.upstream.outputs.sha }}-${{ steps.upstream.outputs.week }}-${{
-            hashFiles('image/packages.txt', 'image/rootfs/etc/apt/**', 'image/build.sh') }}
+          key: ${{ steps.upstream.outputs.key }}
+      - name: Look for a kept base layer
+        id: kept
+        if: inputs.base-cache != ''
+        env:
+          KEPT: ${{ inputs.base-cache }}/${{ steps.upstream.outputs.key }}
+        run: |
+          if [[ -d $KEPT ]]; then
+            ln -s "$KEPT" "$RUNNER_TEMP/base"
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Build the base layer
-        if: steps.base.outputs.cache-hit != 'true'
+        if: steps.base.outputs.cache-hit != 'true' && steps.kept.outputs.hit != 'true'
         run: sudo image/build.sh base "$RUNNER_TEMP/upstream.json" "$RUNNER_TEMP/base"
-      - if: github.ref == 'refs/heads/main' && steps.base.outputs.cache-hit != 'true'
+      # Moved there only once it is whole, in place of the layers before it.
+      - name: Keep the base layer
+        if: inputs.base-cache != '' && steps.kept.outputs.hit != 'true'
+        env:
+          CACHE: ${{ inputs.base-cache }}
+          KEPT: ${{ inputs.base-cache }}/${{ steps.upstream.outputs.key }}
+        run: |
+          sudo mkdir -p "$CACHE"
+          sudo find "$CACHE" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+          sudo mv "$RUNNER_TEMP/base" "$KEPT"
+          ln -s "$KEPT" "$RUNNER_TEMP/base"
+      - if: inputs.base-cache == '' && github.ref == 'refs/heads/main' && steps.base.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/base
@@ -261,3 +305,7 @@ jobs:
             sudo mv "$RUNNER_TEMP/out/the-max-mix.$kind" "$RUNNER_TEMP/out/$stem.$kind"
           done
           scripts/upload-release-assets.sh "$TAG" "$RUNNER_TEMP/out/$stem".*
+      # The build's folders are root's, and a runner that keeps its disk cannot empty them itself before its next job.
+      - name: Remove the build
+        if: always() && inputs.base-cache != ''
+        run: sudo find "$RUNNER_TEMP" -mindepth 1 -maxdepth 1 -user root -exec rm -rf {} +
