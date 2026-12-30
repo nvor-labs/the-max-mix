@@ -165,9 +165,11 @@ function keptConfig(): TouchscreenConfig | null {
 
 /**
  * Saves the kept config to the server for the device the kiosk now is; with `keepsPlace` (this run is past Location),
- * not over a place set in this run. False when the server can't be reached, for another try.
+ * not over a place set in this run. False when the server can't be reached, or not for all of it, for another try.
  */
 export async function restoreConfig(keepsPlace: boolean): Promise<boolean> {
   const config = keptConfig();
-  return config === null || (await copyConfig(config, 'the kept', keepsPlace)) !== null;
+  if (config === null) return true;
+  const copied = await copyConfig(config, 'the kept', keepsPlace);
+  return copied?.isWhole === true;
 }

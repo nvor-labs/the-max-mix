@@ -34,7 +34,7 @@ async function pi() {
   const performed: Action[] = [];
   const wifi = {
     joined: vi.fn(() => Promise.resolve(HOME)),
-    address: vi.fn<() => string | null>(() => 'an address'),
+    isOffline: vi.fn(() => false),
     connect: vi.fn<(request: ConnectRequest) => Promise<ConnectResult>>(() => Promise.resolve({ ok: true }))
   };
   const stopSoloist = vi.fn(() => Promise.resolve());
@@ -166,7 +166,7 @@ describe('testSetup', () => {
     expect(performed).toContain('bonds-save');
 
     await wipe();
-    wifi.address.mockReturnValue(null);
+    wifi.isOffline.mockReturnValue(true);
     const after = start();
     expect((await after.state()).restoring).toBe(false);
     expect(await after.restore()).toBe(true);
@@ -201,6 +201,16 @@ describe('testSetup', () => {
     expect(stopSoloist).not.toHaveBeenCalled();
     expect(await readFile(session('max', 'credentials.json'), 'utf8')).toBe('a newer session');
     expect((await registryFile(files.registryFile).read())?.deviceId).toBe('this-run');
+  });
+
+  it('keeps the Soloist key fetched before it was switched on, as Soloist asks for it only when it starts', async () => {
+    const { start, wipe } = await pi();
+    const before = start();
+    await before.keys.remember('a-key');
+    await before.setOn(true);
+    await before.save({ people: PEOPLE });
+    await wipe();
+    expect(await start().keys.recall()).toBe('a-key');
   });
 
   it('puts back the session of someone signed out since, as by Register again', async () => {
@@ -240,7 +250,7 @@ describe('testSetup', () => {
     await setup.setOn(true);
     await setup.save({ people: PEOPLE });
     const joining = Promise.withResolvers<ConnectResult>();
-    wifi.address.mockReturnValue(null);
+    wifi.isOffline.mockReturnValue(true);
     wifi.connect.mockReturnValue(joining.promise);
     await setup.restore();
     expect((await setup.state()).joining).toBe(true);

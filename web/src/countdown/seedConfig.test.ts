@@ -252,4 +252,21 @@ describe('copyConfig', () => {
     expect(cachedDeviceConfig()?.notice_board.postcode).toBe('0150');
     expect(sections(server)).toEqual(['clock_format', 'weather', 'notice_board']);
   });
+
+  it('says when the server stopped answering halfway, and saves only what is left the next time', async () => {
+    movedFromProduction();
+    const server = devServer();
+    const answer = server.fetch.getMockImplementation();
+    let calls = 0;
+    server.fetch.mockImplementation((input, init) => {
+      calls += 1;
+      if (calls === 3) return Promise.reject(new TypeError('offline'));
+      return answer ? answer(input, init) : Promise.reject(new Error('no server'));
+    });
+    vi.spyOn(console, 'warn').mockReturnValue();
+    expect(await copyConfig(KEPT, 'the kept')).toMatchObject({ isWhole: false });
+    expect(sections(server)).toEqual(['clock_format']);
+    expect(await copyConfig(KEPT, 'the kept')).toMatchObject({ isWhole: true });
+    expect(sections(server)).toEqual(['clock_format', 'weather']);
+  });
 });

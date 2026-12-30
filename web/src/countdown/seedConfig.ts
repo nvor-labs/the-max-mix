@@ -68,8 +68,9 @@ async function readConfig(client: Client): Promise<{ config: TouchscreenConfig; 
 const PLACE_SECTIONS = new Set<SeedSection>(['arrivals', 'weather', 'notice_board']);
 
 /**
- * Saves `config`'s sections to this server as the kiosk's own, and answers the config as the server then has it; null
- * when it can't be read, so nothing was saved. A section the server refuses is left as it was. With `keepsPlace`, a
+ * Saves `config`'s sections to this server as the kiosk's own, and answers the config as the server then has it, and
+ * whether it answered every save (`isWhole`); null when it can't be read, so nothing was saved. A section the server
+ * refuses is left as it was. With `keepsPlace`, a
  * server that has the kiosk's postcode keeps it, and the weather's place and the stops with it. `whose` names the
  * config in the log.
  */
@@ -77,11 +78,12 @@ export async function copyConfig(
   config: TouchscreenConfig,
   whose: string,
   keepsPlace = false
-): Promise<TouchscreenConfig | null> {
+): Promise<{ config: TouchscreenConfig; isWhole: boolean } | null> {
   const client = serverClient();
   const read = client && (await readConfig(client));
   if (!read) return null;
   let { config: current, version } = read;
+  let isWhole = true;
   const isPlaceKept = keepsPlace && current.notice_board.postcode !== null;
   for (const section of SEED_SECTIONS) {
     if (isSkipped(section, config, current) || (isPlaceKept && PLACE_SECTIONS.has(section))) continue;
@@ -105,11 +107,12 @@ export async function copyConfig(
         console.warn(`The server refused ${whose} ${section} (${response.status})`);
       }
     } catch (error) {
+      isWhole = false;
       console.warn(`The server did not answer ${whose} ${section}`, error);
     }
   }
   cacheDeviceConfig(current);
-  return current;
+  return { config: current, isWhole };
 }
 
 async function seed(): Promise<TouchscreenConfig | null> {
@@ -123,7 +126,7 @@ async function seed(): Promise<TouchscreenConfig | null> {
   const copied = await copyConfig(production, 'production’s');
   // The server can't be reached: the copy is still to be made, at the next start.
   if (copied) clearSeedFromProdPending();
-  return copied;
+  return copied?.config ?? null;
 }
 
 let inFlight: Promise<TouchscreenConfig | null> | null = null;

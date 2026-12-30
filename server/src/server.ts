@@ -223,7 +223,14 @@ export function serveSpeakers(
     registryFile: deps.registryFile,
     phonesFile: deps.phonesFile,
     soloistStateDir: deps.soloistStateDir,
-    wifi: { joined: deps.joinedWifi, address: deps.wifi.address, connect: deps.wifi.connect },
+    wifi: {
+      joined: deps.joinedWifi,
+      isOffline: () => deps.wifi.address() === null || isHotspotUp(),
+      connect: async request => {
+        if (isHotspotUp()) await hotspot.stop();
+        return deps.wifi.connect(request);
+      }
+    },
     stopSoloist: () => soloistPlayer.stop(),
     perform
   });
@@ -249,10 +256,10 @@ export function serveSpeakers(
     scan: () => deps.wifi.scan(),
     connect: request => deps.wifi.connect(request)
   });
+  const isHotspotUp = () => ['running', 'connected'].includes(hotspot.status().state);
   deps.onShutdown?.(async () => {
     tabletStream.close();
-    const { state } = hotspot.status();
-    if (state === 'running' || state === 'connected') await hotspot.stop();
+    if (isHotspotUp()) await hotspot.stop();
   });
   const streamUrl = () => {
     const address = streamAddress();

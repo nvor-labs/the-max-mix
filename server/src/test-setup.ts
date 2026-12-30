@@ -262,7 +262,8 @@ interface Options {
   wifi: {
     /** The network the Pi is on, with its password (Nmcli.joined). */
     joined: () => Promise<ConnectRequest | null>;
-    address: () => string | null;
+    /** Whether it is on no network, or runs the setup hotspot, which `connect` ends. */
+    isOffline: () => boolean;
     connect: (request: ConnectRequest) => Promise<ConnectResult>;
   };
   stopSoloist: () => Promise<void>;
@@ -290,6 +291,8 @@ export function testSetup({
   const folderOf = (person: string) => path.join(soloistStateDir, 'people', person);
   let isJoining = false;
   let keptBonds = '';
+  // Held while the switch is off too: Soloist asks for its key only as it starts, which may be long before.
+  let fetchedKey: string | null = null;
 
   // One change of the file at a time: each starts from what the last one left.
   let changing: Promise<unknown> = Promise.resolve();
@@ -349,6 +352,7 @@ export function testSetup({
     return {
       wifi: joined,
       phones,
+      soloistKey: fetchedKey,
       sessions: Object.fromEntries(sessions.filter(session => session !== null)),
       ...(identity && { devices: { [REGISTRY_API]: { ...identity, config: null } } })
     };
@@ -403,7 +407,7 @@ export function testSetup({
     await attempt('the phones', () => restorePhones(saved));
     await attempt('the Soloist sessions', () => restoreSessions(saved));
     await attempt('the Bluetooth keys', () => perform('bonds-restore'));
-    if (!isJoining && saved.wifi && wifi.address() === null) void join(saved.wifi);
+    if (!isJoining && saved.wifi && wifi.isOffline()) void join(saved.wifi);
     return true;
   };
 
@@ -446,7 +450,10 @@ export function testSetup({
       signedInPeople.delete(person);
     },
     keys: {
-      remember: key => inTurn(() => keep({ soloistKey: key })),
+      remember: key => {
+        fetchedKey = key;
+        return inTurn(() => keep({ soloistKey: key }));
+      },
       recall: async () => (await read())?.soloistKey ?? null
     }
   };
