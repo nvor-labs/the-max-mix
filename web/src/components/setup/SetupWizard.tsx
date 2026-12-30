@@ -127,7 +127,8 @@ function SpotifySignIn({ signIn }: Readonly<{ signIn: ServerSignIn | undefined }
  * A chapter done on the phone, which was sent on to it from the one before (Spotify, the Soloist key, Location): what
  * happens there (for Location, only to go back to the wizard there, as they left it for Spotify), and that the kiosk
  * is waiting (or `children`, what can be done here instead). The setup code is not shown again, as if it had to be
- * scanned again; it is behind a small line at the bottom, for whoever lost the page on their phone.
+ * scanned again; it is behind a small line at the bottom, for whoever lost the page on their phone, and `children` stay
+ * under it.
  */
 function OnPhone({
   lead,
@@ -136,14 +137,12 @@ function OnPhone({
 }: Readonly<{ lead: string; address: string | null; children?: ReactNode }>) {
   const t = useT();
   const [isShowingCode, setIsShowingCode] = useState(false);
+  const isCodeShown = isShowingCode && address !== null;
   return (
     <div className="setup-wizard-center">
       <p className="setup-wizard-lead">{lead}</p>
-      {isShowingCode && address ? (
-        <QrCode text={address} className="setup-wizard-code" label={t('pairing.code')} />
-      ) : (
-        (children ?? <LoaderCircle className="w-10 h-10 animate-spin text-accent" aria-hidden="true" />)
-      )}
+      {isCodeShown && <QrCode text={address} className="setup-wizard-code" label={t('pairing.code')} />}
+      {children ?? (!isCodeShown && <LoaderCircle className="w-10 h-10 animate-spin text-accent" aria-hidden="true" />)}
       {!isShowingCode && (
         <button type="button" className="setup-wizard-other" onClick={() => setIsShowingCode(true)}>
           {t('setup.show_code')}
@@ -517,11 +516,19 @@ export default function SetupWizard({
     onFinished();
   }, [wasDone, onFinished]);
 
+  // Gone through again from Spotify (countdown/setUpAgain.ts), the setup starts with Account's code: the phone needs the
+  // wizard open for Spotify, and scanning tells the server which release's. The kiosk isn't told of the scan, as it has
+  // its owner already, so they tap Continue, unless their phone is at Spotify's sign-in first.
+  const [isScanningAgain, setIsScanningAgain] = useState(() => isSetupAgain() && !isRestoring);
+  const isBackOnAccount =
+    isScanningAgain && step === 'spotify' && person === undefined && status?.spotify_sign_in === undefined;
+
   let current: Chapter;
   let done: Record<Chapter, boolean>;
   let needsNetwork: boolean;
   if (step) {
-    const at = step === 'done' ? CHAPTERS.length : CHAPTERS.indexOf(STEP_CHAPTERS[step]);
+    const stepChapter = isBackOnAccount ? 'account' : STEP_CHAPTERS[step];
+    const at = step === 'done' ? CHAPTERS.length : CHAPTERS.indexOf(stepChapter);
     const isDone = (chapter: Chapter) => (chapter === 'wifi' ? wifiDone : CHAPTERS.indexOf(chapter) < at);
     done = {
       wifi: isDone('wifi'),
@@ -531,7 +538,7 @@ export default function SetupWizard({
       location: isDone('location'),
       presence: isDone('presence')
     };
-    current = wifiDone ? STEP_CHAPTERS[step] : 'wifi';
+    current = wifiDone ? stepChapter : 'wifi';
     needsNetwork = step !== 'presence' && step !== 'done';
   } else {
     // Nobody owns the kiosk yet, or the server hasn't said where the setup stands: the kiosk goes by its own word,
@@ -690,6 +697,15 @@ export default function SetupWizard({
           <QrCode text={address} className="setup-wizard-code" label={t('pairing.code')} />
         ) : (
           <LoaderCircle className="w-10 h-10 animate-spin text-accent" aria-hidden="true" />
+        )}
+        {isBackOnAccount && (
+          <button
+            type="button"
+            className="button search-dialog-confirm setup-wizard-button"
+            onClick={() => setIsScanningAgain(false)}
+          >
+            {t('common.continue')}
+          </button>
         )}
       </div>
     );

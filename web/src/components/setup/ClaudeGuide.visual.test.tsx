@@ -3,6 +3,7 @@ import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 import { answerFetches, boxOf, expectNoSideScroll, expectTouchTargets } from '../../test/visual';
 import { stubRuntimeConfig } from '../../config/runtimeConfig';
+import { reopenSetup } from '../../countdown/registration';
 import { setClaudeSetup } from '../../utils/claudeSetup';
 import ClaudeGuide from './ClaudeGuide';
 import SetupWizard from './SetupWizard';
@@ -16,6 +17,7 @@ const REPLY = {
 describe('ClaudeGuide', () => {
   afterEach(() => {
     history.replaceState(null, '', location.pathname);
+    localStorage.clear();
     vi.restoreAllMocks();
   });
 
@@ -61,6 +63,36 @@ describe('ClaudeGuide', () => {
     }
     expectTouchTargets(guide.element());
     expectNoSideScroll();
+  });
+
+  it.each([
+    [1280, 800],
+    [1024, 600]
+  ])('leaves Continue under the code to scan again whole at %i x %i, clear of him', async (width, height) => {
+    await page.viewport(width, height);
+    history.replaceState(null, '', '?kiosk=1');
+    setClaudeSetup(true);
+    stubRuntimeConfig('countdownServer', 'https://app.countdown.build');
+    stubRuntimeConfig('countdownApi', 'https://api.countdown.build');
+    // Owned, and gone through again from Spotify with nobody signed in.
+    localStorage.setItem('maxmix.deviceSecret', 'a-secret');
+    localStorage.setItem('maxmix.deviceId', '0a1b2c3d4e5f');
+    reopenSetup();
+    answerFetches(request => {
+      if (request.url().endsWith('/claude/turn')) return { json: REPLY };
+      return request.url().endsWith('/api/devices/setup') ? { json: { step: 'spotify' } } : null;
+    });
+    const screen = await render(<SetupWizard onFinished={() => {}} />);
+    const bubble = screen.getByRole('complementary', { name: 'Claude' }).getByRole('status');
+    await expect.element(bubble).toHaveTextContent(REPLY.say);
+    const picture = screen.getByRole('img', { name: /QR code/ });
+    await expect.element(picture).toBeVisible();
+    const button = boxOf(screen.getByRole('button', { name: 'Continue' }));
+    expect(button.top).toBeGreaterThanOrEqual(boxOf(picture).bottom);
+    expect(button.bottom).toBeLessThanOrEqual(height);
+    expect(boxOf(picture).top).toBeGreaterThanOrEqual(boxOf(screen.getByText('Scan to proceed.')).bottom);
+    expect(boxOf(screen.getByText('Scan to proceed.')).top).toBeGreaterThanOrEqual(0);
+    expect(boxOf(bubble).left).toBeGreaterThanOrEqual(button.right);
   });
 
   it('says it all in the top half beside a window, whose keyboard covers the bottom half', async () => {
