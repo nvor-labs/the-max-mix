@@ -34,7 +34,7 @@ const formatAndLintData = (files: string[]) => {
 const tasks = {
   '{*.{js,mjs,ts},{web,scripts,e2e,server,shared}/**/*.{js,mjs,mts,ts,tsx}}': [prettier, lint],
   // The same files as `npm run lint:shell`.
-  '{scripts/pack-wizard.sh,scripts/upload-release-assets.sh,image/build.sh,image/rootfs/usr/local/lib/the-max-mix/*,image/rootfs/usr/local/bin/kiosk-*,image/rootfs/usr/local/sbin/*,image/rootfs/etc/profile.d/*,image/rootfs/etc/NetworkManager/dispatcher.d/*}':
+  '{scripts/pack-wizard.sh,scripts/upload-release-assets.sh,scripts/mac-runner/*.sh,image/build.sh,image/rootfs/usr/local/lib/the-max-mix/*,image/rootfs/usr/local/bin/kiosk-*,image/rootfs/usr/local/sbin/*,image/rootfs/etc/profile.d/*,image/rootfs/etc/NetworkManager/dispatcher.d/*}':
     shellcheck,
   // --no-globs: only the staged files, not every Markdown file .markdownlint-cli2.jsonc's globs name, so a file that is
   // not part of the commit (an untracked note, say) cannot fail it.
