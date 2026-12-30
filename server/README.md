@@ -206,8 +206,8 @@ talks is in [brief.md](src/claude/brief.md). The wizard under him is the ordinar
   and a profile that is deleted when it closes, so nobody's sign-in stays on the kiosk. It opens the page a phone is
   handed otherwise, then, still signed in, Spotify's page for the Soloist key, and nothing else. Claude is shown what is in it beside the screen, each time its page changes. labwc
   gives it its place, a title bar and a cross ([rc.xml](../image/rootfs/etc/the-max-mix/labwc/rc.xml)), and squeekboard, a
-  keyboard for any window, runs while it is open. It closes once the kiosk has its Soloist key, at the cross, or half a
-  minute after the app last asked after it.
+  keyboard for any window, runs while it is open. Its pages keep the screen on, as the app does. It closes once the kiosk
+  has its Soloist key, at the cross, or half a minute after the app last asked after it.
 - **The Soloist key** (`soloist-key.ts`). While the window is on Spotify's dashboard, the app has the service look for the
   key there, in the page's "Your API key" section or as copied by its own Copy button, and save it on countdown-server
   as the kiosk. Spotify names no format for a key, so any whole one is taken; one shown in part is not, which the journal
