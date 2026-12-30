@@ -9,12 +9,14 @@ import {
   SAVED,
   SAVED_AT_ONCE,
   SPOTIFY_TARGET,
+  SPOTIFY_TARGET_WITH_EMAIL,
   SPOTIFY_WAITING,
   WALWORTH,
   WIZARD_DEVICE as DEVICE
 } from '../../../e2e/fake-wizard';
 import {
   findPostcode,
+  leaveSpotifyLogin,
   locationInUs,
   postcodesNear,
   readStatus,
@@ -109,7 +111,7 @@ describe("the wizard's calls to countdown-server", () => {
 
   it("asks for the Spotify sign-in to go to, and takes only an address on the server's own site", async () => {
     const fetched = answer(200, SPOTIFY_TARGET);
-    expect(await spotifySignIn(DEVICE)).toBe(SPOTIFY_TARGET.url);
+    expect(await spotifySignIn(DEVICE)).toEqual(SPOTIFY_TARGET);
     const { origin, path, init, headers, body } = sent(fetched);
     // The contract's client, on the site the wizard is served from, as the owner.
     expect(origin).toBe(location.origin);
@@ -119,6 +121,8 @@ describe("the wizard's calls to countdown-server", () => {
     expect(headers.get('Accept')).toBe('application/json');
     expect(headers.has('Authorization')).toBe(false);
     expect(body).toEqual({});
+    answer(200, SPOTIFY_TARGET_WITH_EMAIL);
+    expect(await spotifySignIn(DEVICE)).toEqual(SPOTIFY_TARGET_WITH_EMAIL);
     answer(200, SPOTIFY_WAITING);
     expect(await spotifySignIn(DEVICE)).toBeNull();
     refuse('not_at_step');
@@ -131,6 +135,19 @@ describe("the wizard's calls to countdown-server", () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('<html>', { status: 200 }));
     expect(await spotifySignIn(DEVICE)).toBeNull();
     expect(goTo).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['email', 'ada@example.com'],
+    ['code', '492057']
+  ] as const)('leaves the Spotify %s for the touchscreen, and says how that went', async (kind, typed) => {
+    const fetched = answer(204);
+    expect(await leaveSpotifyLogin(DEVICE, kind, typed)).toBe('saved');
+    expect(sent(fetched)).toMatchObject({ path: `${BASE}/spotify/login-${kind}`, body: { [kind]: typed } });
+    refuse('invalid');
+    expect(await leaveSpotifyLogin(DEVICE, kind, typed)).toBe('invalid');
+    answer(500);
+    expect(await leaveSpotifyLogin(DEVICE, kind, typed)).toBe('failed');
   });
 
   it('saves a Soloist key, and says how that went', async () => {

@@ -27,6 +27,7 @@ const wizard = wizardJson as unknown as {
   device_id: string;
   wizard_ready: SetupWizardStatus & { url: string };
   spotify_target: SetupSpotifyTarget;
+  spotify_target_with_email: SetupSpotifyTarget;
   spotify_waiting: SetupSpotifyTarget;
   located: SetupLocated;
   london_stops: SetupPostcodeAnswer;
@@ -48,8 +49,9 @@ export const WIZARD_DEVICE = wizard.device_id;
 /** The wizard's address on the settings site for it, as GET …/setup/wizard answers once its bundle is there. */
 export const WIZARD_PATH = wizard.wizard_ready.url;
 
-/** POST …/spotify: somewhere to go, and nowhere yet. */
+/** POST …/spotify: somewhere to go, the same with the owner's email, and nowhere yet. */
 export const SPOTIFY_TARGET = wizard.spotify_target;
+export const SPOTIFY_TARGET_WITH_EMAIL = wizard.spotify_target_with_email;
 export const SPOTIFY_WAITING = wizard.spotify_waiting;
 
 /** Where the phone is: Walworth, London. */

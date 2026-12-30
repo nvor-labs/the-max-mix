@@ -73,4 +73,22 @@ describe('ClaudeGuide', () => {
       expect(boxOf(screen.getByRole('button', { name })).bottom).toBeLessThanOrEqual(400);
     }
   });
+
+  // The window's keyboard covers the bottom half there too.
+  it.each([
+    [1280, 800],
+    [1024, 600]
+  ])('has the number keys in the top half beside a window at %i x %i, big enough to tap', async (width, height) => {
+    await page.viewport(width, height);
+    stubRuntimeConfig('countdownApi', 'https://api.countdown.build');
+    answerFetches(request => (request.url().endsWith('/claude/turn') ? { json: REPLY } : null));
+    const screen = await render(<ClaudeGuide scene="a window" isNew={false} isBesideWindow isCodeWanted />);
+    await screen.getByRole('button', { name: 'Type the code here' }).click();
+    const keys = screen.getByRole('group', { name: 'Number keys' });
+    expect(boxOf(keys).bottom).toBeLessThanOrEqual(height / 2);
+    // The window leaves the right of the screen, from 68% of it, to him.
+    expect(boxOf(keys).left).toBeGreaterThanOrEqual(width * 0.68);
+    expectTouchTargets(keys.element());
+    expect(boxOf(keys).right).toBeLessThanOrEqual(width);
+  });
 });

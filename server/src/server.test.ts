@@ -147,6 +147,8 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
   const soloistForgets: string[] = [];
   const claudeTurns: Turn[] = [];
   const popups: string[] = [];
+  const codeKeys: string[] = [];
+  const takenLogins: unknown[] = [];
   const savedKeys: [device: object, key: string][] = [];
   const claudeSetups: boolean[] = [];
   const testSetupCalls: unknown[] = [];
@@ -349,7 +351,16 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
       status: () =>
         Promise.resolve(popups.length > 0 ? { url: 'https://accounts.spotify.com/login', title: 'Log in' } : null),
       soloistKey: () => Promise.resolve(popups.includes(SOLOIST_KEY_PAGE) ? 'spak_the-key' : null),
-      soloistKeyInBackground: () => Promise.resolve(popups.length > 0 ? 'spak_the-key' : null)
+      soloistKeyInBackground: () => Promise.resolve(popups.length > 0 ? 'spak_the-key' : null),
+      typeSpotifyLogin: async take => ({ box: 'code', typed: popups.length > 0 && (await take('code')) !== null }),
+      pressSpotifyCodeKey: key => {
+        if (popups.length > 0) codeKeys.push(key);
+        return Promise.resolve(popups.length > 0);
+      }
+    },
+    takeSpotifyLogin: (device, kind) => {
+      takenLogins.push([device, kind]);
+      return Promise.resolve('492057');
     },
     saveSoloistKey: (device, key) => {
       savedKeys.push([device, key]);
@@ -448,6 +459,8 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
     soloistRequests,
     claudeTurns,
     popups,
+    codeKeys,
+    takenLogins,
     savedKeys,
     claudeSetups,
     testSetupCalls,
@@ -840,6 +853,33 @@ describe('/popup', () => {
       [device, 'spak_the-key']
     ]);
     expect((await post(base, '/popup/soloist-key/background', { body: { secret: 'x' } })).status).toBe(400);
+  });
+
+  it('types what the phone left for Spotify’s login page as the kiosk, and never answers what it was', async () => {
+    const { deps, takenLogins } = fakes();
+    const base = await start(deps);
+    const device = { server: 'https://api.countdown.run', secret: 'ab'.repeat(32) };
+    const type = () => post(base, '/popup/spotify-login', { body: device });
+    expect(await (await type()).json()).toEqual({ box: 'code', typed: false });
+    expect(takenLogins).toEqual([]);
+    await post(base, '/popup/open', { body: { url } });
+    const answer = await (await type()).text();
+    expect(JSON.parse(answer)).toEqual({ box: 'code', typed: true });
+    expect(answer).not.toContain('492057');
+    expect(takenLogins).toEqual([[device, 'code']]);
+    const elsewhere = { ...device, server: 'https://evil.example' };
+    expect((await post(base, '/popup/spotify-login', { body: elsewhere })).status).toBe(400);
+  });
+
+  it('presses the number keys, and no other, in the box for the code', async () => {
+    const { deps, codeKeys } = fakes();
+    const base = await start(deps);
+    const press = async (key: unknown) => (await post(base, '/popup/spotify-login/key', { body: { key } })).status;
+    expect(await press('4')).toBe(409);
+    await post(base, '/popup/open', { body: { url } });
+    expect([await press('4'), await press('Backspace'), await press('Enter')]).toEqual([204, 204, 204]);
+    expect([await press('a'), await press('42'), await press(4), await press(undefined)]).toEqual([400, 400, 400, 400]);
+    expect(codeKeys).toEqual(['4', 'Backspace', 'Enter']);
   });
 
   it('opens nothing else, and answers no other page', async () => {

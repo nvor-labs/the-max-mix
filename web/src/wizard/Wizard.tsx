@@ -5,10 +5,12 @@ import PickInSpotify from '../components/setup/PickInSpotify';
 import type { StringId } from '../i18n/strings';
 import { useT } from '../i18n/translate';
 import { spotifySignIn } from './api';
+import type { SpotifyTarget } from './api';
 import { closePage, goTo } from './browser';
 import Location from './Location';
 import { Line, Tick, Waiting } from './parts';
 import SoloistKey from './SoloistKey';
+import SpotifyLogin from './SpotifyLogin';
 import { useSetupPolling } from './useSetupPolling';
 import { follow, shown, START } from './view';
 import type { Shown } from './view';
@@ -39,9 +41,19 @@ const QUIET_ON: ReadonlySet<Shown> = new Set(['waiting', 'account', 'spotify', '
 /**
  * The `spotify` step: asks the server for the sign-in to send the phone to, and goes there. With none yet (the
  * touchscreen has reported nothing to sign in with, or the phone is just back from Spotify and the touchscreen is
- * catching up) it waits, and asks again each time the status has been read (`asked`).
+ * catching up) it waits, and asks again each time the status has been read (`asked`). While the touchscreen signs in on
+ * its own screen (`isOnScreen`) the phone stays here instead, and gives it what to sign in with (SpotifyLogin), unless
+ * the owner would rather sign in on the phone.
  */
-function SpotifyStep({ deviceId, asked }: Readonly<{ deviceId: string; asked: number }>) {
+function SpotifyStep({
+  deviceId,
+  asked,
+  isOnScreen
+}: Readonly<{ deviceId: string; asked: number; isOnScreen: boolean }>) {
+  const [target, setTarget] = useState<SpotifyTarget | null>(null);
+  const [isOnPhone, setIsOnPhone] = useState(false);
+  const isStaying = isOnScreen && !isOnPhone;
+  const isLoginShown = target !== null && isStaying;
   const isAskingRef = useRef(false);
   const isShownRef = useRef(true);
   useEffect(() => {
@@ -51,15 +63,21 @@ function SpotifyStep({ deviceId, asked }: Readonly<{ deviceId: string; asked: nu
     };
   }, []);
   useEffect(() => {
-    if (isAskingRef.current) return;
+    if (isLoginShown || isAskingRef.current) return;
     isAskingRef.current = true;
-    void spotifySignIn(deviceId).then(url => {
+    void spotifySignIn(deviceId).then(found => {
       isAskingRef.current = false;
       // The setup may have moved on while the server answered.
-      if (url !== null && isShownRef.current) goTo(url);
+      if (found === null || !isShownRef.current) return;
+      if (isStaying) setTarget(found);
+      else goTo(found.url);
     });
-  }, [deviceId, asked]);
-  return <Waiting />;
+  }, [deviceId, asked, isStaying, isLoginShown]);
+  return isLoginShown ? (
+    <SpotifyLogin deviceId={deviceId} email={target.email} onPhone={() => setIsOnPhone(true)} />
+  ) : (
+    <Waiting />
+  );
 }
 
 /**
@@ -234,10 +252,12 @@ function Setup({ deviceId }: Readonly<{ deviceId: string }>) {
   const [view, dispatch] = useReducer(follow, START);
   // The touchscreen's name as Spotify lists it, and how many times the status has been read.
   const [device, setDevice] = useState<string>();
+  const [isOnScreen, setIsOnScreen] = useState(false);
   const [asked, setAsked] = useState(0);
   const onStatus = useCallback((status: SetupStatus) => {
     dispatch({ type: 'status', step: status.step });
     setDevice(status.soloist_device || undefined);
+    setIsOnScreen(status.spotify_on_screen === true);
     setAsked(count => count + 1);
   }, []);
   // `done` is the end: nothing follows it.
@@ -257,7 +277,7 @@ function Setup({ deviceId }: Readonly<{ deviceId: string }>) {
   let step;
   switch (showing) {
     case 'spotify': {
-      step = <SpotifyStep deviceId={deviceId} asked={asked} />;
+      step = <SpotifyStep deviceId={deviceId} asked={asked} isOnScreen={isOnScreen} />;
       break;
     }
     case 'soloist_key': {

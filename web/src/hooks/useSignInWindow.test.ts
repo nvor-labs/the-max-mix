@@ -1,6 +1,8 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SOLOIST_KEY_PAGE } from '../../../shared/src/soloist';
+import { deviceSecret } from '../countdown/registration';
+import { stubRuntimeConfig } from '../config/runtimeConfig';
 import { WINDOW_POLL_MS } from '../utils/kioskWindow';
 import { usePhoneSignIn } from './usePhoneSignIn';
 import type { PhoneSignInState } from './usePhoneSignIn';
@@ -12,7 +14,11 @@ const FIRST = 'https://app.countdown.build/spotify/sign-in?id=first';
 const LOGIN = { url: 'https://accounts.spotify.com/login', title: 'Log in' };
 const fetchMock = vi.fn<typeof fetch>();
 /** What the kiosk says is in the window. */
-const kiosk: { popup: { url: string; title: string } | null; canOpen: boolean } = { popup: null, canOpen: true };
+const kiosk: { popup: { url: string; title: string } | null; canOpen: boolean; box: 'email' | 'code' | null } = {
+  popup: null,
+  canOpen: true,
+  box: null
+};
 const handed = (code: PhoneSignInState['code']) => vi.mocked(usePhoneSignIn).mockReturnValue({ code, error: null });
 const pass = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms));
 /** What the kiosk was asked to do, without the asking where the window stands. */
@@ -25,10 +31,12 @@ beforeEach(() => {
   vi.useFakeTimers();
   kiosk.popup = null;
   kiosk.canOpen = true;
+  kiosk.box = null;
   handed({ pageUrl: FIRST });
   fetchMock.mockReset().mockImplementation(url => {
     const path = new URL(url as string).pathname;
     if (path === '/popup') return Promise.resolve(Response.json(kiosk.popup));
+    if (path === '/popup/spotify-login') return Promise.resolve(Response.json({ box: kiosk.box, typed: false }));
     if (path === '/popup/open' && !kiosk.canOpen) return Promise.resolve(new Response(null, { status: 500 }));
     kiosk.popup = path === '/popup/open' ? { url: '', title: '' } : null;
     return Promise.resolve(new Response(null, { status: 204 }));
@@ -56,6 +64,31 @@ describe('useSignInWindow', () => {
     expect(result.current.page).toBe('https://accounts.spotify.com/login Log in');
     unmount();
     expect(posts().at(-1)).toEqual(['/popup/close', {}]);
+  });
+
+  it('has the kiosk type what the phone left into Spotify’s login page alone, and says when that wants a code', async () => {
+    stubRuntimeConfig('countdownApi', 'https://api.countdown.build');
+    const asked = () => posts().filter(([path]) => path === '/popup/spotify-login');
+    const { result } = renderHook(() => useSignInWindow(vi.fn()));
+    await pass();
+    kiosk.popup = { url: 'https://app.countdown.build/spotify/sign-in', title: 'Sign in' };
+    await pass(WINDOW_POLL_MS);
+    expect(asked()).toEqual([]);
+
+    kiosk.popup = LOGIN;
+    kiosk.box = 'email';
+    await pass(WINDOW_POLL_MS);
+    expect(asked()).toEqual([
+      ['/popup/spotify-login', { server: 'https://api.countdown.build', secret: deviceSecret() }]
+    ]);
+    expect(result.current.isCodeWanted).toBe(false);
+    kiosk.box = 'code';
+    await pass(WINDOW_POLL_MS);
+    expect(result.current.isCodeWanted).toBe(true);
+
+    kiosk.popup = null;
+    await pass(WINDOW_POLL_MS);
+    expect(result.current.isCodeWanted).toBe(false);
   });
 
   it('stays closed once someone closed it, whatever sign-in comes next, until it is opened again', async () => {

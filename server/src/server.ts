@@ -51,6 +51,7 @@ import { SoloistPlayer } from './soloist.ts';
 import { SonosEventHub } from './sonos-events.ts';
 import { libraryEvents } from './sonos-library.ts';
 import { runSonosRequest, sonos } from './sonos.ts';
+import { takeLogin } from './spotify-login.ts';
 import { DEFAULT_STREAM_PORT, serveTabletStream, streamAddress, tabletStreamUrl } from './tablet-stream.ts';
 import { tailscaleNode, tailscaleState } from './tailscale.ts';
 import { testSetup } from './test-setup.ts';
@@ -354,6 +355,7 @@ export function serveSpeakers(
     },
     claude,
     saveSoloistKey: (device, key) => saveSoloistKey(device, key, deviceAuth({ getBearerToken: oauth.getBearerToken })),
+    takeSpotifyLogin: (device, kind) => takeLogin(device, kind, deviceAuth({ getBearerToken: oauth.getBearerToken })),
     popup,
     lights: {
       configure: request => lights.configure(request),

@@ -4,6 +4,7 @@ import type { SetupStatus, SetupStep } from 'countdown-api';
 import { deferred } from '../test/deferred';
 import {
   findPostcode,
+  leaveSpotifyLogin,
   locationInUs,
   postcodesNear,
   readStatus,
@@ -11,6 +12,7 @@ import {
   skipLocation,
   spotifySignIn
 } from './api';
+import type { SpotifyTarget } from './api';
 import { closePage, goTo } from './browser';
 import { POLL_MS, QUIET_FAILURES } from './useSetupPolling';
 import Wizard, { CLOSE_WAIT_MS } from './Wizard';
@@ -18,6 +20,7 @@ import Wizard, { CLOSE_WAIT_MS } from './Wizard';
 vi.mock('./api', () => ({
   readStatus: vi.fn(),
   spotifySignIn: vi.fn(),
+  leaveSpotifyLogin: vi.fn(),
   saveSoloistKey: vi.fn(),
   locationInUs: vi.fn(),
   skipLocation: vi.fn(),
@@ -84,7 +87,7 @@ describe('Wizard', () => {
   });
 
   it('goes to the Spotify sign-in the server names, at once', async () => {
-    vi.mocked(spotifySignIn).mockResolvedValue('/spotify/sign-in?id=abc');
+    vi.mocked(spotifySignIn).mockResolvedValue({ url: '/spotify/sign-in?id=abc' });
     await openAt('spotify');
     expect(spotifySignIn).toHaveBeenCalledExactlyOnceWith(DEVICE);
     expect(goTo).toHaveBeenCalledExactlyOnceWith('/spotify/sign-in?id=abc');
@@ -97,13 +100,13 @@ describe('Wizard', () => {
     expect(goTo).not.toHaveBeenCalled();
     await advance(POLL_MS);
     expect(spotifySignIn).toHaveBeenCalledTimes(2);
-    vi.mocked(spotifySignIn).mockResolvedValue('/spotify/sign-in?id=abc');
+    vi.mocked(spotifySignIn).mockResolvedValue({ url: '/spotify/sign-in?id=abc' });
     await advance(POLL_MS);
     expect(goTo).toHaveBeenCalledExactlyOnceWith('/spotify/sign-in?id=abc');
   });
 
   it('asks for one sign-in at a time, and goes nowhere once the setup has moved on', async () => {
-    const slow = deferred<string | null>();
+    const slow = deferred<SpotifyTarget | null>();
     vi.mocked(spotifySignIn).mockReturnValue(slow.promise);
     await openAt('spotify');
     await advance(POLL_MS);
@@ -111,9 +114,68 @@ describe('Wizard', () => {
     serverAt('soloist_key');
     await advance(POLL_MS);
     expect(heading()).toBe('Your Spotify Soloist key');
-    slow.resolve('/spotify/sign-in?id=abc');
+    slow.resolve({ url: '/spotify/sign-in?id=abc' });
     await advance(0);
     expect(goTo).not.toHaveBeenCalled();
+  });
+
+  it('stays here while the touchscreen signs in to Spotify, and gives it the email, then the code', async () => {
+    vi.mocked(spotifySignIn).mockResolvedValue({ url: '/spotify/sign-in?id=abc', email: 'ada@example.com' });
+    vi.mocked(leaveSpotifyLogin).mockResolvedValue('saved');
+    await openAt('spotify', { spotify_on_screen: true });
+    expect(screen.getByRole('heading', { name: 'Is this your Spotify email?' })).toBeInTheDocument();
+    const email = screen.getByLabelText('Email');
+    expect(email).toHaveValue('ada@example.com');
+    expect(email).toHaveAttribute('type', 'email');
+    expect(email).toHaveAttribute('autocomplete', 'email');
+    // What they type stays, however often the status is read meanwhile.
+    fireEvent.change(email, { target: { value: 'ada@home.example' } });
+    await advance(POLL_MS);
+    expect(spotifySignIn).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await advance(0);
+    expect(leaveSpotifyLogin).toHaveBeenLastCalledWith(DEVICE, 'email', 'ada@home.example');
+
+    const code = screen.getByLabelText('Code');
+    expect(code).toHaveAttribute('autocomplete', 'one-time-code');
+    expect(code).toHaveAttribute('inputmode', 'numeric');
+    fireEvent.change(code, { target: { value: '49205' } });
+    await advance(0);
+    expect(leaveSpotifyLogin).toHaveBeenCalledTimes(1);
+    // The phone fills it in whole, which is enough.
+    fireEvent.change(code, { target: { value: '492057' } });
+    await advance(0);
+    expect(leaveSpotifyLogin).toHaveBeenLastCalledWith(DEVICE, 'code', '492057');
+    expect(screen.getByRole('status')).toHaveTextContent('Sent to the touchscreen.');
+    expect(code).toHaveValue('');
+    expect(goTo).not.toHaveBeenCalled();
+  });
+
+  it('says what is wrong with an email, and takes another once the code is asked for', async () => {
+    vi.mocked(spotifySignIn).mockResolvedValue({ url: '/spotify/sign-in?id=abc' });
+    vi.mocked(leaveSpotifyLogin).mockResolvedValueOnce('invalid').mockResolvedValueOnce('failed');
+    vi.mocked(leaveSpotifyLogin).mockResolvedValue('saved');
+    await openAt('spotify', { spotify_on_screen: true });
+    expect(screen.getByRole('heading', { name: 'What is your Spotify email?' })).toBeInTheDocument();
+    for (const problem of ['Check the email address.', 'Something went wrong there. Try again?']) {
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+      // eslint-disable-next-line no-await-in-loop
+      await advance(0);
+      expect(screen.getByRole('alert')).toHaveTextContent(problem);
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await advance(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Use a different email' }));
+    expect(screen.getByLabelText('Email')).toBeInTheDocument();
+  });
+
+  it('signs in on the phone instead when asked to, with a sign-in made then', async () => {
+    vi.mocked(spotifySignIn).mockResolvedValue({ url: '/spotify/sign-in?id=abc' });
+    await openAt('spotify', { spotify_on_screen: true });
+    vi.mocked(spotifySignIn).mockResolvedValue({ url: '/spotify/sign-in?id=later' });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in on this phone instead' }));
+    await advance(0);
+    expect(goTo).toHaveBeenCalledExactlyOnceWith('/spotify/sign-in?id=later');
   });
 
   it('asks for the Soloist key, then waits for the touchscreen once it is saved, asking at once', async () => {

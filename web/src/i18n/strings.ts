@@ -726,6 +726,8 @@ export const STRINGS = {
     en: 'Sign in to Spotify here, or on your phone.',
     nb: 'Logg inn på Spotify her, eller på telefonen.'
   },
+  'setup.code_open': { en: 'Type the code here', nb: 'Tast inn koden her' },
+  'setup.code_pad': { en: 'Number keys', nb: 'Talltaster' },
   'setup.spotify_open': { en: 'Sign in here', nb: 'Logg inn her' },
   'setup.soloist_here': {
     en: 'The app uses Spotify Soloist to play music from your Spotify account. Soloist needs an API key from you. Make one here and we’ll store it securely, or enter it on your phone.',

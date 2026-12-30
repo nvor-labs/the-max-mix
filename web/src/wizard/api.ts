@@ -15,6 +15,8 @@ import type {
   SetupStatus
 } from 'countdown-api';
 import {
+  depositSpotifyLoginCode,
+  depositSpotifyLoginEmail,
   findSetupPostcode,
   getSetupLocation,
   saveSetupLocation,
@@ -99,28 +101,55 @@ export async function readStatus(deviceId: string): Promise<SetupStatus | null> 
   }
 }
 
-/**
- * The address of the Spotify sign-in to send the phone to at the `spotify` step, on this site; null when there is
- * none yet (the touchscreen has reported nothing to sign in with, or the phone is just back from Spotify and the
- * touchscreen is catching up), which the next ask may change.
- */
-export async function spotifySignIn(deviceId: string): Promise<string | null> {
-  const answer = await ask(deviceId, client => setupSpotifySignIn(client, { device_id: deviceId }, {}));
-  const url: unknown = isRecord(answer?.data) ? answer.data.url : null;
-  // Only a path on this site: the wizard goes nowhere else on the server's word.
-  return typeof url === 'string' && url.startsWith('/') && !url.startsWith('//') ? url : null;
+/** The Spotify sign-in for the phone, on this site, and the email its owner is signed in here with, if the login says. */
+export interface SpotifyTarget {
+  url: string;
+  email?: string;
 }
 
-/** How saving a Soloist key went. */
-export type KeySave = 'saved' | 'invalid' | 'failed';
+/**
+ * The Spotify sign-in to send the phone to at the `spotify` step; null when there is none yet (the touchscreen has reported nothing to sign in with, or the phone is just back from Spotify and the
+ * touchscreen is catching up), which the next ask may change.
+ */
+export async function spotifySignIn(deviceId: string): Promise<SpotifyTarget | null> {
+  const answer = await ask(deviceId, client => setupSpotifySignIn(client, { device_id: deviceId }, {}));
+  const { url, email }: { url?: unknown; email?: unknown } = isRecord(answer?.data) ? answer.data : {};
+  // Only a path on this site: the wizard goes nowhere else on the server's word.
+  return typeof url !== 'string' || !url.startsWith('/') || url.startsWith('//')
+    ? null
+    : { url, ...(typeof email === 'string' && { email }) };
+}
 
-/** Saves the touchscreen's one Soloist API key, over any it had. */
-export async function saveSoloistKey(deviceId: string, key: string): Promise<KeySave> {
-  const answer = await ask(deviceId, client => saveSetupSoloistKey(client, { device_id: deviceId }, { api_key: key }));
+/** How saving what the owner gave went: a Soloist key, or what the touchscreen signs in to Spotify with. */
+export type Saved = 'saved' | 'invalid' | 'failed';
+
+/** What a save's answer says of it. */
+function savedOrNot(answer: Result<unknown> | null): Saved {
   const status = answer?.response.status;
   if (status === NO_CONTENT) return 'saved';
   if (status === UNPROCESSABLE) return 'invalid';
   return 'failed';
+}
+
+/** What a touchscreen that signs in to Spotify on its own screen is left. */
+export type LoginKind = 'email' | 'code';
+
+/** Leaves the owner's Spotify email, or the code Spotify sent them, for the touchscreen to sign in with. */
+export async function leaveSpotifyLogin(deviceId: string, kind: LoginKind, typed: string): Promise<Saved> {
+  return savedOrNot(
+    await ask(deviceId, client =>
+      kind === 'email'
+        ? depositSpotifyLoginEmail(client, { device_id: deviceId }, { email: typed })
+        : depositSpotifyLoginCode(client, { device_id: deviceId }, { code: typed })
+    )
+  );
+}
+
+/** Saves the touchscreen's one Soloist API key, over any it had. */
+export async function saveSoloistKey(deviceId: string, key: string): Promise<Saved> {
+  return savedOrNot(
+    await ask(deviceId, client => saveSetupSoloistKey(client, { device_id: deviceId }, { api_key: key }))
+  );
 }
 
 /** Why a postcode wasn't taken. `us` is whether it reads as a ZIP code, when the server said. */
