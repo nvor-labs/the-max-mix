@@ -14,6 +14,7 @@ import { PipeWire } from './pipewire.ts';
 import { serveSpeakers } from './server.ts';
 import { stopThenExit } from './shutdown.ts';
 import { loadSpeakers, route, saveSpeakers, setSpeakerVolume, withNames } from './speakers.ts';
+import { TEST_SETUP_FILE } from './test-setup.ts';
 import { stopFollowers } from './update.ts';
 
 useJournalPriorities();
@@ -89,6 +90,9 @@ if (process.argv[2] === 'watch') {
     healthErrorsFile: path.join(stateHome, 'the-max-mix', 'health-errors-sent'),
     setupDoneFile: path.join(stateHome, 'the-max-mix', 'setup-done.json'),
     claudeSetupFile: CLAUDE_SETUP_FILE,
+    testSetupFile: TEST_SETUP_FILE,
+    testRestoreFile: path.join(stateHome, 'the-max-mix', 'restoring'),
+    joinedWifi: () => new Nmcli().joined(),
     kioskName: KIOSK_NAME,
     onShutdown: stop => {
       stops.push(stop);

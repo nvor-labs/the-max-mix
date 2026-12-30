@@ -163,6 +163,32 @@ function readPeople(): People | null {
   }
 }
 
+/** The person who is active and still signed in, if any. */
+const activeOf = (people: People | null): Person | undefined =>
+  people?.people.find(person => person.spotifyId === people.activeId && person.refreshToken !== '');
+
+/**
+ * The people list as it is stored, to be kept elsewhere (countdown/testSetup.ts); null with nobody active, as after
+ * Register again, whose list lacks the very person the setup is for.
+ */
+export function storedPeople(): string | null {
+  const people = readPeople();
+  return activeOf(people) ? JSON.stringify(people) : null;
+}
+
+/** Takes a list storedPeople gave, unless someone is active here; whoever is signed in here stays, as they are. */
+export function adoptPeople(stored: string): void {
+  const current = readPeople();
+  const kept = parsePeople(stored);
+  if (!kept || activeOf(current)) return;
+  const here = current?.clientId === kept.clientId ? current.people.filter(person => person.refreshToken !== '') : [];
+  const others = kept.people.filter(person => here.every(({ spotifyId }) => spotifyId !== person.spotifyId));
+  // The active one first, so the limit never leaves them out.
+  const active = activeOf(kept);
+  const people = [...others, ...here].toSorted((a, b) => Number(b === active) - Number(a === active));
+  writePeople({ ...kept, people: people.slice(0, PEOPLE_LIMIT) });
+}
+
 /** Changes the person with `spotifyId`. The callers' People objects are shared (readPeople), so they are never changed. */
 function updatePerson(spotifyId: string, change: (person: Person) => Person): void {
   const people = readPeople();

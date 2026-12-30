@@ -19,6 +19,7 @@
         "server/src/kiosk-first-boot.ts",
         "server/src/kiosk-tailscale-join.ts",
         "server/src/kiosk-bt-ping.ts",
+        "server/src/kiosk-bonds.ts",
         "server/src/kiosk-vnc-relay.ts",
         "server/src/screen-setup.ts",
         "scripts/pi/*.mts"

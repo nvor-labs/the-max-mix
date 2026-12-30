@@ -16,6 +16,7 @@ vi.mock('./countdown/registration', () => ({
 // What a kiosk starts beside the app, none of which these tests are about.
 vi.mock('./countdown/health', () => ({ startHealthReports: vi.fn() }));
 vi.mock('./countdown/soloist', () => ({ startSoloistPerson: vi.fn() }));
+vi.mock('./countdown/testSetup', () => ({ startTestSetup: vi.fn(() => Promise.resolve()) }));
 vi.mock('./utils/handover', () => ({ startHandover: vi.fn(), takeHandover: vi.fn(() => Promise.resolve()) }));
 vi.mock('./utils/kioskWatch', () => ({ startKioskWatch: vi.fn() }));
 
@@ -74,6 +75,17 @@ describe('main', () => {
     expect(vi.mocked(registration.shareOAuthClients).mock.invocationCallOrder[0]).toBeGreaterThan(
       vi.mocked(registration.matchIdentityToApi).mock.invocationCallOrder[0] ?? Infinity
     );
+  });
+
+  it('on the kiosk, goes on with a kept setup before it looks whether the setup is done', async () => {
+    history.replaceState(null, '', '/?kiosk=1');
+    const registration = await import('./countdown/registration');
+    const { startTestSetup } = await import('./countdown/testSetup');
+    await import('./main');
+    expect(await screen.findByText('the app')).toBeInTheDocument();
+    const [started = 0] = vi.mocked(startTestSetup).mock.invocationCallOrder;
+    expect(started).toBeGreaterThan(vi.mocked(registration.matchIdentityToApi).mock.invocationCallOrder[0] ?? Infinity);
+    expect(started).toBeLessThan(vi.mocked(registration.restoreSetupDone).mock.invocationCallOrder[0] ?? 0);
   });
 
   it('asks nothing of a Pi in a browser that is not the kiosk', async () => {

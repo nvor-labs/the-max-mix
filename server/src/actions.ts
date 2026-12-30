@@ -2,7 +2,10 @@
 // from the request). The service runs as the kiosk user, so polkit (50-kiosk-power.rules) still decides what it may do.
 import { execFile } from 'node:child_process';
 
-export type Action = 'restart' | 'reboot' | 'reset' | 'wake' | 'session' | 'tailscale-join';
+/** The Bluetooth keys of the kept setup (kiosk-bonds.ts, as root), which test-setup.ts asks for; no route does by name. */
+type BondsAction = 'bonds-save' | 'bonds-restore' | 'bonds-forget';
+
+export type Action = 'restart' | 'reboot' | 'reset' | 'wake' | 'session' | 'tailscale-join' | BondsAction;
 
 const SYSTEMCTL = '/usr/bin/systemctl';
 const COMMANDS: Record<Action, string[]> = {
@@ -16,7 +19,11 @@ const COMMANDS: Record<Action, string[]> = {
   // Starts labwc and Chromium afresh (and kiosk-server with them), so they take a new time zone (timezone.ts).
   session: [SYSTEMCTL, 'restart', '--no-block', 'kiosk.service'],
   // Joins the owner's tailnet as root (kiosk-tailscale-join.ts), once the Pi is paired; no route asks for it by name.
-  'tailscale-join': [SYSTEMCTL, 'start', '--no-block', 'kiosk-tailscale-join.service']
+  'tailscale-join': [SYSTEMCTL, 'start', '--no-block', 'kiosk-tailscale-join.service'],
+  'bonds-save': [SYSTEMCTL, 'start', '--no-block', 'kiosk-bonds@save.service'],
+  // This one is waited for: the app goes on, and may restart the session, once the keys are back.
+  'bonds-restore': [SYSTEMCTL, 'start', 'kiosk-bonds@restore.service'],
+  'bonds-forget': [SYSTEMCTL, 'start', '--no-block', 'kiosk-bonds@forget.service']
 };
 
 export type Execute = (argv: string[]) => Promise<void>;

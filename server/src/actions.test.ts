@@ -15,13 +15,19 @@ describe('perform', () => {
     await perform('wake', { run });
     await perform('session', { run });
     await perform('tailscale-join', { run });
+    await perform('bonds-save', { run });
+    await perform('bonds-restore', { run });
+    await perform('bonds-forget', { run });
     expect(commands).toEqual([
       ['/usr/bin/systemctl', 'start', '--no-block', 'kiosk-restart.service'],
       ['/usr/bin/systemctl', 'reboot'],
       ['/usr/bin/systemctl', 'start', '--no-block', 'kiosk-reset.service'],
       ['/usr/local/bin/kiosk-display', 'on'],
       ['/usr/bin/systemctl', 'restart', '--no-block', 'kiosk.service'],
-      ['/usr/bin/systemctl', 'start', '--no-block', 'kiosk-tailscale-join.service']
+      ['/usr/bin/systemctl', 'start', '--no-block', 'kiosk-tailscale-join.service'],
+      ['/usr/bin/systemctl', 'start', '--no-block', 'kiosk-bonds@save.service'],
+      ['/usr/bin/systemctl', 'start', 'kiosk-bonds@restore.service'],
+      ['/usr/bin/systemctl', 'start', '--no-block', 'kiosk-bonds@forget.service']
     ]);
   });
 });

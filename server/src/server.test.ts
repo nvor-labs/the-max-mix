@@ -147,6 +147,7 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
   const claudeTurns: Turn[] = [];
   const popups: string[] = [];
   const claudeSetups: boolean[] = [];
+  const testSetupCalls: unknown[] = [];
   const lightCalls: unknown[] = [];
   const lightListeners = new Set<(status: LightsStatus) => void>();
   const routed: Choice[][] = [];
@@ -291,6 +292,25 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
       return Promise.resolve(zone === 'Mars/Olympus_Mons' ? 'unknown' : 'changed');
     },
     setupDone: () => Promise.resolve(finishedDevices.at(-1) ?? null),
+    testSetup: {
+      state: () => Promise.resolve({ on: true, restoring: false, joining: false, people: 'the people', devices: {} }),
+      setOn: isOn => {
+        testSetupCalls.push(isOn);
+        return Promise.resolve();
+      },
+      save: request => {
+        testSetupCalls.push(request);
+        return Promise.resolve();
+      },
+      restore: () => {
+        testSetupCalls.push('restore');
+        return Promise.resolve(testSetupCalls.includes(true));
+      },
+      done: () => {
+        testSetupCalls.push('done');
+        return Promise.resolve();
+      }
+    },
     setClaudeSetup: isOn => {
       claudeSetups.push(isOn);
       return Promise.resolve();
@@ -421,6 +441,7 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
     claudeTurns,
     popups,
     claudeSetups,
+    testSetupCalls,
     soloistStops,
     soloistForgets,
     lightCalls,
@@ -718,6 +739,40 @@ describe('POST /setup/claude', () => {
     expect((await post(base, '/setup/claude', { body: { on: false } })).status).toBe(204);
     expect((await post(base, '/setup/claude', { body: { on: 'yes' } })).status).toBe(400);
     expect(claudeSetups).toEqual([true, false]);
+  });
+});
+
+describe('/test-setup', () => {
+  const secret = 'a'.repeat(64);
+  const devices = { 'https://api.countdown.build': { deviceId: 'd', secret, config: null } };
+  const people = '{"people":[{"refreshToken":"r"}]}';
+
+  it('keeps, restores and forgets the setup for the copy of the app it serves', async () => {
+    const { deps, testSetupCalls } = fakes();
+    const base = await start(deps, LOCAL_ORIGIN);
+    const send = async (pathname: string, body: unknown = {}) =>
+      (await post(base, pathname, { origin: LOCAL_ORIGIN, body })).status;
+    expect(await send('/test-setup/restore')).toBe(404);
+    expect(await send('/test-setup', { on: true })).toBe(204);
+    expect(await send('/test-setup', { on: 'yes' })).toBe(400);
+    expect(await send('/test-setup/save', { people, devices, wifi: 'not the app’s to say' })).toBe(204);
+    expect(await send('/test-setup/restore')).toBe(204);
+    expect(await send('/test-setup/done')).toBe(204);
+    expect(await send('/test-setup/other')).toBe(404);
+    expect(testSetupCalls).toEqual(['restore', true, { people, devices }, 'restore', 'done']);
+    const state = await fetch(`${base}/test-setup`, { headers: { Origin: LOCAL_ORIGIN } });
+    expect(await state.json()).toMatchObject({ on: true, people: 'the people' });
+  });
+
+  it('tells a hosted copy, or another site, nothing', async () => {
+    const { deps, testSetupCalls } = fakes();
+    const hosted = await start(deps);
+    expect((await fetch(`${hosted}/test-setup`, { headers: { Origin: ORIGIN } })).status).toBe(403);
+    expect((await post(hosted, '/test-setup/restore', { body: {} })).status).toBe(403);
+    const local = await start(deps, LOCAL_ORIGIN);
+    expect((await fetch(`${local}/test-setup`, { headers: { Origin: 'https://evil.example' } })).status).toBe(403);
+    expect((await fetch(`${local}/test-setup`)).status).toBe(403);
+    expect(testSetupCalls).toEqual([]);
   });
 });
 

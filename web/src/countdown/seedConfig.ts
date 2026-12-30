@@ -42,14 +42,14 @@ function isTouchscreen(config: ConfigResponse | null | undefined): config is Tou
 }
 
 /**
- * Whether a section is left as the server has it: production's config is from before the section was added, has no
+ * Whether a section is left as the server has it: the config copied is from before the section was added, has no
  * place for the weather or no postcode for the notice board (which the server won't take), or is the same already.
  */
-function isSkipped(section: SeedSection, production: TouchscreenConfig, current: TouchscreenConfig): boolean {
-  const value = production[section];
+function isSkipped(section: SeedSection, config: TouchscreenConfig, current: TouchscreenConfig): boolean {
+  const value = config[section];
   if (value === undefined) return true;
-  if (section === 'weather' && production.weather.key === null) return true;
-  if (section === 'notice_board' && production.notice_board.postcode === null) return true;
+  if (section === 'weather' && config.weather.key === null) return true;
+  if (section === 'notice_board' && config.notice_board.postcode === null) return true;
   return JSON.stringify(value) === JSON.stringify(current[section]);
 }
 
@@ -64,26 +64,33 @@ async function readConfig(client: Client): Promise<{ config: TouchscreenConfig; 
   }
 }
 
-async function seed(): Promise<TouchscreenConfig | null> {
-  if (!isSeedFromProdPending() || countdownApi() === PRODUCTION_API) return null;
-  // Not paired on this server yet: the copy waits until it is (the setup wizard's, after the account).
+/** The sections Location sets in the setup wizard. */
+const PLACE_SECTIONS = new Set<SeedSection>(['arrivals', 'weather', 'notice_board']);
+
+/**
+ * Saves `config`'s sections to this server as the kiosk's own, and answers the config as the server then has it, and
+ * whether it answered every save (`isWhole`); null when it can't be read, so nothing was saved. A section the server
+ * refuses is left as it was. With `keepsPlace`, a
+ * server that has the kiosk's postcode keeps it, and the weather's place and the stops with it. `whose` names the
+ * config in the log.
+ */
+export async function copyConfig(
+  config: TouchscreenConfig,
+  whose: string,
+  keepsPlace = false
+): Promise<{ config: TouchscreenConfig; isWhole: boolean } | null> {
   const client = serverClient();
-  if (!client) return null;
-  const production = productionConfigSnapshot();
-  if (!production) {
-    clearSeedFromProdPending();
-    return null;
-  }
-  const read = await readConfig(client);
-  // The server can't be reached: the copy is still to be made, at the next start.
+  const read = client && (await readConfig(client));
   if (!read) return null;
   let { config: current, version } = read;
+  let isWhole = true;
+  const isPlaceKept = keepsPlace && current.notice_board.postcode !== null;
   for (const section of SEED_SECTIONS) {
-    if (isSkipped(section, production, current)) continue;
+    if (isSkipped(section, config, current) || (isPlaceKept && PLACE_SECTIONS.has(section))) continue;
     try {
       // Each save is made to the version the one before answered, so they go one at a time.
       // eslint-disable-next-line no-await-in-loop
-      const { data, response } = await putConfigSection(client, { section }, {}, production[section] as never, {
+      const { data, response } = await putConfigSection(client, { section }, {}, config[section] as never, {
         headers: { 'If-Match': version }
       });
       if (response.ok && isTouchscreen(data)) {
@@ -91,21 +98,35 @@ async function seed(): Promise<TouchscreenConfig | null> {
         version = response.headers.get('ETag') ?? version;
       } else if (response.status === 409) {
         // Saved since from elsewhere: the rest go on from the config as it is now.
-        console.warn(`The config changed while production's ${section} was copied`);
+        console.warn(`The config changed while ${whose} ${section} was copied`);
         // eslint-disable-next-line no-await-in-loop
         const again = await readConfig(client);
         if (again) ({ config: current, version } = again);
       } else {
         // One section the server won't take (a place it can't find, a schema it has moved on from) leaves the rest.
-        console.warn(`The server refused production's ${section} (${response.status})`);
+        console.warn(`The server refused ${whose} ${section} (${response.status})`);
       }
     } catch (error) {
-      console.warn(`The server did not answer production's ${section}`, error);
+      isWhole = false;
+      console.warn(`The server did not answer ${whose} ${section}`, error);
     }
   }
   cacheDeviceConfig(current);
-  clearSeedFromProdPending();
-  return current;
+  return { config: current, isWhole };
+}
+
+async function seed(): Promise<TouchscreenConfig | null> {
+  // Not paired on this server yet: the copy waits until it is (the setup wizard's, after the account).
+  if (!isSeedFromProdPending() || countdownApi() === PRODUCTION_API || !serverClient()) return null;
+  const production = productionConfigSnapshot();
+  if (!production) {
+    clearSeedFromProdPending();
+    return null;
+  }
+  const copied = await copyConfig(production, 'production’s');
+  // The server can't be reached: the copy is still to be made, at the next start.
+  if (copied) clearSeedFromProdPending();
+  return copied?.config ?? null;
 }
 
 let inFlight: Promise<TouchscreenConfig | null> | null = null;

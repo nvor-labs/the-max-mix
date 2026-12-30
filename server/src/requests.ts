@@ -31,6 +31,7 @@ import {
   streamCamera,
   timezoneStatus
 } from './routes/system.ts';
+import { handleTestSetup, isTestSetupRequest } from './routes/test-setup.ts';
 import { listNetworks, postWifi } from './routes/wifi.ts';
 import { speakerOutputs, validChoices } from './speakers.ts';
 
@@ -379,6 +380,8 @@ export function handleRequest(origin: string, deps: Deps) {
         await handleHandover(request, response, origin, deps.handover);
       } else if (isOAuthRequest(request.method, request.url)) {
         await handleOAuth(request, response, origin, deps.oauth);
+      } else if (isTestSetupRequest(request.url)) {
+        await handleTestSetup(request, response, origin, deps.testSetup);
       } else if (request.method === 'GET') {
         await handleGet(request, response, origin, deps);
       } else if (request.method === 'POST' && LOCAL_POSTS.has(request.url ?? '')) {

@@ -65,15 +65,21 @@ export class SoloistBridge {
   readonly #url: string;
   readonly #connect: Connect;
   readonly #retryMs: number;
+  readonly #onSignedIn: () => void;
   #soloist: WebSocket | null = null;
   #retry: ReturnType<typeof setTimeout> | undefined;
   // Soloist's device id, as soloist.ts read it from Soloist's output; added to the auth_state passed on to the app.
   #deviceId: string | null = null;
 
-  constructor(options: { url?: string; connect?: Connect; retryMs?: number } = {}) {
+  constructor(options: { url?: string; connect?: Connect; retryMs?: number; onSignedIn?: () => void } = {}) {
     this.#url = options.url ?? SOLOIST_URL;
     this.#connect = options.connect ?? (url => new WebSocket(url));
     this.#retryMs = options.retryMs ?? SOLOIST_RETRY_MS;
+    this.#onSignedIn =
+      options.onSignedIn ??
+      (() => {
+        // Nobody asked.
+      });
   }
 
   #open(): void {
@@ -109,15 +115,18 @@ export class SoloistBridge {
     soloist?.close();
   }
 
-  /** A signed-in auth_state with Soloist's device id added, when it is known; any other message as it is. */
+  /** A signed-in auth_state, of which `onSignedIn` hears, with Soloist's device id added; any other message as it is. */
   #withDeviceId(text: string): string {
-    if (this.#deviceId === null || !text.includes('"auth_state"')) return text;
+    if (!text.includes('"auth_state"')) return text;
     try {
       const message = JSON.parse(text) as unknown;
       const fields =
         typeof message === 'object' && !Array.isArray(message) ? (message as Record<string, unknown> | null) : null;
-      const isSignedIn = fields?.['type'] === 'auth_state' && fields['logged_in'] === true && !('device_id' in fields);
-      return isSignedIn ? JSON.stringify({ ...fields, device_id: this.#deviceId }) : text;
+      if (fields?.['type'] !== 'auth_state' || fields['logged_in'] !== true) return text;
+      this.#onSignedIn();
+      return this.#deviceId === null || 'device_id' in fields
+        ? text
+        : JSON.stringify({ ...fields, device_id: this.#deviceId });
     } catch {
       return text;
     }

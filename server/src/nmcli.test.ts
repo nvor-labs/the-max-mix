@@ -398,6 +398,47 @@ describe('keeping only the network it is on', () => {
   });
 });
 
+/** What `joined` makes of nmcli's answer about the connection it is on. */
+const joinedFrom = async (...lines: string[]) => {
+  const fake = stub([
+    [['nmcli', '-t', '-f', 'UUID,TYPE', 'connection', 'show', '--active'], ok('aaaa-1:802-11-wireless\n')],
+    [['nmcli', '--show-secrets'], ok(`${lines.join('\n')}\n`)]
+  ]);
+  const joined = await new Nmcli(fake.run).joined();
+  expect(fake.called('nmcli', '--show-secrets')[0]?.at(-1)).toBe('aaaa-1');
+  return joined;
+};
+
+describe('the network it is on, to join again', () => {
+  it('is read with its password, as it would be joined', async () => {
+    expect(
+      await joinedFrom(String.raw`Cafe\:Net`, 'no', 'infrastructure', 'wpa-psk', String.raw`back\\slash\:1`)
+    ).toEqual({
+      ssid: 'Cafe:Net',
+      password: String.raw`back\slash:1`,
+      hidden: false,
+      security: 'psk'
+    });
+    expect(await joinedFrom('Home', 'yes', 'infrastructure', 'sae', 'longenough')).toMatchObject({
+      hidden: true,
+      security: 'psk'
+    });
+    expect(await joinedFrom('Open', 'no', 'infrastructure')).toEqual({
+      ssid: 'Open',
+      password: '',
+      hidden: false,
+      security: 'open'
+    });
+  });
+
+  it('is none for the setup hotspot, a company’s network, one whose password is not told, or no network', async () => {
+    expect(await joinedFrom('kiosk-setup-1234', 'no', 'ap', 'wpa-psk', 'longenough')).toBeNull();
+    expect(await joinedFrom('Work', 'no', 'infrastructure', 'wpa-eap', '')).toBeNull();
+    expect(await joinedFrom('Home', 'no', 'infrastructure', 'wpa-psk', '')).toBeNull();
+    expect(await new Nmcli(stub([]).run).joined()).toBeNull();
+  });
+});
+
 describe('saved networks', () => {
   // aaaa-1 is Home, saved twice (bbbb-2 is ethernet); cccc-3 is the setup hotspot; dddd-4 is a network with a colon.
   const SAVED =

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { X, Bug, RotateCw, Trash2, KeyRound, ChevronDown, ChevronRight, Eraser } from 'lucide-react';
 import { appVersion } from '../config/runtimeConfig';
+import { canKeepSetup, isSetupKept, setSetupKept } from '../countdown/testSetup';
 import { forgetDeviceConfig } from '../countdown/config';
 import { deviceCredentials, forgetRegistration, resetOAuthClient } from '../countdown/registration';
 import { forgetSoloistPerson } from '../countdown/soloist';
@@ -84,6 +85,21 @@ function ToggleButton({
  * and which kinds of call to log. The status and the kinds of call open in panels under the row. On the kiosk, also
  * whether Claude guides its next setup.
  */
+/** Whether the Pi keeps this setup, for holding the logo in the setup wizard to put it back (countdown/testSetup.ts). */
+function KeepSetup() {
+  const [isKept, setIsKept] = useState(isSetupKept);
+  const change = async (isOn: boolean) => {
+    setIsKept(isOn);
+    if (!(await setSetupKept(isOn))) setIsKept(!isOn);
+  };
+  return (
+    <label>
+      <input type="checkbox" checked={isKept} onChange={event => void change(event.target.checked)} />
+      Keep my setup for testing (hold the logo in the wizard to restore it)
+    </label>
+  );
+}
+
 function LogOptions({ status }: Readonly<{ status: DebugStatus }>) {
   const { enabled: isPolling, quotaExceeded } = useSpotifyPolling();
   const [isStatusOpen, setIsStatusOpen] = useState(readStatusOpen);
@@ -143,6 +159,7 @@ function LogOptions({ status }: Readonly<{ status: DebugStatus }>) {
             Set up with Claude
           </label>
         )}
+        {canKeepSetup() && <KeepSetup />}
         {mode !== 'off' && (
           <ToggleButton isOpen={areGroupsOpen} onToggle={() => setAreGroupsOpen(!areGroupsOpen)}>
             Calls to log ({HTTP_GROUPS.length - muted.size} of {HTTP_GROUPS.length})

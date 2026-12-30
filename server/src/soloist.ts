@@ -117,6 +117,14 @@ export async function fetchSoloistKey(
   }
 }
 
+/** Where the key is kept beside countdown-server, for testing the setup wizard (test-setup.ts). */
+export interface KeptKeys {
+  /** Hears each key countdown-server gave. */
+  remember: (key: string) => Promise<void>;
+  /** The key last kept, or null; asked for when countdown-server has none for the device. */
+  recall: () => Promise<string | null>;
+}
+
 type Spawn = (args: string[]) => ChildProcess;
 
 const spawnSoloist: Spawn = args =>
@@ -142,6 +150,7 @@ interface SoloistOptions {
   /** The name it goes by in Spotify Connect: the kiosk's (kiosk-name.ts), which people pick on their phone. */
   deviceName: string;
   fetchKey?: FetchKey;
+  keptKeys?: KeptKeys;
   /**
    * The screen's access tokens (oauth-client.ts's getBearerToken). With it, the key is asked for with a token while the
    * screen has a client on the request's server; without it, or with no client there, with the device secret.
@@ -164,6 +173,7 @@ export class SoloistPlayer {
   readonly #stateDir: string;
   readonly #deviceName: string;
   readonly #fetchKey: FetchKey;
+  readonly #keptKeys: KeptKeys | undefined;
   readonly #spawn: Spawn;
   readonly #restartMs: number;
   readonly #log: (line: string) => void;
@@ -196,6 +206,7 @@ export class SoloistPlayer {
       }
     });
     this.#fetchKey = options.fetchKey ?? (request => fetchSoloistKey(request, sendAsDevice));
+    this.#keptKeys = options.keptKeys;
     this.#spawn = options.spawn ?? spawnSoloist;
     this.#restartMs = options.restartMs ?? RESTART_MS;
     this.#onDeviceId =
@@ -208,6 +219,23 @@ export class SoloistPlayer {
       (line => {
         console.info(line);
       });
+  }
+
+  /** The key countdown-server has for the device, which is then kept, or the kept one when it has none. */
+  async #key(request: SoloistRequest): Promise<KeyResult> {
+    const result = await this.#fetchKey(request);
+    if (!this.#keptKeys) return result;
+    try {
+      if ('key' in result) {
+        await this.#keptKeys.remember(result.key);
+      } else if (result.error === 'no-key') {
+        const key = await this.#keptKeys.recall();
+        if (key !== null) return { key };
+      }
+    } catch (error) {
+      this.#log(`Soloist: the kept key: ${(error as Error).message}`);
+    }
+    return result;
   }
 
   /** Runs `step` once the start or stop under way is over. */
@@ -239,7 +267,7 @@ export class SoloistPlayer {
     const request = this.#request;
     if (!request) return this.#state;
     this.#state = 'starting';
-    const result = await this.#fetchKey(request);
+    const result = await this.#key(request);
     if (generation !== this.#generation) return this.#state;
     if ('error' in result) {
       this.#state = result.error;
@@ -353,6 +381,11 @@ export class SoloistPlayer {
       this.#state = 'stopped';
       await after?.();
     });
+  }
+
+  /** Who it plays for, or null while it is stopped. */
+  get person(): string | null {
+    return this.#request?.person ?? null;
   }
 
   get state(): SoloistState {

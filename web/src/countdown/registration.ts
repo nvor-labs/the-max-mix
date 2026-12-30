@@ -57,8 +57,9 @@ const SETUP_VERIFIER_KEY = 'maxmix.setupVerifier';
 // The screens' API the items below belong to, and where another API's are put away (matchIdentityToApi).
 const IDENTITY_API_KEY = 'maxmix.deviceApi';
 const PUT_AWAY_PREFIX = 'maxmix.identityFor:';
+const DEVICE_CONFIG_KEY = 'maxmix.deviceConfig';
 /** What is the kiosk's on one countdown-server: its identity, its setup there and the config it last read. */
-const PER_SERVER_KEYS = [SECRET_KEY, DEVICE_ID_KEY, SETUP_DONE_KEY, SETUP_VERIFIER_KEY, 'maxmix.deviceConfig'];
+const PER_SERVER_KEYS = [SECRET_KEY, DEVICE_ID_KEY, SETUP_DONE_KEY, SETUP_VERIFIER_KEY, DEVICE_CONFIG_KEY];
 /** The production screens' API, the one stable builds name (server/src/registry.ts's REGISTRY_API). */
 export const PRODUCTION_API = 'https://api.countdown.run';
 // Set when the kiosk moves from the production API to another (stable to beta), until the production config it put
@@ -162,6 +163,72 @@ export function matchIdentityToApi(): void {
   }
 }
 
+/** A device of the kiosk's on one server, with the config it last had from it (countdown/testSetup.ts). */
+export interface KeptDevice extends DeviceCredentials {
+  config: string | null;
+}
+
+/** The device in one server's items, once it is registered there; its config only once its setup is finished. */
+function deviceOf(items: Record<string, unknown>): KeptDevice | null {
+  const deviceId = items[DEVICE_ID_KEY];
+  const secret = items[SECRET_KEY];
+  if (typeof deviceId !== 'string' || !deviceId || typeof secret !== 'string' || !secret) return null;
+  const config = items[SETUP_DONE_KEY] === '1' ? items[DEVICE_CONFIG_KEY] : null;
+  return { deviceId, secret, config: typeof config === 'string' ? config : null };
+}
+
+/** The kiosk's device on every server it has one on, by its API: this server's, and those put away. */
+export function kioskDevices(): Record<string, KeptDevice> {
+  const devices: Record<string, KeptDevice> = {};
+  const keep = (api: string | null, items: Record<string, unknown>) => {
+    const device = deviceOf(items);
+    if (api && device) devices[api] = device;
+  };
+  try {
+    keep(countdownApi(), Object.fromEntries(PER_SERVER_KEYS.map(key => [key, read(key)])));
+    for (let index = 0; index < localStorage.length; index++) {
+      const key = localStorage.key(index);
+      if (!key?.startsWith(PUT_AWAY_PREFIX)) continue;
+      const items = JSON.parse(read(key) ?? 'null') as Record<string, unknown> | null;
+      if (items) keep(key.slice(PUT_AWAY_PREFIX.length), items);
+    }
+  } catch {
+    // Storage is unavailable, or holds something that is no identity: those found so far are all there is.
+  }
+  return devices;
+}
+
+/** The longest a kept device waits for the server to say whether someone has just linked the one the kiosk is. */
+const ADOPT_TIMEOUT_MS = 5000;
+
+/**
+ * Goes back to a device the kiosk was, on `api`. On another server than this one it is put away, for when the kiosk is
+ * back there. On this one the kiosk takes its secret and registers with it as with its own (useRegistration), which
+ * says whether it still has an owner; but not when the kiosk has a device here already, or its owner has just linked
+ * the one it shows the code of.
+ */
+export async function adoptDevice(api: string, device: KeptDevice): Promise<void> {
+  if (api === countdownApi()) {
+    const current = read(SECRET_KEY);
+    if (current === device.secret || deviceCredentials()) return;
+    if (current !== null) {
+      const state = await Promise.race([
+        pairingState(current),
+        new Promise(resolve => setTimeout(resolve, ADOPT_TIMEOUT_MS))
+      ]);
+      if (state === 'paired' || deviceCredentials()) return;
+    }
+    localStorage.setItem(SECRET_KEY, device.secret);
+  } else if (read(`${PUT_AWAY_PREFIX}${api}`) === null) {
+    const items = {
+      [SECRET_KEY]: device.secret,
+      [DEVICE_ID_KEY]: device.deviceId,
+      ...(device.config !== null && { [SETUP_DONE_KEY]: '1', [DEVICE_CONFIG_KEY]: device.config })
+    };
+    localStorage.setItem(`${PUT_AWAY_PREFIX}${api}`, JSON.stringify(items));
+  }
+}
+
 /** What the kiosk put away of its identity on production, while it is on another server; null when there is none. */
 function productionItems(): Record<string, unknown> | null {
   if (countdownApi() === PRODUCTION_API) return null;
@@ -194,7 +261,7 @@ function productionCredentials(): DeviceCredentials | null {
  * itself (the copy only ever goes from production), or when there is none.
  */
 export function productionConfigSnapshot(): TouchscreenConfig | null {
-  const stored = productionItems()?.['maxmix.deviceConfig'];
+  const stored = productionItems()?.[DEVICE_CONFIG_KEY];
   if (typeof stored !== 'string') return null;
   try {
     const config = JSON.parse(stored) as ConfigResponse | null;

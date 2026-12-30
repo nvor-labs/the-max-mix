@@ -181,6 +181,12 @@ On the kiosk, **Set up with Claude** chooses a setup that Claude guides
 **Register again** makes the kiosk a new screen to countdown-server and starts the setup again. It signs the active person
 out of Spotify, so the setup asks who is using the kiosk; the other people on it stay signed in.
 
+**Keep my setup for testing**, off by default, is for working on the setup wizard. While it is on, the Pi keeps a copy
+of the setup, and **Factory reset** keeps the copy. Hold the logo in the wizard for two seconds, on the welcome or any
+chapter, to put back what this run has not done yet and open the app
+([server](server/README.md#a-setup-kept-for-testing)). The copy holds the owner's sign-ins and Wi-Fi password: switch it
+off, which deletes the copy, before you hand the kiosk to someone else.
+
 ## Releases
 
 THE MAX MIX is not hosted anywhere: each kiosk serves the copy of the web app that came in its update bundle (server,

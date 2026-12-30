@@ -466,7 +466,9 @@ const KEPT = {
   [DATA_PATHS.kioskEnv]: 'KIOSK_VIDEO_MODE=1280x800@60\n',
   [DATA_PATHS.ownConfig]: 'dtoverlay=vc4-kms-dsi-waveshare-panel,10_1_inch,dsi0\n',
   [DATA_PATHS.kioskName]: 'The Max Mix 4\n',
-  [DATA_PATHS.claudeSetup]: 'on\n'
+  [DATA_PATHS.claudeSetup]: 'on\n',
+  [DATA_PATHS.testSetup]: '{"people":null}\n',
+  [DATA_PATHS.testBonds]: '{}\n'
 };
 const WIPED = {
   [DATA_PATHS.machineId]: '0123456789abcdef0123456789abcdef\n',
@@ -517,7 +519,9 @@ describe('prepareData', () => {
     const boot = await folder();
     const { run, calls } = fakeCommands(devices.mountpoint, 'ext4');
 
-    expect(await prepareData(devices.partition, devices.mountpoint, { run, sys: devices.sys, cards: [boot] })).toEqual({
+    expect(
+      await prepareData(devices.partition, devices.mountpoint, { run, sys: devices.sys, cards: [boot], kiosk: ME })
+    ).toEqual({
       isGrown: false,
       isFormatted: false,
       isReset: false,
@@ -541,7 +545,7 @@ describe('prepareData', () => {
       if (command === 'mkfs.ext4') staged = await readAll(path.join(boot, RESET_STAGE));
     });
 
-    expect(await prepareData(devices.partition, data, { run, sys: devices.sys, cards: [boot] })).toEqual({
+    expect(await prepareData(devices.partition, data, { run, sys: devices.sys, cards: [boot], kiosk: ME })).toEqual({
       isGrown: false,
       isFormatted: true,
       isReset: true,
@@ -562,6 +566,27 @@ describe('prepareData', () => {
     ]);
     expect(await readAll(data)).toEqual(KEPT);
     expect(await readdir(boot)).toEqual(['autoboot.txt']);
+    // The setup kept for testing holds sign-ins and keys.
+    const modeOf = async (file: string) => (await stat(path.join(data, file))).mode & 0o777;
+    expect(await modeOf(DATA_PATHS.testSetup)).toBe(0o600);
+    expect(await modeOf(DATA_PATHS.testBonds)).toBe(0o600);
+    expect(await modeOf(DATA_PATHS.kioskName)).toBe(0o644);
+  });
+
+  it('keeps no link in place of a file, nor one too large for the card', async () => {
+    const devices = await blockDevices(GROWN);
+    const data = devices.mountpoint;
+    await writeAll(data, {
+      [RESET_FLAG]: '',
+      [DATA_PATHS.hostname]: 'kitchen\n',
+      [DATA_PATHS.testBonds]: 'x'.repeat(2 * 1024 * 1024 + 1),
+      'ssh/ssh_host_ed25519_key': 'a private key'
+    });
+    await mkdir(path.dirname(path.join(data, DATA_PATHS.testSetup)), { recursive: true });
+    await symlink(path.join(data, 'ssh/ssh_host_ed25519_key'), path.join(data, DATA_PATHS.testSetup));
+    const { run } = fakeCommands(data, 'ext4');
+    await prepareData(devices.partition, data, { run, sys: devices.sys, cards: [await folder()], kiosk: ME });
+    expect(await readAll(data)).toEqual({ [DATA_PATHS.hostname]: 'kitchen\n' });
   });
 
   it('finishes a reset cut short once the card held the kept files, whatever /data holds by then', async () => {
@@ -573,7 +598,7 @@ describe('prepareData', () => {
     await writeAll(path.join(boot, RESET_STAGE), { ...KEPT, complete: '' });
     const { run, calls } = fakeCommands(data, '');
 
-    expect(await prepareData(devices.partition, data, { run, sys: devices.sys, cards: [boot] })).toEqual({
+    expect(await prepareData(devices.partition, data, { run, sys: devices.sys, cards: [boot], kiosk: ME })).toEqual({
       isGrown: false,
       isFormatted: true,
       isReset: true,
@@ -598,7 +623,9 @@ describe('prepareData', () => {
     await writeAll(path.join(boot, RESET_STAGE), { [DATA_PATHS.hostname]: 'kit' });
     const { run } = fakeCommands(data, 'ext4');
 
-    expect((await prepareData(devices.partition, data, { run, sys: devices.sys, cards: [boot] })).isReset).toBe(true);
+    expect(
+      (await prepareData(devices.partition, data, { run, sys: devices.sys, cards: [boot], kiosk: ME })).isReset
+    ).toBe(true);
     expect(await readAll(data)).toEqual(KEPT);
     expect(await readdir(boot)).toEqual([]);
   });
@@ -618,7 +645,7 @@ describe('prepareData', () => {
     for (const cards of [[], [notAFolder]]) {
       const { run, calls } = fakeCommands(data, 'ext4');
       // eslint-disable-next-line no-await-in-loop -- one after the other, on the same /data
-      expect(await prepareData(devices.partition, data, { run, sys: devices.sys, cards })).toEqual({
+      expect(await prepareData(devices.partition, data, { run, sys: devices.sys, cards, kiosk: ME })).toEqual({
         isGrown: false,
         isFormatted: false,
         isReset: false,
@@ -646,7 +673,7 @@ describe('prepareData', () => {
       if (existsSync(mark)) marked.push(command);
     });
 
-    expect(await prepareData(devices.partition, data, { run, sys: devices.sys, cards: [boot] })).toEqual({
+    expect(await prepareData(devices.partition, data, { run, sys: devices.sys, cards: [boot], kiosk: ME })).toEqual({
       isGrown: false,
       isFormatted: true,
       isReset: false,

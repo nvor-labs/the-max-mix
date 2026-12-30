@@ -5,6 +5,7 @@ import { peopleOnKiosk } from '../spotify/auth';
 import { fetchSpotify, resetSpotifyRateLimit } from '../spotify/http';
 import { getClientId } from '../spotify/settings';
 import { deferred } from '../test/deferred';
+import { canKeepSetup, setSetupKept } from '../countdown/testSetup';
 import { getClaudeSetup } from '../utils/claudeSetup';
 import { clearDebugLog, debugLog } from '../utils/debugLog';
 import { HTTP_GROUPS } from '../utils/httpLog';
@@ -15,6 +16,12 @@ vi.mock('./BluetoothDebug', () => ({ default: () => <p>The Pi’s Bluetooth</p> 
 /** Lets pending updates land. */
 const settle = () => act(() => Promise.resolve());
 const showStatus = () => fireEvent.click(screen.getByRole('button', { name: 'Status' }));
+
+vi.mock('../countdown/testSetup', () => ({
+  canKeepSetup: vi.fn(() => false),
+  isSetupKept: vi.fn(() => false),
+  setSetupKept: vi.fn()
+}));
 
 describe('DebugConsole', () => {
   afterEach(() => clearDebugLog());
@@ -132,6 +139,25 @@ describe('DebugConsole', () => {
     expect(onReload).toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Close debug console' }));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('has the Pi keep the setup for testing where it can, and says so only when it does', async () => {
+    const name = /Keep my setup for testing/;
+    const { unmount } = render(<DebugConsole isOpen onClose={vi.fn()} status={[]} />);
+    expect(screen.queryByRole('checkbox', { name })).not.toBeInTheDocument();
+    unmount();
+    vi.mocked(canKeepSetup).mockReturnValue(true);
+    vi.mocked(setSetupKept).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    render(<DebugConsole isOpen onClose={vi.fn()} status={[]} />);
+    const keep = screen.getByRole('checkbox', { name });
+    fireEvent.click(keep);
+    expect(setSetupKept).toHaveBeenLastCalledWith(true);
+    expect(keep).toBeChecked();
+    // The Pi did not delete it, so it is still kept.
+    fireEvent.click(keep);
+    expect(setSetupKept).toHaveBeenLastCalledWith(false);
+    await waitFor(() => expect(keep).toBeChecked());
+    vi.mocked(canKeepSetup).mockReturnValue(false);
   });
 
   it('on the kiosk, turns the setup with Claude on and off, and keeps it through Register again', () => {

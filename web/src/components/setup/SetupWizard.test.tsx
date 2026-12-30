@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SetupStatus, TouchscreenConfig } from 'countdown-api';
 import { deferred } from '../../test/deferred';
@@ -13,6 +13,14 @@ import {
 } from '../../countdown/registration';
 import { seedConfigFromProduction } from '../../countdown/seedConfig';
 import { tellSoloistPerson } from '../../countdown/soloist';
+import {
+  isJoiningKeptWifi,
+  isRestoringSetup,
+  isSetupKept,
+  restoreConfig,
+  restoreSetup,
+  wasJoiningKeptWifi
+} from '../../countdown/testSetup';
 import { usePhonePairing } from '../../hooks/usePhonePairing';
 import { useSetupSignIn } from '../../hooks/usePhoneSignIn';
 import { useScreenSleep } from '../../hooks/useScreenSleep';
@@ -27,7 +35,13 @@ import { hasCamera } from '../../utils/kioskCamera';
 import { joinWifi } from '../../utils/kioskWifi';
 import { useWifi } from '../settings/wifi';
 import type { WifiState } from '../settings/wifi';
-import SetupWizard, { FINISH_REPORT_MS, NETWORK_POLL_MS } from './SetupWizard';
+import SetupWizard, {
+  FINISH_REPORT_MS,
+  NETWORK_POLL_MS,
+  RESTORE_HOLD_MS,
+  RESTORE_LINK_MS,
+  RESTORE_RETRY_MS
+} from './SetupWizard';
 import { useRegistration } from './useRegistration';
 
 vi.mock('../../countdown/registration', async importOriginal => ({
@@ -42,6 +56,14 @@ vi.mock('../../countdown/seedConfig', () => ({ seedConfigFromProduction: vi.fn()
 vi.mock('../../countdown/server', () => ({ countdownServer: () => 'https://countdown.build' }));
 vi.mock('../../countdown/config', () => ({ cachedDeviceConfig: vi.fn(), loadDeviceConfig: vi.fn() }));
 vi.mock('../../countdown/soloist', () => ({ tellSoloistPerson: vi.fn() }));
+vi.mock('../../countdown/testSetup', () => ({
+  isJoiningKeptWifi: vi.fn(),
+  isRestoringSetup: vi.fn(),
+  isSetupKept: vi.fn(),
+  restoreConfig: vi.fn(),
+  restoreSetup: vi.fn(),
+  wasJoiningKeptWifi: vi.fn()
+}));
 vi.mock('../../hooks/usePhonePairing', () => ({ usePhonePairing: vi.fn() }));
 vi.mock('../../hooks/usePhoneSignIn', () => ({ useSetupSignIn: vi.fn() }));
 vi.mock('../../hooks/useScreenSleep', () => ({ useScreenSleep: vi.fn() }));
@@ -135,6 +157,13 @@ beforeEach(() => {
   vi.mocked(hasProductionIdentity).mockReturnValue(false);
   vi.mocked(isSeedFromProdPending).mockReturnValue(false);
   vi.mocked(seedConfigFromProduction).mockResolvedValue(null);
+  // No setup is kept for testing.
+  vi.mocked(isSetupKept).mockReturnValue(false);
+  vi.mocked(isRestoringSetup).mockReturnValue(false);
+  vi.mocked(wasJoiningKeptWifi).mockReturnValue(false);
+  vi.mocked(isJoiningKeptWifi).mockResolvedValue(false);
+  vi.mocked(restoreSetup).mockResolvedValue(true);
+  vi.mocked(restoreConfig).mockResolvedValue(true);
   // Off the Pi: no kiosk service to restart the session, so Done opens the app itself.
   vi.mocked(finishKioskSetup).mockResolvedValue(false);
   report.mockResolvedValue(true);
@@ -767,5 +796,150 @@ describe('Claude beside the setup', () => {
     onWifi({ state: 'disconnected' } as WifiState);
     render(<SetupWizard />);
     expect(screen.queryByText(/^guide/)).not.toBeInTheDocument();
+  });
+});
+
+const RESTORING = 'Restoring your saved setup…';
+const nobodyOwnsIt = () => {
+  vi.mocked(deviceCredentials).mockReturnValue(null);
+  vi.mocked(peopleOnKiosk).mockReturnValue([]);
+};
+
+/** Holds the logo on show (the welcome's, or the chapters') for `ms`. */
+async function holdLogo(ms = RESTORE_HOLD_MS) {
+  const logo = screen.getByText(`${BRAND_NAME}.`);
+  fireEvent.pointerDown(logo, { button: 0 });
+  await act(() => vi.advanceTimersByTimeAsync(ms));
+  fireEvent.pointerUp(logo);
+}
+
+describe('SetupWizard, holding the logo', () => {
+  const onRestored = vi.fn();
+  beforeEach(() => {
+    vi.mocked(isSetupKept).mockReturnValue(true);
+  });
+
+  it('puts the kept setup back from the welcome, once held for long enough', async () => {
+    nobodyOwnsIt();
+    render(<SetupWizard onRestored={onRestored} />);
+    await holdLogo(RESTORE_HOLD_MS / 2);
+    await act(() => vi.advanceTimersByTimeAsync(RESTORE_HOLD_MS));
+    expect(restoreSetup).not.toHaveBeenCalled();
+    await holdLogo();
+    expect(restoreSetup).toHaveBeenCalledTimes(1);
+    expect(onRestored).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(RESTORING)).toBeInTheDocument();
+    // The page is about to go, so it links no other device meanwhile.
+    expect(useRegistration).toHaveBeenLastCalledWith(false, expect.any(Function));
+  });
+
+  it.each<SetupStatus['step']>(['spotify', 'soloist_key', 'soloist_sign_in', 'location', 'presence', 'done'])(
+    'puts it back from the chapter of %s',
+    async step => {
+      vi.mocked(peopleOnKiosk).mockReturnValue([]);
+      onServer({ step: 'spotify' });
+      const { rerender } = render(<SetupWizard onRestored={onRestored} />);
+      onServer({ step });
+      rerender(<SetupWizard onRestored={onRestored} />);
+      await holdLogo();
+      expect(onRestored).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it.each<WifiState>([
+    { state: 'disconnected', address: null },
+    { state: 'connected', ssid: 'Home', address: 'an address' }
+  ])('puts it back from the first chapters, with the Wi-Fi $state', async wifi => {
+    nobodyOwnsIt();
+    onWifi(wifi);
+    render(<SetupWizard onRestored={onRestored} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await holdLogo();
+    expect(onRestored).toHaveBeenCalledTimes(1);
+  });
+
+  it('does nothing with nothing kept, and goes on where it was when the Pi does not answer', async () => {
+    onServer({ step: 'location' });
+    vi.mocked(isSetupKept).mockReturnValue(false);
+    render(<SetupWizard onRestored={onRestored} />);
+    await holdLogo();
+    expect(restoreSetup).not.toHaveBeenCalled();
+    vi.mocked(isSetupKept).mockReturnValue(true);
+    vi.mocked(restoreSetup).mockResolvedValue(false);
+    await holdLogo();
+    expect(restoreSetup).toHaveBeenCalledTimes(1);
+    expect(onRestored).not.toHaveBeenCalled();
+    expect(screen.queryByText(RESTORING)).not.toBeInTheDocument();
+    expect(current()).toBe('Location');
+  });
+});
+
+describe('SetupWizard, putting a kept setup back', () => {
+  beforeEach(() => {
+    vi.mocked(isRestoringSetup).mockReturnValue(true);
+  });
+
+  it.each<SetupStatus['step']>(['account', 'spotify', 'soloist_key', 'soloist_sign_in', 'location', 'presence'])(
+    'saves the kept config and ends a setup that is on %s',
+    async step => {
+      onServer({ step });
+      const onFinished = vi.fn();
+      render(<SetupWizard onFinished={onFinished} />);
+      expect(screen.getByText(RESTORING)).toBeInTheDocument();
+      await waitFor(() => expect(onFinished).toHaveBeenCalledTimes(1));
+      // Past Location, the place this run has set stays.
+      expect(restoreConfig).toHaveBeenCalledExactlyOnceWith(step === 'presence');
+      expect(finishSetup).toHaveBeenCalledTimes(1);
+      expect(report).toHaveBeenCalledWith({ finished: true });
+    }
+  );
+
+  it('opens the app at once with a device whose setup was finished before', async () => {
+    onServer({ step: 'done' });
+    const onFinished = vi.fn();
+    render(<SetupWizard onFinished={onFinished} />);
+    await waitFor(() => expect(onFinished).toHaveBeenCalled());
+    expect(restoreConfig).not.toHaveBeenCalled();
+  });
+
+  it('does not end the setup before the server has the config', async () => {
+    onServer({ step: 'soloist_key' });
+    vi.mocked(restoreConfig).mockResolvedValueOnce(false);
+    const onFinished = vi.fn();
+    render(<SetupWizard onFinished={onFinished} />);
+    await act(() => vi.advanceTimersByTimeAsync(RESTORE_RETRY_MS / 2));
+    expect(finishSetup).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(RESTORE_RETRY_MS));
+    expect(onFinished).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for the kept network, and lets another be picked when it could not be joined', async () => {
+    nobodyOwnsIt();
+    onWifi({ state: 'disconnected', address: null });
+    vi.mocked(wasJoiningKeptWifi).mockReturnValue(true);
+    vi.mocked(isJoiningKeptWifi).mockResolvedValueOnce(true);
+    render(<SetupWizard />);
+    expect(screen.queryByRole('heading', { name: 'Welcome' })).not.toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(NETWORK_POLL_MS));
+    expect(screen.getByText(RESTORING)).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(NETWORK_POLL_MS));
+    expect(screen.getByText('wifi-settings')).toBeInTheDocument();
+  });
+
+  it('links the kept device, and shows its code when it turns out to have no owner any more', async () => {
+    nobodyOwnsIt();
+    render(<SetupWizard />);
+    expect(useRegistration).toHaveBeenLastCalledWith(true, expect.any(Function));
+    expect(screen.getByText(RESTORING)).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(RESTORE_LINK_MS));
+    expect(await screen.findByRole('img', { name: CODE })).toBeInTheDocument();
+  });
+
+  it('asks for Spotify when nobody was kept', () => {
+    vi.mocked(peopleOnKiosk).mockReturnValue([]);
+    onServer({ step: 'spotify' });
+    render(<SetupWizard />);
+    expect(screen.getByText('Sign in to Spotify on your phone.')).toBeInTheDocument();
+    expect(restoreConfig).not.toHaveBeenCalled();
   });
 });
