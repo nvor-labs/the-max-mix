@@ -12,8 +12,14 @@ interface OpenPage {
   address: string;
 }
 
-/** The page the browser on this port shows, or null when it has none; rejects when no browser answers. */
-export async function openPage(devtools: string): Promise<OpenPage | null> {
+/**
+ * The page the browser on this port shows, of those whose address `isWanted` when it is given, or null when it has none;
+ * rejects when no browser answers.
+ */
+export async function openPage(
+  devtools: string,
+  isWanted: (url: string) => boolean = () => true
+): Promise<OpenPage | null> {
   const response = await fetch(`${devtools}/json/list`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
   const targets = (await response.json()) as {
     type: string;
@@ -22,7 +28,7 @@ export async function openPage(devtools: string): Promise<OpenPage | null> {
     webSocketDebuggerUrl?: string;
   }[];
   // The one used last comes first.
-  const page = targets.find(target => target.type === 'page');
+  const page = targets.find(target => target.type === 'page' && isWanted(target.url));
   return page?.webSocketDebuggerUrl ? { url: page.url, title: page.title, address: page.webSocketDebuggerUrl } : null;
 }
 

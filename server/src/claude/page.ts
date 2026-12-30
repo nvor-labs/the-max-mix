@@ -1,8 +1,8 @@
 // What is on the kiosk's screen, as text for Claude: Chromium's DevTools port (kiosk-session opens it on 127.0.0.1)
 // answers the open page's accessibility tree, which is what a screen reader would say of it.
 // It leaves the Pi, so nothing secret may be in it: what is typed into a box is never read, only that the box is filled
-// in; the address goes without its query, where a sign-in puts its codes; and email addresses and anything that looks like
-// a key are hidden.
+// in; the address goes without its query, where a sign-in puts its codes; and email addresses, anything set as code (as
+// Spotify's page sets the Soloist key) and anything that looks like a key are hidden.
 import { GUIDE_NAME } from '../../../shared/src/guide.ts';
 import { connect, openPage, plainAddress } from '../devtools.ts';
 
@@ -44,6 +44,15 @@ export function hideKeys(text: string): string {
 
 const textOf = (field: { value?: unknown } | undefined) => (typeof field?.value === 'string' ? field.value.trim() : '');
 
+/** The line for a node whose contents are never read, as they may be secret; null for any other. */
+function describeClosed(node: AxNode): string | null {
+  const role = textOf(node.role);
+  // Spotify sets the Soloist key as code. A key can look like anything, so hideKeys may not know it for one.
+  if (role === 'code') return '[hidden]';
+  if (node.ignored || !INPUTS.has(role)) return null;
+  return `${role} "${textOf(node.name)}"${textOf(node.value) ? ' (filled in)' : ' (empty)'}`;
+}
+
 /** The accessibility tree as lines, in the order they are on the page. */
 export function describeTree(nodes: readonly AxNode[]): string {
   const byId = new Map(nodes.map(node => [node.nodeId, node]));
@@ -54,8 +63,9 @@ export function describeTree(nodes: readonly AxNode[]): string {
     const name = textOf(node.name);
     // Claude's own bubble: he knows what he said.
     if (role === 'complementary' && name === GUIDE_NAME) return;
-    if (!node.ignored && INPUTS.has(role)) {
-      lines.push(`${role} "${name}"${textOf(node.value) ? ' (filled in)' : ' (empty)'}`);
+    const closed = describeClosed(node);
+    if (closed !== null) {
+      lines.push(closed);
       return;
     }
     if (name && !node.ignored && !SILENT.has(role)) {

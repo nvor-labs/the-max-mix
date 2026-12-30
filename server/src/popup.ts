@@ -64,6 +64,8 @@ interface Open {
   keyboard: ChildProcess;
   profile: string;
   connection: Connection | null;
+  /** Whether the journal has been told that the key's page has no whole key on it (soloistKey). */
+  hasWarned: boolean;
   /** Resolves once Chromium has gone, so its port is free again. */
   ended: Promise<void>;
 }
@@ -127,7 +129,7 @@ export class Popup {
         resolve();
       });
     });
-    const open: Open = { url, chromium, keyboard, profile, connection: null, ended };
+    const open: Open = { url, chromium, keyboard, profile, connection: null, hasWarned: false, ended };
     this.#open = open;
     for (const child of [keyboard, chromium]) {
       child.on('error', error => {
@@ -234,9 +236,15 @@ export class Popup {
 
   /** The Soloist key on the window's page (soloist-key.ts), or null while there is none. */
   async soloistKey(): Promise<string | null> {
-    if (!this.#open) return null;
+    const open = this.#open;
+    if (!open) return null;
     try {
-      return await readSoloistKey(this.#devtools);
+      const { key, isUnrecognised } = await readSoloistKey(this.#devtools);
+      if (isUnrecognised && !open.hasWarned) {
+        open.hasWarned = true;
+        console.warn('The pop-up window: what the Soloist key page shows or copied is not a whole key');
+      }
+      return key;
     } catch {
       // Between two pages, or just closed.
       return null;

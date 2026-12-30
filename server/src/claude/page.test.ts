@@ -66,6 +66,17 @@ describe('describeTree', () => {
     expect(describeTree([])).toBe('');
   });
 
+  it('never says a key set as code, whatever it looks like', () => {
+    const page = [
+      node('1', 'RootWebArea', 'Soloist', ['2', '3', '5']),
+      node('2', 'StaticText', 'Your API key'),
+      node('3', 'code', '', ['4']),
+      node('4', 'StaticText', 'AbC1.dE2f+gH3'),
+      node('5', 'button', 'Copy')
+    ];
+    expect(describeTree(page)).toBe('Your API key\n[hidden]\nbutton "Copy"');
+  });
+
   it("leaves out Claude's own bubble", () => {
     const bubble = node('8', 'complementary', 'Claude', ['9']);
     expect(
