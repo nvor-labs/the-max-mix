@@ -247,15 +247,31 @@ describe('DebugConsole', () => {
   });
 
   it('on the kiosk, Register again forgets the active person, on the Pi too, and nobody else', async () => {
-    const fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 204 })));
+    const unpaired = deferred<Response>();
+    const fetchMock = vi.fn((input: string) =>
+      input.endsWith('/bluetooth/remove') ? unpaired.promise : Promise.resolve(new Response(null, { status: 204 }))
+    );
     vi.stubGlobal('fetch', fetchMock);
     const onReload = openOnRegisteredKiosk();
-    const person = (spotifyId: string) => ({ spotifyId, name: spotifyId, refreshToken: `r-${spotifyId}` });
+    const person = (spotifyId: string) => ({
+      spotifyId,
+      name: spotifyId,
+      refreshToken: `r-${spotifyId}`,
+      phoneAddress: `phone of ${spotifyId}`
+    });
     localStorage.setItem(
       'maxmix.people',
       JSON.stringify({ clientId: getClientId(), activeId: 'max', people: [person('max'), person('friend')] })
     );
     fireEvent.click(screen.getByRole('button', { name: /register again/i }));
+    await settle();
+    // Their phone has to be unpaired before the setup looks for it: the Pi lists only phones it isn't paired with.
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://127.0.0.1:7341/bluetooth/remove',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ address: 'phone of max' }) })
+    );
+    expect(onReload).not.toHaveBeenCalled();
+    unpaired.resolve(new Response(null, { status: 204 }));
     await waitFor(() => {
       expect(onReload).toHaveBeenCalled();
     });

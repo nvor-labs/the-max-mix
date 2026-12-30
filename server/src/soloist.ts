@@ -415,9 +415,13 @@ export class SoloistPlayer {
     await this.#stopThen();
   }
 
-  /** Stops Soloist, whoever it plays for, and deletes `person`'s data folder: their Spotify session is in it. */
+  /**
+   * Deletes `person`'s data folder, which their Spotify session is in, and stops Soloist first if it plays for them.
+   * It plays on for anyone else.
+   */
   async forget(person: string): Promise<void> {
+    const remove = () => rm(this.#dataDir(person), { recursive: true, force: true });
     // In the same step as the stop, so no Soloist can start in between and write the session back.
-    await this.#stopThen(() => rm(this.#dataDir(person), { recursive: true, force: true }));
+    await (this.person === person ? this.#stopThen(remove) : this.#serially(remove));
   }
 }

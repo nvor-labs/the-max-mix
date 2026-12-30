@@ -698,7 +698,7 @@ describe('spotify/auth', () => {
       store('a', ['a', 'b']);
       localStorage.setItem('maxmix.knownSpeakers', JSON.stringify({ a: [{ id: 'x' }], b: [{ id: 'y' }] }));
       const auth = await load();
-      expect(auth.forgetActivePerson()).toBe('a');
+      expect(auth.forgetActivePerson()).toMatchObject({ spotifyId: 'a', phoneAddress: '' });
       expect(auth.peopleOnKiosk()).toMatchObject([{ spotifyId: 'b', active: false, signedIn: true }]);
       expect(auth.isSignedIn()).toBe(false);
       expect(storedJson('maxmix.knownSpeakers')).toEqual({ b: [{ id: 'y' }] });
@@ -711,7 +711,7 @@ describe('spotify/auth', () => {
       setClientId('client-1');
       store('a', ['a']);
       const auth = await load();
-      expect(auth.forgetActivePerson()).toBe('a');
+      expect(auth.forgetActivePerson()).toMatchObject({ spotifyId: 'a', phoneAddress: '' });
       expect(people()).toBeNull();
     });
   });
