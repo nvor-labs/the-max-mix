@@ -63,6 +63,39 @@ describe('ClaudeGuide', () => {
     expect(turns()).toEqual([{}, { said: 'It won’t scan' }]);
   });
 
+  it('has number keys for Spotify’s code, each pressed in the window in turn, and kept nowhere here', async () => {
+    fetchMock.mockImplementationOnce(() => says('Look at your phone.'));
+    const { rerender } = render(<ClaudeGuide scene="spotify" isNew={false} isBesideWindow />);
+    await settle();
+    expect(screen.queryByRole('button', { name: 'Type the code here' })).not.toBeInTheDocument();
+    rerender(<ClaudeGuide scene="spotify" isNew={false} isBesideWindow isCodeWanted />);
+    await tap('Type the code here');
+    expect(screen.queryByText('Look at your phone.')).not.toBeInTheDocument();
+
+    const first = deferred<Response>();
+    fetchMock.mockReset().mockReturnValueOnce(first.promise);
+    fetchMock.mockImplementation(() => Promise.resolve(new Response(null, { status: 204 })));
+    for (const name of ['4', '0', 'Delete', 'OK']) fireEvent.click(screen.getByRole('button', { name }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    first.resolve(new Response(null, { status: 409 }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(
+      fetchMock.mock.calls.map(([url, init]) => [
+        new URL(url as string).pathname,
+        JSON.parse(init?.body as string) as object
+      ])
+    ).toEqual(['4', '0', 'Backspace', 'Enter'].map(key => ['/popup/spotify-login/key', { key }]));
+    expect(screen.getByRole('group', { name: 'Number keys' })).not.toHaveTextContent('40');
+
+    await tap('Close');
+    expect(screen.getByText('Look at your phone.')).toBeInTheDocument();
+    // Gone with the box it types in.
+    await tap('Type the code here');
+    rerender(<ClaudeGuide scene="spotify" isNew={false} isBesideWindow />);
+    expect(screen.queryByRole('group', { name: 'Number keys' })).not.toBeInTheDocument();
+  });
+
   it('drops what he says about a page that is gone', async () => {
     const late = deferred<Response>();
     fetchMock.mockReturnValueOnce(late.promise).mockImplementationOnce(() => says('New page.'));

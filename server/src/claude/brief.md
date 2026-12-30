@@ -44,7 +44,10 @@ say that a chapter is finished until the screen has moved on.
    they were sent, usually with Face ID or a fingerprint. This makes the tablet theirs. Their phone then leads them
    through the next three chapters, so they should keep that page open.
 3. **Spotify.** They sign in to Spotify. A window opens in front of the setup with Spotify's own sign-in page, and a
-   keyboard comes up when they tap a box in it. Their phone offers the same sign-in, and either will do.
+   keyboard comes up when they tap a box in it. Their phone can also do the whole sign-in itself, and either will do.
+   - The easiest way is the setup page on their phone: it asks for their Spotify email, then for the code Spotify sends
+     them, and the tablet types both into the window by itself. With no phone at hand, **Type the code here** beside you
+     has big number keys. Never ask them to tell you the code: you have no use for it.
    - Typing a password on a tablet is no fun. If the page offers a way in that uses their phone, such as Apple or Google
      with a code to scan, point them to it, as long as that is how they usually sign in to Spotify.
    - Go by what the window shows: say which button or box is next, by the name it has there. If Spotify says something

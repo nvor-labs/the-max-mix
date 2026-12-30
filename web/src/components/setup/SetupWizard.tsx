@@ -156,11 +156,23 @@ function OnPhone({
 /**
  * The Spotify chapter with Claude beside it: Spotify's own sign-in opens in a window over the setup (useSignInWindow), and
  * whoever closed it, or was refused by Spotify, can open it again. The phone still offers its own, and whichever is done
- * first ends the chapter. `onPage` hears what the window shows, for Claude to talk about.
+ * first ends the chapter. `onPage` hears what the window shows, for Claude to talk about, and `onCodeWanted` whether it
+ * waits for the code Spotify sent.
  */
-function SpotifyHere({ address, onPage }: Readonly<{ address: string | null; onPage: (page: WindowPage) => void }>) {
+function SpotifyHere({
+  address,
+  onPage,
+  onCodeWanted
+}: Readonly<{
+  address: string | null;
+  onPage: (page: WindowPage) => void;
+  onCodeWanted: (isWanted: boolean) => void;
+}>) {
   const t = useT();
-  const { page, error, open } = useSignInWindow(reloadPage);
+  const { page, error, isCodeWanted, open } = useSignInWindow(reloadPage);
+  useEffect(() => {
+    onCodeWanted(isCodeWanted);
+  }, [isCodeWanted, onCodeWanted]);
   useEffect(() => {
     onPage(page);
   }, [page, onPage]);
@@ -410,6 +422,7 @@ export default function SetupWizard({
   // Claude beside the chapters after Wi-Fi, when the debug console says so (ClaudeGuide).
   const [isClaudeSetup] = useState(() => isKiosk() && getClaudeSetup());
   const [windowPage, setWindowPage] = useState<WindowPage>('closed');
+  const [isCodeWanted, setIsCodeWanted] = useState(false);
   // A Pi moved here from production (stable to beta), which has been through all of this there; not one that goes
   // through it again to test it.
   const [fromProduction] = useState(() => hasProductionIdentity() && !isSetupAgain());
@@ -554,6 +567,13 @@ export default function SetupWizard({
     });
   }, [registered, soloistSignedIn, phonePaired, report]);
 
+  // Whether the first person signs in to Spotify here: their phone, which goes to Spotify itself otherwise, then asks for
+  // their email and code for it (useSignInWindow). Said before they pair, as the phone reads it right after.
+  const isModeUnsaid = status !== undefined && (status.spotify_on_screen ?? false) !== isClaudeSetup;
+  useEffect(() => {
+    if (isModeUnsaid) void report({ spotify_on_screen: isClaudeSetup });
+  }, [isModeUnsaid, isClaudeSetup, report]);
+
   // The window the sign-in and the key are made in has no more to do, whichever way the setup got past them.
   const isPastWindow = isClaudeSetup && step !== undefined && step !== 'spotify' && step !== 'soloist_key';
   useEffect(() => {
@@ -677,7 +697,7 @@ export default function SetupWizard({
     page = (
       <>
         {current === 'spotify' && <SpotifySignIn signIn={status?.spotify_sign_in} />}
-        {isSigningInHere && <SpotifyHere address={address} onPage={setWindowPage} />}
+        {isSigningInHere && <SpotifyHere address={address} onPage={setWindowPage} onCodeWanted={setIsCodeWanted} />}
         {isMakingKeyHere && <SoloistKeyHere address={address} onPage={setWindowPage} />}
         {!hasWindow && (
           <OnPhone lead={t(current === 'soloist' ? 'setup.soloist' : 'setup.spotify_on_phone')} address={address} />
@@ -728,7 +748,12 @@ export default function SetupWizard({
           {page}
         </ChapterLayout>
         {isGuided && (
-          <ClaudeGuide scene={scene} isNew={!registered} isBesideWindow={hasWindow && windowPage !== 'closed'} />
+          <ClaudeGuide
+            scene={scene}
+            isNew={!registered}
+            isBesideWindow={hasWindow && windowPage !== 'closed'}
+            isCodeWanted={isSigningInHere && isCodeWanted}
+          />
         )}
       </main>
     </div>

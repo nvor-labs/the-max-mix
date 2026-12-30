@@ -14,6 +14,8 @@ import { connect, connectBrowser, openPage, plainAddress } from './devtools.ts';
 import type { Connection } from './devtools.ts';
 import { describeError } from './http.ts';
 import { readSoloistKey } from './soloist-key.ts';
+import { didPressKey, typeLogin } from './spotify-login.ts';
+import type { CodeKey, LoginKind, LoginTyped } from './spotify-login.ts';
 
 /** The window's own DevTools port; the kiosk's Chromium has 9222. */
 const PORT = 9223;
@@ -345,6 +347,31 @@ export class Popup {
     } catch {
       // Between two pages, or just closed.
       return null;
+    }
+  }
+
+  /** Types the email or the code `take` has into Spotify's login page (spotify-login.ts), if the window shows its box. */
+  async typeSpotifyLogin(take: (kind: LoginKind) => Promise<string | null>): Promise<LoginTyped> {
+    const { devtools } = this;
+    if (devtools === null) return { box: null, typed: false };
+    try {
+      const result = await typeLogin(devtools, take);
+      if (result.typed) console.log(`The pop-up window: typed the Spotify ${String(result.box)} from the phone`);
+      return result;
+    } catch {
+      // Between two pages, or just closed.
+      return { box: null, typed: false };
+    }
+  }
+
+  /** Presses one of the app's number keys in Spotify's box for the code; false when the window shows none. */
+  async pressSpotifyCodeKey(key: CodeKey): Promise<boolean> {
+    const { devtools } = this;
+    if (devtools === null) return false;
+    try {
+      return await didPressKey(devtools, key);
+    } catch {
+      return false;
     }
   }
 

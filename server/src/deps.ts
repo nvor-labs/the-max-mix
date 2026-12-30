@@ -26,6 +26,7 @@ import type { ScreenInfo } from './screen.ts';
 import type { SoloistRequest, SoloistState } from './soloist.ts';
 import type { SonosChange } from './sonos-events.ts';
 import type { SonosOperations, SonosRequest } from './sonos.ts';
+import type { CodeKey, LoginKind, LoginTyped } from './spotify-login.ts';
 import type { TailscaleState } from './tailscale.ts';
 import type { TestSetup } from './test-setup.ts';
 import type { TimezoneResult } from './timezone.ts';
@@ -121,6 +122,8 @@ export interface Deps {
   claude: { turn: (turn: Turn) => Promise<GuideReply> };
   /** Saves the kiosk's Soloist key on countdown-server (soloist-key.ts). */
   saveSoloistKey: (device: Turn['device'], key: string) => Promise<'saved' | 'failed'>;
+  /** Takes the Spotify email or login code the owner's phone left on countdown-server (spotify-login.ts), or null. */
+  takeSpotifyLogin: (device: Turn['device'], kind: LoginKind) => Promise<string | null>;
   /** The window over the kiosk's page that the setup signs in to Spotify and gets the Soloist key in (popup.ts). */
   popup: {
     open: (url: string) => Promise<void>;
@@ -130,6 +133,10 @@ export interface Deps {
     soloistKey: () => Promise<string | null>;
     /** The Soloist key read off the dashboard in a background page, with nothing shown, or null (popup.ts). */
     soloistKeyInBackground: () => Promise<string | null>;
+    /** Types the email or the code `take` has into Spotify's login page, if the window shows its box (popup.ts). */
+    typeSpotifyLogin: (take: (kind: LoginKind) => Promise<string | null>) => Promise<LoginTyped>;
+    /** Presses a number key in Spotify's box for the code; false when the window shows none. */
+    pressSpotifyCodeKey: (key: CodeKey) => Promise<boolean>;
   };
   /** Home Assistant's lights that the kiosk's config allows (lights.ts). */
   lights: {

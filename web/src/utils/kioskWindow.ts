@@ -42,6 +42,23 @@ export async function askWindowPage(): Promise<WindowPage | null> {
   }
 }
 
+/** What Spotify's login page in the window has a box for: null for neither, or no such page. */
+export type LoginBox = 'email' | 'code' | null;
+
+/**
+ * Has the kiosk type the email or the code the owner's phone left on countdown-server into Spotify's login page, once it
+ * is there and the page has a box for it. Neither ever comes here.
+ */
+export async function typeSpotifyLogin(server: string, secret: string): Promise<LoginBox> {
+  const response = await post('/popup/spotify-login', { server, secret });
+  return response ? ((await response.json()) as { box: LoginBox }).box : null;
+}
+
+/** Presses a number key, Backspace or Enter in that page's box for the code. */
+export const pressCodeKey = async (key: string): Promise<void> => {
+  await post('/popup/spotify-login/key', { key });
+};
+
 /** What comes of asking the kiosk for the key: it was saved, there is none yet, or it could not be saved. */
 export type KeyResult = 'saved' | 'none' | 'failed';
 

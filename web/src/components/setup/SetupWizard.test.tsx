@@ -781,19 +781,25 @@ describe('Claude beside the setup', () => {
     vi.mocked(peopleOnKiosk).mockReturnValue([]);
     onServer({ step: 'spotify' });
     const open = vi.fn();
-    vi.mocked(useSignInWindow).mockReturnValue({ page: 'opening', error: null, open });
+    vi.mocked(useSignInWindow).mockReturnValue({ page: 'opening', error: null, isCodeWanted: false, open });
     const { rerender } = render(<SetupWizard />);
     expect(chapter('Spotify')).toHaveTextContent('Sign in to Spotify here, or on your phone.');
     expect(screen.getByText('guide: waiting')).toBeInTheDocument();
     vi.mocked(useSignInWindow).mockReturnValue({
       page: 'https://accounts.spotify.com/login Log in',
       error: null,
+      isCodeWanted: false,
       open
     });
     rerender(<SetupWizard />);
     expect(screen.getByText('guide: spotify spotify https://accounts.spotify.com/login Log in')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Sign in here' })).not.toBeInTheDocument();
-    vi.mocked(useSignInWindow).mockReturnValue({ page: 'closed', error: 'Spotify sign-in was declined.', open });
+    vi.mocked(useSignInWindow).mockReturnValue({
+      page: 'closed',
+      error: 'Spotify sign-in was declined.',
+      isCodeWanted: false,
+      open
+    });
     rerender(<SetupWizard />);
     expect(screen.getByRole('alert')).toHaveTextContent('Spotify sign-in was declined.');
     expect(screen.getByText('guide: spotify spotify')).toBeInTheDocument();
@@ -801,6 +807,23 @@ describe('Claude beside the setup', () => {
     expect(open).toHaveBeenCalledTimes(1);
     // The phone's own sign-in still works meanwhile.
     expect(useSetupSignIn).toHaveBeenCalled();
+  });
+
+  it('tells the server whether it signs in to Spotify here, before anyone pairs it, and only when that is news', () => {
+    vi.mocked(deviceCredentials).mockReturnValue(null);
+    vi.mocked(peopleOnKiosk).mockReturnValue([]);
+    onServer({ step: 'account' });
+    const { unmount } = render(<SetupWizard />);
+    expect(report).not.toHaveBeenCalled();
+    unmount();
+
+    setClaudeSetup(true);
+    history.replaceState(null, '', '/?kiosk=1');
+    const { rerender } = render(<SetupWizard />);
+    expect(report).toHaveBeenCalledExactlyOnceWith({ spotify_on_screen: true });
+    onServer({ step: 'account', spotify_on_screen: true });
+    rerender(<SetupWizard />);
+    expect(report).toHaveBeenCalledTimes(1);
   });
 
   it('has the Soloist key made in the same window, which closes once the setup is past it', async () => {

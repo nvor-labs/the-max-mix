@@ -28,6 +28,28 @@ export const STRINGS = {
     nb: 'Venter på berøringsskjermen. Sjekk at den er slått på og koblet til nettet.'
   },
   'wizard.failed': { en: 'Something went wrong there. Try again?', nb: 'Noe gikk galt der. Vil du prøve igjen?' },
+  'wizard.login_email_lead': { en: 'What is your Spotify email?', nb: 'Hva er e-postadressen din hos Spotify?' },
+  'wizard.login_email_offered': { en: 'Is this your Spotify email?', nb: 'Er dette e-postadressen din hos Spotify?' },
+  'wizard.login_email_note': {
+    en: 'The touchscreen signs in with it. Spotify then sends you a code.',
+    nb: 'Berøringsskjermen logger inn med den. Deretter sender Spotify deg en kode.'
+  },
+  'wizard.login_email': { en: 'Email', nb: 'E-post' },
+  'wizard.login_email_invalid': { en: 'Check the email address.', nb: 'Sjekk e-postadressen.' },
+  'wizard.login_code_lead': { en: 'Enter the code from Spotify', nb: 'Skriv inn koden fra Spotify' },
+  'wizard.login_code_note': {
+    en: 'If the touchscreen shows anything other than a box for a code, finish it there.',
+    nb: 'Viser berøringsskjermen noe annet enn et felt for en kode, fullfører du der.'
+  },
+  'wizard.login_code': { en: 'Code', nb: 'Kode' },
+  'wizard.login_code_invalid': { en: 'The code is six digits.', nb: 'Koden er på seks sifre.' },
+  'wizard.login_code_send': { en: 'Send code', nb: 'Send koden' },
+  'wizard.login_code_sent': {
+    en: "Sent to the touchscreen. If Spotify didn't take it, enter the newest code.",
+    nb: 'Sendt til berøringsskjermen. Godtok ikke Spotify den, skriver du inn den nyeste koden.'
+  },
+  'wizard.login_other_email': { en: 'Use a different email', nb: 'Bruk en annen e-postadresse' },
+  'wizard.login_on_phone': { en: 'Sign in on this phone instead', nb: 'Logg inn på denne telefonen i stedet' },
   'wizard.key_title': { en: 'Your Spotify Soloist key', nb: 'Din Spotify Soloist-nøkkel' },
   'wizard.key_lead': { en: 'Paste your key', nb: 'Lim inn nøkkelen din' },
   'wizard.key_note': {

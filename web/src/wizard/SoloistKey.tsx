@@ -3,7 +3,7 @@ import type { SyntheticEvent } from 'react';
 import { SOLOIST_KEY_PAGE } from '../../../shared/src/soloist';
 import { useT } from '../i18n/translate';
 import { saveSoloistKey } from './api';
-import type { KeySave } from './api';
+import type { Saved } from './api';
 import { Line } from './parts';
 
 /**
@@ -15,7 +15,7 @@ import { Line } from './parts';
 export default function SoloistKey({ deviceId, onSaved }: Readonly<{ deviceId: string; onSaved: () => void }>) {
   const t = useT();
   const [key, setKey] = useState('');
-  const [problem, setProblem] = useState<Exclude<KeySave, 'saved'> | null>(null);
+  const [problem, setProblem] = useState<Exclude<Saved, 'saved'> | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isClipboardRefused, setIsClipboardRefused] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
