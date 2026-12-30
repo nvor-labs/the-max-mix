@@ -194,7 +194,7 @@ copy above stays as it is, so holding the logo puts back what the step took away
 the kiosk in its Bluetooth settings first.
 
 - **Spotify** signs the active person out, deletes their Soloist session and unpairs their phone. The setup asks for all
-  three.
+  three. It starts by showing the QR code, as their phone needs the setup page open: scan it, then tap **Continue**.
 - **Pick in Spotify** deletes their Soloist session and unpairs their phone.
 - **Phone** unpairs their phone.
 

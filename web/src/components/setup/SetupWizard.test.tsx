@@ -163,6 +163,7 @@ beforeEach(() => {
   vi.mocked(hasProductionIdentity).mockReturnValue(false);
   vi.mocked(isSeedFromProdPending).mockReturnValue(false);
   vi.mocked(seedConfigFromProduction).mockResolvedValue(null);
+  vi.mocked(isSetupAgain).mockReturnValue(false);
   // No setup is kept for testing.
   vi.mocked(isSetupKept).mockReturnValue(false);
   vi.mocked(isRestoringSetup).mockReturnValue(false);
@@ -433,6 +434,31 @@ describe('SetupWizard, following the setup on the server', () => {
     expect(screen.queryByRole('img', { name: CODE })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Lost the page on your phone? Show the code again' }));
     expect(await screen.findByRole('img', { name: CODE })).toBeInTheDocument();
+  });
+
+  it('shows the code first when the setup is gone through again from Spotify, until Continue', async () => {
+    vi.mocked(peopleOnKiosk).mockReturnValue([]);
+    vi.mocked(isSetupAgain).mockReturnValue(true);
+    onServer({ step: 'spotify' });
+    render(<SetupWizard />);
+    expect(current()).toBe('Account');
+    expect(ticked()).toEqual(['Wi-Fi']);
+    expect(await screen.findByRole('img', { name: CODE })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(current()).toBe('Spotify');
+    expect(screen.queryByRole('img', { name: CODE })).not.toBeInTheDocument();
+  });
+
+  it('goes on from that code by itself once their phone is at Spotify’s sign-in', () => {
+    vi.mocked(peopleOnKiosk).mockReturnValue([]);
+    vi.mocked(isSetupAgain).mockReturnValue(true);
+    onServer({ step: 'spotify' });
+    const { rerender } = render(<SetupWizard />);
+    expect(current()).toBe('Account');
+    onServer({ step: 'spotify', spotify_sign_in: SIGN_IN });
+    rerender(<SetupWizard />);
+    expect(current()).toBe('Spotify');
+    expect(useSetupSignIn).toHaveBeenLastCalledWith(SIGN_IN, expect.any(Function));
   });
 
   it('tells the server as soon as someone is signed in, which is what moves it on', () => {
@@ -803,10 +829,27 @@ describe('Claude beside the setup', () => {
     rerender(<SetupWizard />);
     expect(screen.getByRole('alert')).toHaveTextContent('Spotify sign-in was declined.');
     expect(screen.getByText('guide: spotify spotify')).toBeInTheDocument();
+    // The code for a phone that lost the page leaves the way back to the window in place.
+    await userEvent.click(screen.getByRole('button', { name: 'Lost the page on your phone? Show the code again' }));
+    expect(await screen.findByRole('img', { name: CODE })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Sign in here' }));
     expect(open).toHaveBeenCalledTimes(1);
     // The phone's own sign-in still works meanwhile.
     expect(useSetupSignIn).toHaveBeenCalled();
+  });
+
+  it('opens no window while the setup gone through again still shows its code', async () => {
+    setClaudeSetup(true);
+    history.replaceState(null, '', '/?kiosk=1');
+    vi.mocked(peopleOnKiosk).mockReturnValue([]);
+    vi.mocked(isSetupAgain).mockReturnValue(true);
+    vi.mocked(useSignInWindow).mockClear();
+    onServer({ step: 'spotify' });
+    render(<SetupWizard />);
+    expect(screen.getByText('guide: account spotify')).toBeInTheDocument();
+    expect(useSignInWindow).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(useSignInWindow).toHaveBeenCalled();
   });
 
   it('tells the server whether it signs in to Spotify here, before anyone pairs it, and only when that is news', () => {
