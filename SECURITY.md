@@ -89,7 +89,7 @@ THE MAX MIX is a client-only app: static files that run in the browser. The kios
   Anthropic's API, through countdown-server, which has the API key: no kiosk holds one. The call goes with the kiosk's own token or
   device secret, to a countdown-server's API alone. It is answered to the app's origin alone, and is meant for the setup. What
   is typed into a box is never read, only that it is filled in, the page's address goes without its query, and email
-  addresses and long strings of letters and digits are hidden (`server/src/claude/page.ts`). The same goes for the page in
+  addresses, text set as code and long strings of letters and digits are hidden (`server/src/claude/page.ts`). The same goes for the page in
   the sign-in window below, while it is open. Claude can only answer: it has no tools, and
   nothing it says is run. The DevTools port the screen is read from (9222) is on 127.0.0.1, open to any program on the
   Pi.

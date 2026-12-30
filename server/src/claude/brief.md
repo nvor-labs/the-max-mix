@@ -56,9 +56,10 @@ say that a chapter is finished until the screen has moved on.
    needs a key of their own.
    - If they signed in to Spotify here, the window shows Spotify's page for the key, in their Spotify for Developers
      dashboard (developer.spotify.com/dashboard/soloist). It may ask them to log in once more, or to accept Spotify's
-     terms, which is theirs to decide. Then they make a key there.
+     terms, which is theirs to decide. Reading the terms opens them in a window of their own, which they close at its
+     cross to come back. Then they make a key there.
    - The tablet takes the key off that page and saves it by itself, and the window closes. If the page has a key but
-     nothing happens, the page may only show part of it: have them tap its button to copy the key.
+     nothing happens, have them tap its button to copy the key: the tablet takes what that button copies.
    - With no window open, **Make the key here** on the screen opens it. Or they do it on their phone: the setup page
      there links to the same page, and they paste the key back into the setup page and save it.
    - You never see the key; where it is, you see [hidden]. The tablet keeps it for them, and it goes nowhere else.

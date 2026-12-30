@@ -4,17 +4,32 @@
 import { SOLOIST_KEY_PAGE } from '../../shared/src/soloist.ts';
 import { deviceAuth } from './device-auth.ts';
 import type { SendAsDevice } from './device-auth.ts';
-import { connect, openPage } from './devtools.ts';
+import { connect, openPage, plainAddress } from './devtools.ts';
 
-/** A whole key. One shown in part (with dots or stars in it, or cut short) is none. */
-const KEY = /^spak_[\w-]{20,}$/;
+/** What Spotify says a key is: up to 4096 printable ASCII characters without spaces. It names no prefix or length. */
+const KEY = /^[!-~]{1,4096}$/;
+/** One shown in part, with stars in it or cut short, is no key. (Dots • and … are not ASCII.) */
+const IN_PART = /\*{2}|\.{3}/;
 const SAVE_TIMEOUT_MS = 15_000;
 
-// Run in the page, as it is after its own scripts: every word on it and in its boxes.
-const WORDS_ON_PAGE = `[...document.querySelectorAll('input, textarea')].map(box => box.value)
-  .concat(document.body.innerText.split(/\\s+/))`;
-// What the page's own Copy button put there, for a page that shows the key only in part.
-const COPIED = 'navigator.clipboard.readText()';
+// Run in the window's page: the key in its "Your API key" section, and what its own Copy button last copied, for a page
+// that comes to show the key in part or elsewhere. The clipboard itself is never read, as it may hold anything. The
+// dashboard goes from page to page without loading again, so the button is listened to on the key's page alone.
+const READ_PAGE = `(() => {
+  const isKeyPage = () => location.origin + location.pathname === ${JSON.stringify(SOLOIST_KEY_PAGE)};
+  if (!isKeyPage()) return {};
+  const { clipboard } = navigator;
+  if (clipboard && globalThis.kioskCopied === undefined) {
+    globalThis.kioskCopied = '';
+    const writeText = clipboard.writeText.bind(clipboard);
+    clipboard.writeText = text => {
+      if (isKeyPage()) globalThis.kioskCopied = String(text);
+      return writeText(text);
+    };
+  }
+  const shown = document.querySelector('[aria-labelledby="soloist-key-heading"] code');
+  return { shown: shown?.textContent, copied: globalThis.kioskCopied };
+})()`;
 
 /** The kiosk on countdown-server: the API's origin (oauth-client.ts's knownApi) and the device secret there. */
 interface Device {
@@ -22,36 +37,28 @@ interface Device {
   secret: string;
 }
 
-/** Spotify's dashboard, not its documentation, which may show an example of a key. */
-function isDashboard(url: string): boolean {
-  const { origin, pathname } = new URL(url);
-  return origin === new URL(SOLOIST_KEY_PAGE).origin && pathname.split('/').includes('dashboard');
+/** What the window has of the key. */
+interface KeyOnPage {
+  key: string | null;
+  /** Whether its page shows or copied something, but no whole key. */
+  isUnrecognised: boolean;
 }
 
-const keyAmong = (words: unknown): string | null =>
-  (Array.isArray(words) ? words : [words])
-    .filter(word => typeof word === 'string')
-    .map(word => word.trim())
-    .find(word => KEY.test(word)) ?? null;
+const isKeyPage = (url: string) => plainAddress(url) === SOLOIST_KEY_PAGE;
 
-/** The key the page in this browser shows, or its Copy button copied; null while there is none. */
-export async function readSoloistKey(devtools: string): Promise<string | null> {
-  const page = await openPage(devtools);
-  if (!page || !isDashboard(page.url)) return null;
+/** The key Spotify's page for it shows in this browser, or its Copy button copied, whichever window it is in. */
+export async function readSoloistKey(devtools: string): Promise<KeyOnPage> {
+  const page = await openPage(devtools, isKeyPage);
+  if (!page) return { key: null, isUnrecognised: false };
   const connection = await connect(page.address);
-  const evaluate = async (expression: string) => {
-    const { result } = (await connection.send('Runtime.evaluate', {
-      expression,
-      awaitPromise: true,
-      returnByValue: true
-    })) as { result?: { value?: unknown } };
-    return result?.value;
-  };
   try {
-    const shown = keyAmong(await evaluate(WORDS_ON_PAGE));
-    if (shown !== null) return shown;
-    await connection.send('Browser.grantPermissions', { permissions: ['clipboardReadWrite'] });
-    return keyAmong(await evaluate(COPIED));
+    const { result } = (await connection.send('Runtime.evaluate', {
+      expression: READ_PAGE,
+      returnByValue: true
+    })) as { result?: { value?: { shown?: string; copied?: string } } };
+    const found = [result?.value?.shown, result?.value?.copied].map(text => text?.trim() ?? '').filter(Boolean);
+    const key = found.find(text => KEY.test(text) && !IN_PART.test(text)) ?? null;
+    return { key, isUnrecognised: key === null && found.length > 0 };
   } finally {
     connection.close();
   }

@@ -46,8 +46,11 @@ afterEach(() => {
   }
 });
 
-/** The window's DevTools port, on Spotify's page; keeps the commands it was sent. */
-async function devtools(): Promise<{ address: string; commands: string[] }> {
+/** The window's DevTools port, on Spotify's page; keeps the commands it was sent, and answers a script with `value`. */
+async function devtools(
+  url = 'https://accounts.spotify.com/en/login?continue=secret',
+  value?: object
+): Promise<{ address: string; commands: string[] }> {
   const commands: string[] = [];
   const server = createServer((_request, response) => {
     const { port } = server.address() as AddressInfo;
@@ -55,7 +58,7 @@ async function devtools(): Promise<{ address: string; commands: string[] }> {
       JSON.stringify([
         {
           type: 'page',
-          url: 'https://accounts.spotify.com/en/login?continue=secret',
+          url,
           title: 'Login - Spotify',
           webSocketDebuggerUrl: `ws://127.0.0.1:${port}/1`
         }
@@ -70,7 +73,7 @@ async function devtools(): Promise<{ address: string; commands: string[] }> {
         params?: { expression?: string };
       };
       commands.push(params?.expression?.startsWith('location') ? params.expression : method);
-      socket.send(JSON.stringify({ id, result: {} }));
+      socket.send(JSON.stringify({ id, result: { result: { value } } }));
     });
   });
   servers.push(server);
@@ -159,6 +162,30 @@ describe('Popup', () => {
     await Promise.all([popup.open(PAGE), popup.open(SOLOIST_KEY_PAGE)]);
     expect(started).toHaveLength(4);
     expect(running()).toEqual(['squeekboard', 'chromium']);
+    await popup.close();
+  });
+
+  it('answers the Soloist key its page shows', async () => {
+    const { start } = programs();
+    const { address } = await devtools(SOLOIST_KEY_PAGE, { shown: 'AbC1.dE2f', copied: '' });
+    const popup = new Popup({ start, devtools: address });
+    expect(await popup.soloistKey()).toBeNull();
+    await popup.open(SOLOIST_KEY_PAGE);
+    expect(await popup.soloistKey()).toBe('AbC1.dE2f');
+    await popup.close();
+  });
+
+  it('warns once, without it, of what is on the key’s page and is no whole key', async () => {
+    silence('warn');
+    const { start } = programs();
+    const { address } = await devtools(SOLOIST_KEY_PAGE, { shown: 'AbC1••••', copied: '' });
+    const popup = new Popup({ start, devtools: address });
+    await popup.open(SOLOIST_KEY_PAGE);
+    expect(await popup.soloistKey()).toBeNull();
+    expect(await popup.soloistKey()).toBeNull();
+    expect(vi.mocked(console.warn).mock.calls).toEqual([
+      ['The pop-up window: what the Soloist key page shows or copied is not a whole key']
+    ]);
     await popup.close();
   });
 

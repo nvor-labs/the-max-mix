@@ -199,8 +199,8 @@ a character who leans in from the edge of the setup wizard, with a speech bubble
 talks is in [brief.md](src/claude/brief.md). The wizard under him is the ordinary one, so it works without him.
 
 - **The screen** (`page.ts`). Chromium's DevTools port (9222, on 127.0.0.1) gives the open page's accessibility tree,
-  which becomes a few lines of text. What is typed into a box, the query of the page's address, email addresses and
-  anything that looks like a key are left out.
+  which becomes a few lines of text. What is typed into a box, the query of the page's address, email addresses,
+  anything set as code and anything that looks like a key are left out.
 - **The window** (`popup.ts`). Spotify's pages will not open inside another page, so on the Spotify chapter the app has
   the Pi open its sign-in in a window over the setup: a second Chromium, with no tabs or menu, a DevTools port of its own (9223)
   and a profile that is deleted when it closes, so nobody's sign-in stays on the kiosk. It opens the page a phone is
@@ -209,8 +209,9 @@ talks is in [brief.md](src/claude/brief.md). The wizard under him is the ordinar
   keyboard for any window, runs while it is open. It closes once the kiosk has its Soloist key, at the cross, or half a
   minute after the app last asked after it.
 - **The Soloist key** (`soloist-key.ts`). While the window is on Spotify's dashboard, the app has the service look for the
-  key there (`spak_…`, whole), as text, in a box or as copied by the page's own button, and save it on countdown-server
-  as the kiosk. The key is not answered to the app, logged or shown to Claude.
+  key there, in the page's "Your API key" section or as copied by its own Copy button, and save it on countdown-server
+  as the kiosk. Spotify names no format for a key, so any whole one is taken; one shown in part is not, which the journal
+  says once. The clipboard is never read. The key is not answered to the app, logged or shown to Claude.
 - **The conversation** (`guide.ts`). Each `POST /claude/turn` sends the brief, the conversation so far, the screen as it
   is now and the answer the person tapped to the Claude API, and answers what Claude says and up to three answers to tap. `"start": true` begins a new one; it
   is kept in memory only.
