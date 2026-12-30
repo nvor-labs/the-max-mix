@@ -88,6 +88,27 @@ describe('useSignInWindow', () => {
     ]);
   });
 
+  it('closes the window and says why when Spotify signed nobody in, until it is opened again', async () => {
+    const { result, rerender } = renderHook(() => useSignInWindow(vi.fn()));
+    await pass();
+    const second = FIRST.replace('first', 'second');
+    const error = 'Spotify sign-in was declined.';
+    for (const pageUrl of [FIRST, second]) {
+      vi.mocked(usePhoneSignIn).mockReturnValue({ code: { pageUrl }, error });
+      rerender();
+    }
+    await pass(WINDOW_POLL_MS);
+    expect(result.current).toMatchObject({ page: 'closed', error });
+    expect(kiosk.popup).toBeNull();
+    expect(posts().filter(([path]) => path === '/popup/open')).toHaveLength(1);
+    act(() => {
+      result.current.open();
+    });
+    await pass(WINDOW_POLL_MS);
+    expect(posts().at(-1)).toEqual(['/popup/open', { url: second }]);
+    expect(kiosk.popup).not.toBeNull();
+  });
+
   it('closes the window, and only then goes on, once someone is signed in', async () => {
     const onSignedIn = vi.fn(() => {
       expect(kiosk.popup).toBeNull();

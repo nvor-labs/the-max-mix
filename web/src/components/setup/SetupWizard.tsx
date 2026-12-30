@@ -151,26 +151,33 @@ function OnPhone({
 
 /**
  * The Spotify chapter with Claude beside it: Spotify's own sign-in opens in a window over the setup (useSignInWindow), and
- * whoever closed it can open it again. The phone still offers its own, and whichever is done first ends the chapter.
- * `onPage` hears what the window shows, for Claude to talk about.
+ * whoever closed it, or was refused by Spotify, can open it again. The phone still offers its own, and whichever is done
+ * first ends the chapter. `onPage` hears what the window shows, for Claude to talk about.
  */
 function SpotifyHere({
   address,
   onPage
 }: Readonly<{ address: string | null; onPage: (page: SignInWindowPage) => void }>) {
   const t = useT();
-  const { page, open } = useSignInWindow(reloadPage);
+  const { page, error, open } = useSignInWindow(reloadPage);
   useEffect(() => {
     onPage(page);
   }, [page, onPage]);
   return (
-    <OnPhone lead={t('setup.spotify_here')} address={address}>
-      {page === 'closed' ? (
-        <button type="button" className="button search-dialog-confirm setup-wizard-button" onClick={open}>
-          {t('setup.spotify_open')}
-        </button>
-      ) : undefined}
-    </OnPhone>
+    <>
+      {error && page === 'closed' && (
+        <p role="alert" className="settings-error status-danger">
+          {error}
+        </p>
+      )}
+      <OnPhone lead={t('setup.spotify_here')} address={address}>
+        {page === 'closed' ? (
+          <button type="button" className="button search-dialog-confirm setup-wizard-button" onClick={open}>
+            {t('setup.spotify_open')}
+          </button>
+        ) : undefined}
+      </OnPhone>
+    </>
   );
 }
 
