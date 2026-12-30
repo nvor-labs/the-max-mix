@@ -222,4 +222,4 @@ jobs:
           for kind in raucb app.tar.gz app.json app.json.sig; do
             sudo mv "$RUNNER_TEMP/out/the-max-mix.$kind" "$RUNNER_TEMP/out/$stem.$kind"
           done
-          gh release upload "$TAG" "$RUNNER_TEMP/out/$stem".* --clobber
+          scripts/upload-release-assets.sh "$TAG" "$RUNNER_TEMP/out/$stem".*
