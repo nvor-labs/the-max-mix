@@ -11,7 +11,7 @@ import { parseJsonBody, sendJson } from '../http.ts';
 import { knownApi } from '../oauth-client.ts';
 
 /** Where the kiosk is registered. The secret is sent there, so only a countdown-server's API is one. */
-function parseDevice(api: unknown, secret: unknown): Turn['device'] | null {
+export function parseDevice(api: unknown, secret: unknown): Turn['device'] | null {
   const server = knownApi(api);
   return server !== null && typeof secret === 'string' && /^[0-9a-f]{64}$/.test(secret) ? { server, secret } : null;
 }

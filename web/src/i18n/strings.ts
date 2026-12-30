@@ -727,6 +727,15 @@ export const STRINGS = {
     nb: 'Logg inn på Spotify her, eller på telefonen.'
   },
   'setup.spotify_open': { en: 'Sign in here', nb: 'Logg inn her' },
+  'setup.soloist_here': {
+    en: 'The app uses Spotify Soloist to play music from your Spotify account. Soloist needs an API key from you. Make one here and we’ll store it securely, or enter it on your phone.',
+    nb: 'Appen bruker Spotify Soloist til å spille musikk fra Spotify-kontoen din. Soloist trenger en API-nøkkel fra deg. Lag en her, så lagrer vi den sikkert, eller skriv den inn på telefonen.'
+  },
+  'setup.soloist_open': { en: 'Make the key here', nb: 'Lag nøkkelen her' },
+  'setup.soloist_failed': {
+    en: 'Couldn’t save the key. Trying again.',
+    nb: 'Fikk ikke lagret nøkkelen. Prøver igjen.'
+  },
   'setup.show_code': {
     en: 'Lost the page on your phone? Show the code again',
     nb: 'Mistet siden på telefonen? Vis koden igjen'

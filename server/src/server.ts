@@ -45,6 +45,7 @@ import { runCommand } from './run-command.ts';
 import { screenInfo } from './screen.ts';
 import { readSerial } from './serial.ts';
 import { setupDoneFile } from './setup-done.ts';
+import { saveSoloistKey } from './soloist-key.ts';
 import { SOLOIST_PATH, SoloistBridge } from './soloist-socket.ts';
 import { SoloistPlayer } from './soloist.ts';
 import { SonosEventHub } from './sonos-events.ts';
@@ -352,6 +353,7 @@ export function serveSpeakers(
       keptSetup.signedOut(person);
     },
     claude,
+    saveSoloistKey: (device, key) => saveSoloistKey(device, key, deviceAuth({ getBearerToken: oauth.getBearerToken })),
     popup,
     lights: {
       configure: request => lights.configure(request),

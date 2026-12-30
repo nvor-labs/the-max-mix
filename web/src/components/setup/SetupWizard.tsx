@@ -29,7 +29,7 @@ import { useSetupSignIn } from '../../hooks/usePhoneSignIn';
 import { useScreenSleep } from '../../hooks/useScreenSleep';
 import { useSetupStatus } from '../../hooks/useSetupStatus';
 import { useSignInWindow } from '../../hooks/useSignInWindow';
-import type { SignInWindowPage } from '../../hooks/useSignInWindow';
+import { useSoloistKeyWindow } from '../../hooks/useSoloistKeyWindow';
 import { useSoloistSignIn } from '../../hooks/useSoloistSignIn';
 import { useLanguage } from '../../i18n/language';
 import { useT } from '../../i18n/translate';
@@ -38,6 +38,8 @@ import { getClaudeSetup } from '../../utils/claudeSetup';
 import { finishKioskSetup, isKiosk } from '../../utils/kiosk';
 import { hasCamera } from '../../utils/kioskCamera';
 import { joinWifi } from '../../utils/kioskWifi';
+import { closeWindow } from '../../utils/kioskWindow';
+import type { WindowPage } from '../../utils/kioskWindow';
 import { loadThemeColour } from '../../utils/themeColour';
 import QrCode from '../QrCode';
 import { useWifi } from '../settings/wifi';
@@ -115,7 +117,8 @@ function useSetupAddress(): string | null {
  * setup's status names it.
  */
 function SpotifySignIn({ signIn }: Readonly<{ signIn: ServerSignIn | undefined }>) {
-  useSetupSignIn(signIn, reloadPage);
+  // Claude's window is still on its own sign-in, which nobody needs any more.
+  useSetupSignIn(signIn, () => void closeWindow().then(reloadPage));
   return null;
 }
 
@@ -154,10 +157,7 @@ function OnPhone({
  * whoever closed it, or was refused by Spotify, can open it again. The phone still offers its own, and whichever is done
  * first ends the chapter. `onPage` hears what the window shows, for Claude to talk about.
  */
-function SpotifyHere({
-  address,
-  onPage
-}: Readonly<{ address: string | null; onPage: (page: SignInWindowPage) => void }>) {
+function SpotifyHere({ address, onPage }: Readonly<{ address: string | null; onPage: (page: WindowPage) => void }>) {
   const t = useT();
   const { page, error, open } = useSignInWindow(reloadPage);
   useEffect(() => {
@@ -174,6 +174,36 @@ function SpotifyHere({
         {page === 'closed' ? (
           <button type="button" className="button search-dialog-confirm setup-wizard-button" onClick={open}>
             {t('setup.spotify_open')}
+          </button>
+        ) : undefined}
+      </OnPhone>
+    </>
+  );
+}
+
+/**
+ * The Soloist chapter's key with Claude beside it: Spotify's page for it, in the window they signed in to Spotify in
+ * (useSoloistKeyWindow). The kiosk saves the key as soon as it is there. The phone still takes one too.
+ */
+function SoloistKeyHere({ address, onPage }: Readonly<{ address: string | null; onPage: (page: WindowPage) => void }>) {
+  const t = useT();
+  const { page, hasFailed, open } = useSoloistKeyWindow();
+  const problem = hasFailed ? t('setup.soloist_failed') : '';
+  useEffect(() => {
+    // The window hides the problem, so Claude is shown it as a page of its own.
+    onPage(problem ? `${page} ${problem}` : page);
+  }, [page, problem, onPage]);
+  return (
+    <>
+      {problem && (
+        <p role="alert" className="settings-error status-danger">
+          {problem}
+        </p>
+      )}
+      <OnPhone lead={t('setup.soloist_here')} address={address}>
+        {page === 'closed' ? (
+          <button type="button" className="button search-dialog-confirm setup-wizard-button" onClick={open}>
+            {t('setup.soloist_open')}
           </button>
         ) : undefined}
       </OnPhone>
@@ -378,7 +408,7 @@ export default function SetupWizard({
   const [registered] = useState(() => deviceCredentials() !== null);
   // Claude beside the chapters after Wi-Fi, when the debug console says so (ClaudeGuide).
   const [isClaudeSetup] = useState(() => isKiosk() && getClaudeSetup());
-  const [windowPage, setWindowPage] = useState<SignInWindowPage>('closed');
+  const [windowPage, setWindowPage] = useState<WindowPage>('closed');
   // A Pi moved here from production (stable to beta), which has been through all of this there.
   const [fromProduction] = useState(hasProductionIdentity);
   const [wifiDone, setWifiDone] = useState(registered);
@@ -522,6 +552,12 @@ export default function SetupWizard({
     });
   }, [registered, soloistSignedIn, phonePaired, report]);
 
+  // The window the sign-in and the key are made in has no more to do, whichever way the setup got past them.
+  const isPastWindow = isClaudeSetup && step !== undefined && step !== 'spotify' && step !== 'soloist_key';
+  useEffect(() => {
+    if (isPastWindow) void closeWindow();
+  }, [isPastWindow]);
+
   // Location was saved, or skipped, on the phone: the kiosk gets its config again, so the app opens with the postcode,
   // the weather's place and the stops that were chosen.
   const isPastLocation = step === 'presence' || step === 'done';
@@ -586,6 +622,9 @@ export default function SetupWizard({
   const isWaiting = isAsking || wasDone || isRestarting || isFinishingFromProduction;
   // Someone signed in here already only waits for the server to move the setup on.
   const isSigningInHere = isClaudeSetup && current === 'spotify' && person === undefined;
+  // The key is made in the window the sign-in was in (useSoloistKeyWindow).
+  const isMakingKeyHere = isClaudeSetup && step === 'soloist_key';
+  const hasWindow = isSigningInHere || isMakingKeyHere;
   let page: ReactNode;
   if (isRestoringPage) {
     page = <Waiting lead={t('setup.restoring')} />;
@@ -636,9 +675,9 @@ export default function SetupWizard({
     page = (
       <>
         {current === 'spotify' && <SpotifySignIn signIn={status?.spotify_sign_in} />}
-        {isSigningInHere ? (
-          <SpotifyHere address={address} onPage={setWindowPage} />
-        ) : (
+        {isSigningInHere && <SpotifyHere address={address} onPage={setWindowPage} />}
+        {isMakingKeyHere && <SoloistKeyHere address={address} onPage={setWindowPage} />}
+        {!hasWindow && (
           <OnPhone lead={t(current === 'soloist' ? 'setup.soloist' : 'setup.spotify_on_phone')} address={address} />
         )}
       </>
@@ -673,8 +712,8 @@ export default function SetupWizard({
   const isGuided = isClaudeSetup && !isBeginning && !isRestoring && current !== 'wifi';
   // What Claude is shown again each time it changes: the setup's page, and the one in the window over it. He has nothing to
   // say while there is only a wait, or while the window opens.
-  const isOpening = isSigningInHere && windowPage === 'opening';
-  const shownInWindow = isSigningInHere && windowPage !== 'closed' ? ` ${windowPage}` : '';
+  const isOpening = hasWindow && windowPage === 'opening';
+  const shownInWindow = hasWindow && windowPage !== 'closed' ? ` ${windowPage}` : '';
   const scene = isWaiting || isOpening ? null : `${current} ${step ?? ''}${shownInWindow}`;
 
   return (
@@ -687,7 +726,7 @@ export default function SetupWizard({
           {page}
         </ChapterLayout>
         {isGuided && (
-          <ClaudeGuide scene={scene} isNew={!registered} isBesideWindow={isSigningInHere && windowPage !== 'closed'} />
+          <ClaudeGuide scene={scene} isNew={!registered} isBesideWindow={hasWindow && windowPage !== 'closed'} />
         )}
       </main>
     </div>

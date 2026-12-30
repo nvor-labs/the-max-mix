@@ -1,5 +1,5 @@
-// A window over the kiosk's page, for a page that has to be the browser's own: Spotify's sign-in, which will not open
-// inside another page. It is a Chromium of its own, so it has no tabs or menu, keeps nothing (no one's sign-in to Spotify,
+// A window over the kiosk's page, for pages that have to be the browser's own: Spotify's sign-in, and then its page for the
+// kiosk's Soloist key, which will not open inside another page. It is a Chromium of its own, so it has no tabs or menu, keeps nothing (no one's sign-in to Spotify,
 // Apple or Google stays on the kiosk), and goes without a trace when it closes. labwc gives it its place, a title bar and
 // a cross to close it (image/rootfs/etc/the-max-mix/labwc). squeekboard, the on-screen keyboard, runs beside it and comes
 // up by itself when a box is tapped: the app's own keyboard (web/src/keyboard) can only type in the app's page.
@@ -9,14 +9,19 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { SOLOIST_KEY_PAGE } from '../../shared/src/soloist.ts';
 import { connect, openPage, plainAddress } from './devtools.ts';
 import type { Connection } from './devtools.ts';
 import { describeError } from './http.ts';
+import { readSoloistKey } from './soloist-key.ts';
 
 /** The window's own DevTools port; the kiosk's Chromium has 9222. */
 const PORT = 9223;
-/** The app asks where the window stands every second while it is open; once it stops asking, the window closes. */
-export const UNWATCHED_MS = 10_000;
+/**
+ * The app asks where the window stands every second while it is open; once it stops asking, the window closes. Long
+ * enough for the app's page to load again in between, as it does after a sign-in.
+ */
+export const UNWATCHED_MS = 30_000;
 /** How long Chromium has to show its page before the window goes on without KEEP_IN_VIEW. */
 const START_TRIES = 100;
 const START_RETRY_MS = 200;
@@ -37,9 +42,13 @@ const start: Start = (file, args, env) => spawn(file, args, { env, stdio: 'ignor
 /** The settings site of each countdown-server. */
 const SITES: ReadonlySet<string> = new Set(['https://app.countdown.build', 'https://app.countdown.run']);
 
-/** The settings site's page that starts a Spotify sign-in (countdown-api's spotifySignInPage), or null for anything else. */
-export function signInPage(value: unknown): string | null {
+/**
+ * A page the window opens: the settings site's that starts a Spotify sign-in (countdown-api's spotifySignInPage), or
+ * Spotify's for the Soloist key; null for anything else.
+ */
+export function popupPage(value: unknown): string | null {
   if (typeof value !== 'string' || !URL.canParse(value)) return null;
+  if (value === SOLOIST_KEY_PAGE) return value;
   const { origin, pathname, searchParams } = new URL(value);
   const id = searchParams.get('id') ?? '';
   return pathname === '/spotify/sign-in' && SITES.has(origin) && /^[0-9a-f]{32}$/.test(id)
@@ -49,6 +58,8 @@ export function signInPage(value: unknown): string | null {
 
 /** One window, from its start until everything of it is gone. */
 interface Open {
+  /** The page it was last asked to open. */
+  url: string;
   chromium: ChildProcess;
   keyboard: ChildProcess;
   profile: string;
@@ -116,7 +127,7 @@ export class Popup {
         resolve();
       });
     });
-    const open: Open = { chromium, keyboard, profile, connection: null, ended };
+    const open: Open = { url, chromium, keyboard, profile, connection: null, ended };
     this.#open = open;
     for (const child of [keyboard, chromium]) {
       child.on('error', error => {
@@ -139,6 +150,25 @@ export class Popup {
     const killer = setTimeout(() => open.chromium.kill('SIGKILL'), KILL_AFTER_MS);
     await open.ended;
     clearTimeout(killer);
+  }
+
+  /** Has the open window go to `url`, so whoever signed in there still is; says whether it could. */
+  async #goTo(open: Open, url: string): Promise<boolean> {
+    try {
+      const page = await openPage(this.#devtools);
+      if (!page) return false;
+      const connection = await connect(page.address);
+      try {
+        await connection.send('Runtime.evaluate', { expression: `location.assign(${JSON.stringify(url)})` });
+      } finally {
+        connection.close();
+      }
+    } catch {
+      return false;
+    }
+    open.url = url;
+    this.#watched();
+    return true;
   }
 
   #watched(): void {
@@ -188,9 +218,10 @@ export class Popup {
     return this.#open ? this.#devtools : null;
   }
 
-  /** Opens the window on `url`, in place of the one there is. */
+  /** Opens the window on `url`. One that is open already goes there, and is left as it is when it was opened on it. */
   open(url: string): Promise<void> {
     return this.#next(async () => {
+      if (this.#open && (this.#open.url === url || (await this.#goTo(this.#open, url)))) return;
       await this.#stop();
       await this.#begin(url);
     });
@@ -199,6 +230,17 @@ export class Popup {
   /** Closes the window, if there is one. */
   close(): Promise<void> {
     return this.#next(() => this.#stop());
+  }
+
+  /** The Soloist key on the window's page (soloist-key.ts), or null while there is none. */
+  async soloistKey(): Promise<string | null> {
+    if (!this.#open) return null;
+    try {
+      return await readSoloistKey(this.#devtools);
+    } catch {
+      // Between two pages, or just closed.
+      return null;
+    }
   }
 
   /** Where the window stands, or null when there is none; `url` is empty until its first page is there. */

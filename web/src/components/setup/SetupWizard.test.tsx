@@ -26,6 +26,7 @@ import { useSetupSignIn } from '../../hooks/usePhoneSignIn';
 import { useScreenSleep } from '../../hooks/useScreenSleep';
 import { useSetupStatus } from '../../hooks/useSetupStatus';
 import { useSignInWindow } from '../../hooks/useSignInWindow';
+import { useSoloistKeyWindow } from '../../hooks/useSoloistKeyWindow';
 import { useSoloistSignIn } from '../../hooks/useSoloistSignIn';
 import { peopleOnKiosk } from '../../spotify/auth';
 import type { PersonOnKiosk } from '../../spotify/auth';
@@ -33,6 +34,7 @@ import { setClaudeSetup } from '../../utils/claudeSetup';
 import { finishKioskSetup } from '../../utils/kiosk';
 import { hasCamera } from '../../utils/kioskCamera';
 import { joinWifi } from '../../utils/kioskWifi';
+import { closeWindow } from '../../utils/kioskWindow';
 import { useWifi } from '../settings/wifi';
 import type { WifiState } from '../settings/wifi';
 import SetupWizard, {
@@ -69,6 +71,7 @@ vi.mock('../../hooks/usePhoneSignIn', () => ({ useSetupSignIn: vi.fn() }));
 vi.mock('../../hooks/useScreenSleep', () => ({ useScreenSleep: vi.fn() }));
 vi.mock('../../hooks/useSetupStatus', () => ({ useSetupStatus: vi.fn() }));
 vi.mock('../../hooks/useSignInWindow', () => ({ useSignInWindow: vi.fn() }));
+vi.mock('../../hooks/useSoloistKeyWindow', () => ({ useSoloistKeyWindow: vi.fn() }));
 vi.mock('../../hooks/useSoloistSignIn', () => ({ useSoloistSignIn: vi.fn() }));
 vi.mock('../../spotify/auth', () => ({ peopleOnKiosk: vi.fn() }));
 vi.mock('../../utils/kiosk', async importOriginal => ({
@@ -77,6 +80,7 @@ vi.mock('../../utils/kiosk', async importOriginal => ({
 }));
 vi.mock('../../utils/kioskCamera', () => ({ hasCamera: vi.fn() }));
 vi.mock('../../utils/kioskWifi', () => ({ joinWifi: vi.fn() }));
+vi.mock('../../utils/kioskWindow', () => ({ closeWindow: vi.fn(() => Promise.resolve()) }));
 vi.mock('../settings/wifi', () => ({ useWifi: vi.fn() }));
 vi.mock('./ClaudeGuide', () => ({
   default: ({ scene, isNew }: { scene: string | null; isNew: boolean }) => (
@@ -786,6 +790,33 @@ describe('Claude beside the setup', () => {
     expect(open).toHaveBeenCalledTimes(1);
     // The phone's own sign-in still works meanwhile.
     expect(useSetupSignIn).toHaveBeenCalled();
+  });
+
+  it('has the Soloist key made in the same window, which closes once the setup is past it', async () => {
+    setClaudeSetup(true);
+    history.replaceState(null, '', '/?kiosk=1');
+    onServer({ step: 'soloist_key' });
+    const open = vi.fn();
+    const dashboard = 'https://developer.spotify.com/dashboard/soloist Soloist';
+    vi.mocked(useSoloistKeyWindow).mockReturnValue({ page: dashboard, hasFailed: false, open });
+    const { rerender } = render(<SetupWizard />);
+    expect(chapter('Soloist')).toHaveTextContent(
+      'Make one here and we’ll store it securely, or enter it on your phone.'
+    );
+    expect(screen.getByText(`guide: soloist soloist_key ${dashboard}`)).toBeInTheDocument();
+    // The window is over the problem, so Claude hears of it.
+    vi.mocked(useSoloistKeyWindow).mockReturnValue({ page: dashboard, hasFailed: true, open });
+    rerender(<SetupWizard />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t save the key. Trying again.');
+    expect(screen.getByText(/^guide: .* Couldn’t save the key/)).toBeInTheDocument();
+    vi.mocked(useSoloistKeyWindow).mockReturnValue({ page: 'closed', hasFailed: false, open });
+    rerender(<SetupWizard />);
+    await userEvent.click(screen.getByRole('button', { name: 'Make the key here' }));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(closeWindow).not.toHaveBeenCalled();
+    onServer({ step: 'soloist_sign_in' });
+    rerender(<SetupWizard />);
+    expect(closeWindow).toHaveBeenCalledTimes(1);
   });
 
   it('is not there without the setting, nor on the Wi-Fi chapter', () => {

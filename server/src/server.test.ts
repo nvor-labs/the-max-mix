@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SOLOIST_KEY_PAGE } from '../../shared/src/soloist.ts';
 import type { Action } from './actions.ts';
 import { appHeaders } from './app-files.ts';
 import { journalLog, parseAppLog } from './app-log.ts';
@@ -146,6 +147,7 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
   const soloistForgets: string[] = [];
   const claudeTurns: Turn[] = [];
   const popups: string[] = [];
+  const savedKeys: [device: object, key: string][] = [];
   const claudeSetups: boolean[] = [];
   const testSetupCalls: unknown[] = [];
   const lightCalls: unknown[] = [];
@@ -345,7 +347,12 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
         return Promise.resolve();
       },
       status: () =>
-        Promise.resolve(popups.length > 0 ? { url: 'https://accounts.spotify.com/login', title: 'Log in' } : null)
+        Promise.resolve(popups.length > 0 ? { url: 'https://accounts.spotify.com/login', title: 'Log in' } : null),
+      soloistKey: () => Promise.resolve(popups.includes(SOLOIST_KEY_PAGE) ? 'spak_the-key' : null)
+    },
+    saveSoloistKey: (device, key) => {
+      savedKeys.push([device, key]);
+      return Promise.resolve(savedKeys.length > 1 ? 'saved' : 'failed');
     },
     lights: {
       configure: request => {
@@ -440,6 +447,7 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
     soloistRequests,
     claudeTurns,
     popups,
+    savedKeys,
     claudeSetups,
     testSetupCalls,
     soloistStops,
@@ -794,6 +802,25 @@ describe('/popup', () => {
     expect(await popupStatus(base)).toEqual({ url: 'https://accounts.spotify.com/login', title: 'Log in' });
     expect((await post(base, '/popup/close')).status).toBe(204);
     expect(popups).toEqual([]);
+  });
+
+  it('saves the Soloist key its page shows, never answers it, and closes once it is saved', async () => {
+    const { deps, popups, savedKeys } = fakes();
+    const base = await start(deps);
+    const device = { server: 'https://api.countdown.run', secret: 'ab'.repeat(32) };
+    const take = async (): Promise<unknown> => (await post(base, '/popup/soloist-key', { body: device })).json();
+    expect(await take()).toEqual({ key: 'none' });
+    await post(base, '/popup/open', { body: { url: SOLOIST_KEY_PAGE } });
+    expect(await take()).toEqual({ key: 'failed' });
+    expect(popups).toEqual([SOLOIST_KEY_PAGE]);
+    expect(await take()).toEqual({ key: 'saved' });
+    expect(popups).toEqual([]);
+    expect(savedKeys).toEqual([
+      [device, 'spak_the-key'],
+      [device, 'spak_the-key']
+    ]);
+    const elsewhere = { ...device, server: 'https://evil.example' };
+    expect((await post(base, '/popup/soloist-key', { body: elsewhere })).status).toBe(400);
   });
 
   it('opens nothing else, and answers no other page', async () => {

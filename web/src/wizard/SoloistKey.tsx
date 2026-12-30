@@ -1,11 +1,10 @@
 import { useRef, useState } from 'react';
 import type { SyntheticEvent } from 'react';
+import { SOLOIST_KEY_PAGE } from '../../../shared/src/soloist';
 import { useT } from '../i18n/translate';
 import { saveSoloistKey } from './api';
 import type { KeySave } from './api';
 import { Line } from './parts';
-
-const DASHBOARD = 'https://developer.spotify.com/dashboard/soloist';
 
 /**
  * Where the owner pastes the touchscreen's one Spotify Soloist API key, which the server saves for it over any it had.
@@ -60,7 +59,7 @@ export default function SoloistKey({ deviceId, onSaved }: Readonly<{ deviceId: s
           id="wizard.key_note"
           name="dashboard"
           part={
-            <a href={DASHBOARD} target="_blank" rel="noopener noreferrer">
+            <a href={SOLOIST_KEY_PAGE} target="_blank" rel="noopener noreferrer">
               {t('wizard.key_dashboard')}
             </a>
           }
