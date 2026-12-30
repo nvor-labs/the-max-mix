@@ -189,6 +189,18 @@ chapter, to put back what this run has not done yet and open the app
 ([server](server/README.md#a-setup-kept-for-testing)). The copy holds the owner's sign-ins and Wi-Fi password: switch it
 off, which deletes the copy, before you hand the kiosk to someone else.
 
+**Set up again from** goes through a finished setup again from one step, with what comes before it left in place. The
+copy above stays as it is, so holding the logo puts back what the step took away. If the phone won't pair again, forget
+the kiosk in its Bluetooth settings first.
+
+- **Spotify** signs the active person out, deletes their Soloist session and unpairs their phone. The setup asks for all
+  three.
+- **Pick in Spotify** deletes their Soloist session and unpairs their phone.
+- **Phone** unpairs their phone.
+
+Account, the Soloist key and Location are kept by countdown-server, so the setup passes over them. It stops at Location
+if that was never done, as after a restore. **Register again** starts from Account.
+
 ## Releases
 
 THE MAX MIX is not hosted anywhere: each kiosk serves the copy of the web app that came in its update bundle (server,

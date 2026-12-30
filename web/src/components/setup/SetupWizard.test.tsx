@@ -9,7 +9,8 @@ import {
   deviceCredentials,
   finishSetup,
   hasProductionIdentity,
-  isSeedFromProdPending
+  isSeedFromProdPending,
+  isSetupAgain
 } from '../../countdown/registration';
 import { seedConfigFromProduction } from '../../countdown/seedConfig';
 import { tellSoloistPerson } from '../../countdown/soloist';
@@ -52,6 +53,7 @@ vi.mock('../../countdown/registration', async importOriginal => ({
   finishSetup: vi.fn(),
   hasProductionIdentity: vi.fn(),
   isSeedFromProdPending: vi.fn(),
+  isSetupAgain: vi.fn(),
   pairingToken: vi.fn(() => Promise.resolve('a-token'))
 }));
 vi.mock('../../countdown/seedConfig', () => ({ seedConfigFromProduction: vi.fn() }));
@@ -704,6 +706,15 @@ describe('SetupWizard, on a Pi moved from stable to beta', () => {
     expect(seedConfigFromProduction).toHaveBeenCalled();
     expect(current()).toBe('Soloist');
     expect(chapter('Soloist')).toHaveTextContent('Soloist needs an API key from you.');
+    expect(finishSetup).not.toHaveBeenCalled();
+  });
+
+  it('asks for Location when the setup is gone through again to test it', () => {
+    onServer({ step: 'location' });
+    vi.mocked(isSeedFromProdPending).mockReturnValue(false);
+    vi.mocked(isSetupAgain).mockReturnValueOnce(true);
+    render(<SetupWizard />);
+    expect(chapter('Location')).toHaveTextContent('Please return to the wizard on your phone.');
     expect(finishSetup).not.toHaveBeenCalled();
   });
 

@@ -5,6 +5,8 @@ import { appVersion } from '../config/runtimeConfig';
 import { canKeepSetup, isSetupKept, setSetupKept } from '../countdown/testSetup';
 import { forgetDeviceConfig } from '../countdown/config';
 import { deviceCredentials, forgetRegistration, resetOAuthClient } from '../countdown/registration';
+import { setUpAgain } from '../countdown/setUpAgain';
+import type { AgainStep } from '../countdown/setUpAgain';
 import { forgetActivePerson } from '../spotify/auth';
 import { clearDebugLog, getDebugEntries, subscribeDebugLog } from '../utils/debugLog';
 import type { DebugEntry } from '../utils/debugLog';
@@ -78,13 +80,6 @@ function ToggleButton({
   );
 }
 
-/**
- * The options in one row above the log: the status panel's toggle; whether the app reads Spotify on a timer to keep up
- * with changes made elsewhere (unticked, playback is read when the page opens and after each button press only: the
- * way to stop the calls when something makes too many of them); and logging every HTTP call, with or without headers,
- * and which kinds of call to log. The status and the kinds of call open in panels under the row. On the kiosk, also
- * whether Claude guides its next setup.
- */
 /** Whether the Pi keeps this setup, for holding the logo in the setup wizard to put it back (countdown/testSetup.ts). */
 function KeepSetup() {
   const [isKept, setIsKept] = useState(isSetupKept);
@@ -100,7 +95,51 @@ function KeepSetup() {
   );
 }
 
-function LogOptions({ status }: Readonly<{ status: DebugStatus }>) {
+const AGAIN_FROM: readonly (readonly [step: AgainStep, label: string])[] = [
+  ['spotify', 'Spotify'],
+  ['soloist_sign_in', 'Pick in Spotify'],
+  ['presence', 'Phone']
+];
+
+/** Goes through the setup again from one of its steps, with everything before it left in place (countdown/setUpAgain.ts). */
+function SetUpAgain({ onReload }: Readonly<{ onReload: () => void }>) {
+  const [state, setState] = useState<'idle' | 'busy' | 'failed'>('idle');
+  const start = async (step: AgainStep) => {
+    setState('busy');
+    if (await setUpAgain(step)) onReload();
+    else setState('failed');
+  };
+  return (
+    <div className="debug-options-again" role="group" aria-label="Set up again from">
+      Set up again from
+      {AGAIN_FROM.map(([step, label]) => (
+        <button
+          key={step}
+          type="button"
+          className="debug-toggle"
+          disabled={state === 'busy'}
+          onClick={() => void start(step)}
+        >
+          {label}
+        </button>
+      ))}
+      {state === 'failed' && (
+        <p role="alert" className="debug-options-alert">
+          No answer, so nothing has changed.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The options in one row above the log: the status panel's toggle; whether the app reads Spotify on a timer to keep up
+ * with changes made elsewhere (unticked, playback is read when the page opens and after each button press only: the
+ * way to stop the calls when something makes too many of them); and logging every HTTP call, with or without headers,
+ * and which kinds of call to log. The status and the kinds of call open in panels under the row. On the kiosk, also
+ * whether Claude guides its next setup, and what is for testing it: keeping this one, and going through it again.
+ */
+function LogOptions({ status, onReload }: Readonly<{ status: DebugStatus; onReload: () => void }>) {
   const { enabled: isPolling, quotaExceeded } = useSpotifyPolling();
   const [isStatusOpen, setIsStatusOpen] = useState(readStatusOpen);
   const [areGroupsOpen, setAreGroupsOpen] = useState(false);
@@ -160,6 +199,7 @@ function LogOptions({ status }: Readonly<{ status: DebugStatus }>) {
           </label>
         )}
         {canKeepSetup() && <KeepSetup />}
+        {canKeepSetup() && <SetUpAgain onReload={onReload} />}
         {mode !== 'off' && (
           <ToggleButton isOpen={areGroupsOpen} onToggle={() => setAreGroupsOpen(!areGroupsOpen)}>
             Calls to log ({HTTP_GROUPS.length - muted.size} of {HTTP_GROUPS.length})
@@ -336,7 +376,7 @@ function DebugConsolePanel({
           className="debug-console-panel"
           {...(isKiosk() && { role: 'tabpanel', id: 'debug-panel-log', 'aria-labelledby': 'debug-tab-log' })}
         >
-          <LogOptions status={rows} />
+          <LogOptions status={rows} onReload={onReload} />
           {entries.length === 0 ? (
             <p className="debug-empty">Nothing logged since the page loaded.</p>
           ) : (

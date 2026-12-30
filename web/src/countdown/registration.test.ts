@@ -20,6 +20,7 @@ import {
   kioskAccessToken,
   kioskScreen,
   matchIdentityToApi,
+  isSetupAgain,
   needsSetup,
   pairingPageUrl,
   pairingState,
@@ -27,6 +28,7 @@ import {
   productionConfigSnapshot,
   registerScreen,
   resetOAuthClient,
+  reopenSetup,
   restoreSetupDone,
   secretHash,
   sendSetupReport,
@@ -150,6 +152,17 @@ describe('restoreSetupDone', () => {
     answers(answer);
     await restoreSetupDone();
     expect(needsSetup()).toBe(true);
+  });
+
+  it('leaves a finished setup that is gone through again, until it is finished once more', async () => {
+    const fetchMock = answers(Response.json({ deviceId: '0a1b2c3d4e5f' }));
+    finishSetup();
+    reopenSetup();
+    await restoreSetupDone();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect([needsSetup(), isSetupAgain()]).toEqual([true, true]);
+    finishSetup();
+    expect([needsSetup(), isSetupAgain()]).toEqual([false, false]);
   });
 
   it('asks nothing before the kiosk is registered, or once its setup is finished', async () => {

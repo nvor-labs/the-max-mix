@@ -169,18 +169,36 @@ const activeOf = (people: People | null): Person | undefined =>
 
 /**
  * The people list as it is stored, to be kept elsewhere (countdown/testSetup.ts); null with nobody active, as after
- * Register again, whose list lacks the very person the setup is for.
+ * Register again, whose list lacks the very person the setup is for. With `kept`, a list this gave before, whoever has
+ * no phone here has the one they had in it.
  */
-export function storedPeople(): string | null {
+export function storedPeople(kept: string | null = null): string | null {
   const people = readPeople();
-  return activeOf(people) ? JSON.stringify(people) : null;
+  if (!people || !activeOf(people)) return null;
+  return JSON.stringify(kept === null ? people : withPhonesOf(people, parsePeople(kept)));
 }
 
-/** Takes a list storedPeople gave, unless someone is active here; whoever is signed in here stays, as they are. */
+/** `people`, each who has no phone with the one they have in `others`. */
+function withPhonesOf(people: People, others: People | null): People {
+  const phoneOf = (id: string) => others?.people.find(({ spotifyId }) => spotifyId === id)?.phoneAddress ?? '';
+  return {
+    ...people,
+    people: people.people.map(person => ({ ...person, phoneAddress: person.phoneAddress || phoneOf(person.spotifyId) }))
+  };
+}
+
+/**
+ * Takes a list storedPeople gave. Whoever is signed in here stays, as they are; with someone active here, the list only
+ * gives those without a phone theirs.
+ */
 export function adoptPeople(stored: string): void {
   const current = readPeople();
   const kept = parsePeople(stored);
-  if (!kept || activeOf(current)) return;
+  if (!kept) return;
+  if (current && activeOf(current)) {
+    writePeople(withPhonesOf(current, kept));
+    return;
+  }
   const here = current?.clientId === kept.clientId ? current.people.filter(person => person.refreshToken !== '') : [];
   const others = kept.people.filter(person => here.every(({ spotifyId }) => spotifyId !== person.spotifyId));
   // The active one first, so the limit never leaves them out.

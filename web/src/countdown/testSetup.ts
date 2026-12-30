@@ -103,12 +103,23 @@ let sent = { body: '', at: 0 };
 
 async function save(): Promise<void> {
   if (!isSetupKept()) return;
-  const body = JSON.stringify({ people: storedPeople(), devices: kioskDevices() });
+  // A setup that isn't finished may not have paired the phone yet: the one kept stays until it has.
+  const people = storedPeople(needsSetup() ? kept?.people : null);
+  const body = JSON.stringify({ people, devices: kioskDevices() });
   const now = Date.now();
   if (body === sent.body && now - sent.at < SAVE_ANYWAY_MS) return;
   const before = sent;
   sent = { body, at: now };
   if (!(await post('/save', body))) sent = before;
+  else if (kept && people !== null) kept = { ...kept, people };
+}
+
+/** Ends a restore that is under way, so the next start puts nothing back; false when the Pi did not hear it. */
+export async function endRestore(): Promise<boolean> {
+  if (!kept?.restoring) return true;
+  if (!(await post('/done', '{}'))) return false;
+  kept = { ...kept, restoring: false };
+  return true;
 }
 
 /**
@@ -121,9 +132,7 @@ export async function startTestSetup(origin = location.origin): Promise<void> {
   kept = await readKept();
   if (kept?.restoring) await adopt(kept);
   const tick = async () => {
-    if (kept?.restoring && Date.now() - startedAt >= CONFIRM_AFTER_MS && !needsSetup() && (await post('/done', '{}'))) {
-      kept = { ...kept, restoring: false };
-    }
+    if (Date.now() - startedAt >= CONFIRM_AFTER_MS && !needsSetup()) await endRestore();
     await save();
   };
   setInterval(() => void tick(), SAVE_EVERY_MS);

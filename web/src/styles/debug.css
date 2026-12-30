@@ -185,6 +185,12 @@
   border-radius: 8px;
   background: rgb(255 255 255 / 8%);
 }
+.debug-options-again {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
 .debug-options-alert {
   color: #fcd34d;
 }
