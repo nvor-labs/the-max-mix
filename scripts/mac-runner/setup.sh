@@ -4,8 +4,8 @@
 #   setup.sh create     makes the machine, sets it up and checks it; it is not a runner yet
 #   setup.sh check      checks the machine again: what the image build needs works, and what it must not reach it cannot
 #   setup.sh register   checks it, then registers it with GitHub, which asks for the token, and starts it
-# cspell:ignore copyfile runnergroup
 set -euo pipefail
+# cspell:ignore copyfile runnergroup
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 machine=mac-runner
