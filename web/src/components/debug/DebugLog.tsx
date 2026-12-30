@@ -2,8 +2,9 @@ import { useState, useSyncExternalStore } from 'react';
 import { ChevronDown, ChevronRight, Trash2 } from 'lucide-react';
 import { setBluetoothVerbose } from '../../utils/bluetoothMonitor';
 import type { BluetoothReport } from '../../utils/bluetoothMonitor';
-import { clearDebugLog, debugLogClearedAt, getDebugEntries, subscribeDebugLog } from '../../utils/debugLog';
+import { clearDebugLog, debugLog, debugLogClearedAt, getDebugEntries, subscribeDebugLog } from '../../utils/debugLog';
 import type { DebugEntry } from '../../utils/debugLog';
+import { errorMessage } from '../../utils/errorMessage';
 import {
   getHttpLogMode,
   getMutedHttpGroups,
@@ -85,8 +86,9 @@ function Recording({ bluetooth }: Readonly<{ bluetooth: BluetoothReading }>) {
     change({ verbose });
     try {
       await setBluetoothVerbose(verbose);
-    } catch {
+    } catch (error) {
       change({ verbose: !verbose });
+      debugLog('warn', BLUETOOTH, `Unpaired devices: ${errorMessage(error)}`);
     }
   };
   return (

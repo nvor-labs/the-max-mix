@@ -457,7 +457,7 @@ describe('DebugConsole', () => {
     leaveKiosk();
   });
 
-  it('has the Pi record unpaired devices, and unticks it when the Pi refuses', async () => {
+  it('has the Pi record unpaired devices, and when the Pi refuses unticks it and logs why', async () => {
     const fetchMock = await openWithBluetoothLog([]);
     const unpaired = screen.getByRole('checkbox', { name: 'Record unpaired Bluetooth' });
     fireEvent.click(unpaired);
@@ -467,6 +467,7 @@ describe('DebugConsole', () => {
       expect.objectContaining({ method: 'POST', body: JSON.stringify({ verbose: true }) })
     );
     await waitFor(() => expect(unpaired).not.toBeChecked());
+    expect(lines()).toEqual(['Unpaired devices: The kiosk refused that (500).']);
     leaveKiosk();
   });
 });
