@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { SOLOIST_KEY_PAGE } from '../../shared/src/soloist.ts';
-import { connect, openPage, plainAddress } from './devtools.ts';
+import { connect, connectBrowser, openPage, plainAddress } from './devtools.ts';
 import type { Connection } from './devtools.ts';
 import { describeError } from './http.ts';
 import { readSoloistKey } from './soloist-key.ts';
@@ -66,6 +66,14 @@ interface Open {
   connection: Connection | null;
   /** Whether the journal has been told that the key's page has no whole key on it (soloistKey). */
   hasWarned: boolean;
+  /**
+   * Whether the window is in front of the person. The Soloist key is first read in a background page of the signed-in
+   * Chromium (soloistKeyInBackground), with nothing shown; while that is going on the window is not surfaced, so it is
+   * no window to the app or to Claude (status, devtools). The fallback (open) surfaces it.
+   */
+  surfaced: boolean;
+  /** The background page reading the key off the dashboard (soloistKeyInBackground), to close by its id; null when none. */
+  background: string | null;
   /** Resolves once Chromium has gone, so its port is free again. */
   ended: Promise<void>;
 }
@@ -129,7 +137,17 @@ export class Popup {
         resolve();
       });
     });
-    const open: Open = { url, chromium, keyboard, profile, connection: null, hasWarned: false, ended };
+    const open: Open = {
+      url,
+      chromium,
+      keyboard,
+      profile,
+      connection: null,
+      hasWarned: false,
+      surfaced: true,
+      background: null,
+      ended
+    };
     this.#open = open;
     for (const child of [keyboard, chromium]) {
       child.on('error', error => {
@@ -215,15 +233,59 @@ export class Popup {
     }
   }
 
-  /** Where the window's page can be read (claude/page.ts), or null when there is no window. */
-  get devtools(): string | null {
-    return this.#open ? this.#devtools : null;
+  /** Brings an open window to the front, closing the background page it read the key in (soloistKeyInBackground). */
+  async #surface(open: Open): Promise<void> {
+    open.surfaced = true;
+    const { background } = open;
+    open.background = null;
+    if (background !== null) await this.#closeBackground(background);
   }
 
-  /** Opens the window on `url`. One that is open already goes there, and is left as it is when it was opened on it. */
+  /** Opens `url` in a background page of the window's Chromium, off screen, and the id to close it by; '' when it could not. */
+  async #openBackground(url: string): Promise<string> {
+    const browser = await connectBrowser(this.#devtools);
+    if (!browser) return '';
+    try {
+      const { targetId = '' } = (await browser.send('Target.createTarget', {
+        url,
+        background: true,
+        newWindow: false
+      })) as { targetId?: string };
+      return targetId;
+    } finally {
+      browser.close();
+    }
+  }
+
+  /** Closes the background page `targetId` (#openBackground). */
+  async #closeBackground(targetId: string): Promise<void> {
+    if (targetId === '') return;
+    const browser = await connectBrowser(this.#devtools);
+    if (!browser) return;
+    try {
+      await browser.send('Target.closeTarget', { targetId });
+    } finally {
+      browser.close();
+    }
+  }
+
+  /** Where the window's page can be read (claude/page.ts), or null when there is no surfaced window. */
+  get devtools(): string | null {
+    return this.#open?.surfaced ? this.#devtools : null;
+  }
+
+  /**
+   * Opens the window on `url`, in front of the person. One that is open already goes there, and is left as it is when it
+   * was opened on it. A window reading the key in the background (soloistKeyInBackground) is surfaced here as it goes to
+   * `url`, so the fallback shows the dashboard they already loaded.
+   */
   open(url: string): Promise<void> {
     return this.#next(async () => {
-      if (this.#open && (this.#open.url === url || (await this.#goTo(this.#open, url)))) return;
+      if (this.#open) {
+        const wasThere = this.#open.url === url;
+        await this.#surface(this.#open);
+        if (wasThere || (await this.#goTo(this.#open, url))) return;
+      }
       await this.#stop();
       await this.#begin(url);
     });
@@ -234,7 +296,28 @@ export class Popup {
     return this.#next(() => this.#stop());
   }
 
-  /** The Soloist key on the window's page (soloist-key.ts), or null while there is none. */
+  /**
+   * The Soloist key read off the dashboard in a background page of the open window's Chromium, where its owner signed in
+   * to Spotify already, with nothing shown. Takes the window out of sight (so it is no window to the app or to Claude),
+   * opens the dashboard in the background the first time, then reads the key there (readSoloistKey). Returns the key once
+   * it is there, or null while there is no window, the dashboard has no key yet (a fresh account with terms to accept,
+   * for which the window is surfaced instead, open), or the browser could not be reached.
+   */
+  async soloistKeyInBackground(): Promise<string | null> {
+    const open = this.#open;
+    if (!open) return null;
+    open.surfaced = false;
+    this.#watched();
+    try {
+      open.background ??= await this.#openBackground(SOLOIST_KEY_PAGE);
+      return (await readSoloistKey(this.#devtools)).key;
+    } catch {
+      // Still loading, or just closed.
+      return null;
+    }
+  }
+
+  /** The Soloist key on the surfaced window's page (soloist-key.ts), or null while there is none. */
   async soloistKey(): Promise<string | null> {
     const open = this.#open;
     if (!open) return null;
@@ -251,9 +334,9 @@ export class Popup {
     }
   }
 
-  /** Where the window stands, or null when there is none; `url` is empty until its first page is there. */
+  /** Where the window stands, or null when there is no surfaced window; `url` is empty until its first page is there. */
   async status(): Promise<PopupStatus | null> {
-    if (!this.#open) return null;
+    if (!this.#open?.surfaced) return null;
     this.#watched();
     try {
       const page = await openPage(this.#devtools);

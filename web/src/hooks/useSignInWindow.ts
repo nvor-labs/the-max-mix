@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { SOLOIST_KEY_PAGE } from '../../../shared/src/soloist';
 import { askWindowPage, closeWindow, openWindow, WINDOW_POLL_MS } from '../utils/kioskWindow';
 import type { WindowPage } from '../utils/kioskWindow';
 import { usePhoneSignIn } from './usePhoneSignIn';
@@ -7,9 +6,10 @@ import { usePhoneSignIn } from './usePhoneSignIn';
 /**
  * Spotify's sign-in in a window over the kiosk's page: the same sign-in a phone is handed (usePhoneSignIn), opened in a
  * browser window of the kiosk's own. It opens by itself, moves to a new sign-in when the last one lapses, and closes once
- * this is no longer shown. Once someone is signed in it goes on to the page for their Soloist key, the setup's next
- * chapter (useSoloistKeyWindow), and `onSignedIn` is called. `page` says what is in it. Closed by whoever is there, or
- * because Spotify signed nobody in (`error` says why), it stays closed until `open`.
+ * this is no longer shown. Once someone is signed in, `onSignedIn` is called (the page reloads): the window is left open
+ * and signed in, so the next chapter can read the Soloist key off the dashboard in its background (useSoloistKeyWindow).
+ * `page` says what is in it. Closed by whoever is there, or because Spotify signed nobody in (`error` says why), it stays
+ * closed until `open`.
  */
 export function useSignInWindow(onSignedIn: () => void): {
   page: WindowPage;
@@ -23,7 +23,7 @@ export function useSignInWindow(onSignedIn: () => void): {
     onSignedInRef.current = onSignedIn;
   }, [onSignedIn]);
   const finish = useCallback(() => {
-    void openWindow(SOLOIST_KEY_PAGE).then(() => onSignedInRef.current());
+    onSignedInRef.current();
   }, []);
   const { code, error } = usePhoneSignIn(finish);
   const url = typeof code === 'object' ? code.pageUrl : null;

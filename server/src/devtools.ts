@@ -35,6 +35,16 @@ export async function openPage(
 /** A page's address without its query and fragment, where a sign-in puts its codes. */
 export const plainAddress = (url: string) => url.split(/[?#]/, 1)[0] ?? '';
 
+/**
+ * A connection to the browser itself on this port, for its own commands rather than a page's (Target.*, to open and
+ * close a page in the background); null when it does not answer.
+ */
+export async function connectBrowser(devtools: string): Promise<Connection | null> {
+  const response = await fetch(`${devtools}/json/version`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const { webSocketDebuggerUrl } = (await response.json()) as { webSocketDebuggerUrl?: string };
+  return webSocketDebuggerUrl ? connect(webSocketDebuggerUrl) : null;
+}
+
 /** A page to send commands to. */
 export interface Connection {
   /** Resolves with the command's result; rejects when the page refuses it, takes too long or is gone. */
