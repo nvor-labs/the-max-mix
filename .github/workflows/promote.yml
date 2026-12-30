@@ -51,8 +51,10 @@ jobs:
   # This job runs image/build.sh from the repository as root, and holds both the bundle's signing key and a token that
   # can write releases and tags, because it publishes what it builds (see the top). The token goes only to the steps
   # that call gh (GH_TOKEN), never to the ones that run image/build.sh, and the key is gone once the bundle is signed.
+  # On an arm64 runner like bundle.yml's: the disks of the x86 ones are sometimes so slow that a promotion takes minutes
+  # longer.
   promote:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 45
     permissions:
       contents: write # the stable tag and release, and the flash-image pre-release
@@ -188,7 +190,7 @@ jobs:
             gh release upload "$STABLE" "$RUNNER_TEMP/wizard/wizard-$STABLE.tar.gz" --clobber
           fi
           stem="the-max-mix-$STABLE"
-          gh release upload "$STABLE" "$RUNNER_TEMP/out/$stem".* --clobber
+          scripts/upload-release-assets.sh "$STABLE" "$RUNNER_TEMP/out/$stem".*
           mkdir "$RUNNER_TEMP/pointer"
           echo "https://github.com/$GH_REPO/releases/download/$STABLE/$stem.raucb" > "$RUNNER_TEMP/pointer/bundle.txt"
           gh release upload "$STABLE" "$RUNNER_TEMP/pointer/bundle.txt" --clobber
@@ -216,9 +218,8 @@ jobs:
           if ! gh release view "$TAG" > /dev/null 2>&1; then
             gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --latest=false --title 'Flash image' --notes 'Building'
           fi
-          # One call, so that gh uploads the cards side by side.
           ls -l the-max-mix*.img.zst
-          gh release upload "$TAG" the-max-mix*.img.zst --clobber
+          "$GITHUB_WORKSPACE/scripts/upload-release-assets.sh" "$TAG" the-max-mix*.img.zst
           gh release upload "$TAG" the-max-mix.rpi-imager-manifest --clobber
           gh release view "$TAG" --json assets --jq '.assets[].name | select(test("[.]img[.]zst$"))' \
             | while IFS= read -r old; do
