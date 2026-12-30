@@ -763,6 +763,7 @@ export const STRINGS = {
     en: 'Please return to the wizard on your phone.',
     nb: 'Gå tilbake til veiviseren på telefonen.'
   },
+  'setup.restoring': { en: 'Restoring your saved setup…', nb: 'Gjenoppretter det lagrede oppsettet …' },
   'setup.start': { en: 'Start', nb: 'Start' },
   'setup.complete': { en: 'Setup complete', nb: 'Oppsettet er ferdig' },
   'setup.restart': {

@@ -14,6 +14,7 @@ import {
 } from './countdown/registration';
 import { seedConfigFromProduction } from './countdown/seedConfig';
 import { startSoloistPerson } from './countdown/soloist';
+import { startTestSetup } from './countdown/testSetup';
 import { captureBrowserErrors } from './utils/debugLog';
 import { installHttpLog } from './utils/httpLog';
 import { startHandover, takeHandover } from './utils/handover';
@@ -68,6 +69,8 @@ void loadRuntimeConfig().then(async () => {
     await takeHandover();
     // The identity for the server config.json names, before the kiosk's services or the app read it.
     matchIdentityToApi();
+    // A setup kept for testing the wizard, and being put back: what the browser lost of it as the session restarted.
+    await startTestSetup();
     // A finished setup the browser lost as the session restarted at Done opens the app, not the wizard.
     await restoreSetupDone();
     // Back on beta from stable, as a device it is set up on there: production's config is copied to it first, so the

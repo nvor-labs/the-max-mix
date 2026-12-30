@@ -4,7 +4,7 @@ import fixture from '../../../vendor/countdown-api/src/countdown_api/fixtures/to
 import { stubRuntimeConfig } from '../config/runtimeConfig';
 import { cachedDeviceConfig, forgetDeviceConfig } from './config';
 import { isSeedFromProdPending } from './registration';
-import { seedConfigFromProduction } from './seedConfig';
+import { copyConfig, seedConfigFromProduction } from './seedConfig';
 
 const RUN = 'https://api.countdown.run';
 const BUILD = 'https://api.countdown.build';
@@ -225,5 +225,31 @@ describe('seedConfigFromProduction', () => {
     // Once made, there is nothing more to copy.
     await expect(seedConfigFromProduction()).resolves.toBeNull();
     expect(server.saved).toHaveLength(4);
+  });
+});
+
+describe('copyConfig', () => {
+  const KEPT: TouchscreenConfig = {
+    ...DEV,
+    clock_format: '12h',
+    weather: { ...DEV.weather, key: 'kept-place' },
+    notice_board: { ...DEV.notice_board, postcode: '0150' }
+  };
+  const sections = ({ saved }: ReturnType<typeof devServer>) => saved.map(({ section }) => section);
+
+  it('leaves the place this run has set, and saves the rest', async () => {
+    movedFromProduction();
+    const server = devServer({ config: { ...DEV, notice_board: { ...DEV.notice_board, postcode: '5003' } } });
+    await copyConfig(KEPT, 'the kept', true);
+    expect(cachedDeviceConfig()?.notice_board.postcode).toBe('5003');
+    expect(sections(server)).toEqual(['clock_format']);
+  });
+
+  it('saves the kept place when this run has set none, as with Location skipped', async () => {
+    movedFromProduction();
+    const server = devServer({ config: { ...DEV, notice_board: { ...DEV.notice_board, postcode: null } } });
+    await copyConfig(KEPT, 'the kept', true);
+    expect(cachedDeviceConfig()?.notice_board.postcode).toBe('0150');
+    expect(sections(server)).toEqual(['clock_format', 'weather', 'notice_board']);
   });
 });

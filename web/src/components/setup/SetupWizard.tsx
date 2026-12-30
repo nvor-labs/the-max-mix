@@ -16,6 +16,15 @@ import {
 import { seedConfigFromProduction } from '../../countdown/seedConfig';
 import { countdownServer } from '../../countdown/server';
 import { tellSoloistPerson } from '../../countdown/soloist';
+import {
+  isJoiningKeptWifi,
+  isRestoringSetup,
+  isSetupKept,
+  restoreConfig,
+  restoreSetup,
+  wasJoiningKeptWifi
+} from '../../countdown/testSetup';
+import { useHold } from '../../hooks/useHold';
 import { useSetupSignIn } from '../../hooks/usePhoneSignIn';
 import { useScreenSleep } from '../../hooks/useScreenSleep';
 import { useSetupStatus } from '../../hooks/useSetupStatus';
@@ -50,6 +59,15 @@ export const NETWORK_POLL_MS = 3000;
 const LOST_AFTER = 2;
 /** How long Done waits for the server to hear that the setup is finished before it opens the app anyway. */
 export const FINISH_REPORT_MS = 2000;
+/** How long the logo is held to put back the setup kept for testing (countdown/testSetup.ts). */
+export const RESTORE_HOLD_MS = 2000;
+/** How often a restore tries again while the server can't be reached. */
+export const RESTORE_RETRY_MS = 5000;
+/**
+ * How long a restored device has to turn out to be its owner's still, before its QR code shows: countdown-server has
+ * forgotten it, or another has taken its place, so it is to be scanned again.
+ */
+export const RESTORE_LINK_MS = 8000;
 
 const CHAPTERS = ['wifi', 'account', 'spotify', 'soloist', 'location', 'presence'] as const satisfies Chapter[];
 
@@ -262,6 +280,43 @@ function WifiByCamera({
 }
 
 /**
+ * Putting back a setup kept for testing (countdown/testSetup.ts). `hold` goes on the logo: held, it has the Pi and the
+ * app put back what this run has none of, and the page is loaded again (`onRestored`), which then `isRestoring`. The
+ * wizard goes by itself from there: past the Wi-Fi once the Pi has joined the kept one (`isJoining` until it has, or
+ * could not), past the account when the device put back is its owner's still (`isLinking` for as long as that is
+ * likely), and to the end once someone is signed in. Whatever could not be put back is done by hand as ever, and the
+ * restore goes on after it.
+ */
+function useRestore(isOnWifi: boolean, onRestored: () => void) {
+  const [isRestoring] = useState(isRestoringSetup);
+  const [isBeginning, setIsBeginning] = useState(false);
+  const begin = async () => {
+    if (isBeginning || !isSetupKept()) return;
+    setIsBeginning(true);
+    if (await restoreSetup()) onRestored();
+    else setIsBeginning(false);
+  };
+  const hold = useHold(() => void begin(), RESTORE_HOLD_MS);
+
+  const [isJoining, setIsJoining] = useState(() => isRestoring && wasJoiningKeptWifi());
+  useEffect(() => {
+    if (!isJoining) return;
+    const timer = setInterval(() => {
+      void isJoiningKeptWifi().then(setIsJoining);
+    }, NETWORK_POLL_MS);
+    return () => clearInterval(timer);
+  }, [isJoining]);
+
+  const [isLinking, setIsLinking] = useState(isRestoring);
+  useEffect(() => {
+    if (!isOnWifi || !isLinking) return;
+    const timer = setTimeout(() => setIsLinking(false), RESTORE_LINK_MS);
+    return () => clearTimeout(timer);
+  }, [isOnWifi, isLinking]);
+  return { hold, isBeginning, isRestoring, isJoining, isLinking };
+}
+
+/**
  * A new kiosk's first-time setup, over the whole app, laid out like Settings: the chapters down the left, each ticked
  * once it is done, and the current one on the right. It can't be left half done.
  *
@@ -295,8 +350,14 @@ function WifiByCamera({
  * people's Spotify sign-in and phone are there from production (setupStart says so), and once it is paired here its
  * production config is copied to it (seedConfigFromProduction) while the Soloist key is saved on the phone. Location
  * then has nothing left to ask, so the setup finishes there, Presence and all, and the app opens with that config.
+ *
+ * Holding the logo for two seconds, on the welcome or any chapter, puts back a setup kept for testing (useRestore), and
+ * does nothing without one.
  */
-export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFinished?: () => void }>) {
+export default function SetupWizard({
+  onFinished = reloadPage,
+  onRestored = reloadPage
+}: Readonly<{ onFinished?: () => void; onRestored?: () => void }>) {
   const t = useT();
   // The screen stays on throughout: the Pi turns it off seconds after the last touch otherwise, mid-scan.
   useScreenSleep({
@@ -313,11 +374,13 @@ export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFi
   const [windowPage, setWindowPage] = useState<SignInWindowPage>('closed');
   // A Pi moved here from production (stable to beta), which has been through all of this there.
   const [fromProduction] = useState(hasProductionIdentity);
+  const [wifiDone, setWifiDone] = useState(registered);
+  const { hold, isBeginning, isRestoring, isJoining, isLinking } = useRestore(wifiDone, onRestored);
   // A kiosk nobody owns yet opens on the welcome, which says what is coming; once owned (the page reloads on the way),
-  // it goes straight to the chapter it is on. One moved from production knows what is coming.
-  const [isWelcoming, setIsWelcoming] = useState(!registered && !fromProduction);
+  // it goes straight to the chapter it is on. One moved from production, or being put back, knows what is coming.
+  const [isWelcoming, setIsWelcoming] = useState(!registered && !fromProduction && !isRestoring);
   // Production's config is copied to this server once the kiosk is paired here, while the setup goes on.
-  const [isSeeding, setIsSeeding] = useState(() => registered && isSeedFromProdPending());
+  const [isSeeding, setIsSeeding] = useState(() => registered && !isRestoring && isSeedFromProdPending());
   useEffect(() => {
     if (!isSeeding) return;
     let isCurrent = true;
@@ -328,7 +391,6 @@ export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFi
       isCurrent = false;
     };
   }, [isSeeding]);
-  const [wifiDone, setWifiDone] = useState(registered);
   // Asked all through setup, not just in its chapter: the chapters after it need the network too.
   const [wifi, recheckWifi] = useWifi(true);
   // How many answers in a row said the kiosk is on no network.
@@ -433,7 +495,7 @@ export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFi
     setScanned(null);
   }
   // True while the kiosk has an owner on the server, yet couldn't be given its OAuth client: the Account page says so.
-  const isPairingUnfinished = useRegistration(wifiDone && !registered, reloadPage);
+  const isPairingUnfinished = useRegistration(wifiDone && !registered && !isBeginning, reloadPage);
 
   // What only the kiosk knows of its setup, told to the server as each thing comes to be so.
   // Soloist goes by the kiosk's name in Spotify (server/src/kiosk-name.ts), which the server has had since the first
@@ -476,7 +538,7 @@ export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFi
   const onDone = () => void finish();
   // Moved from production, Location and Presence were done there, and production's config is copied: the setup is
   // finished once the phone gets to Location and the copy is made.
-  const isFinishingFromProduction = fromProduction && current === 'location';
+  const isFinishingFromProduction = fromProduction && !isRestoring && current === 'location';
   const hasAutoFinishedRef = useRef(false);
   useEffect(() => {
     if (!isFinishingFromProduction || isSeeding || hasAutoFinishedRef.current) return;
@@ -484,11 +546,43 @@ export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFi
     void finish();
   }, [isFinishingFromProduction, isSeeding, finish]);
 
+  // A kept setup is put back, and this kiosk is linked with someone signed in: the kept config is saved to its device,
+  // over all but a place this run has set, and the setup ends there, whatever was left of it.
+  const isEndingRestore = isRestoring && !wasDone && firstStep !== undefined && person !== undefined;
+  useEffect(() => {
+    if (!isEndingRestore || hasAutoFinishedRef.current) return;
+    let isCurrent = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const end = async () => {
+      const isSaved = await restoreConfig(firstStep === 'presence');
+      if (!isCurrent || hasAutoFinishedRef.current) return;
+      if (isSaved) {
+        hasAutoFinishedRef.current = true;
+        await finish();
+      } else {
+        timer = setTimeout(() => void end(), RESTORE_RETRY_MS);
+      }
+    };
+    void end();
+    return () => {
+      isCurrent = false;
+      clearTimeout(timer);
+    };
+  }, [isEndingRestore, firstStep, finish]);
+  const isRestoringPage =
+    isBeginning ||
+    (isRestoring &&
+      ((current === 'wifi' && isJoining) ||
+        (current === 'account' && !registered && isLinking) ||
+        (current !== 'wifi' && registered && person !== undefined)));
+
   const isWaiting = isAsking || wasDone || isRestarting || isFinishingFromProduction;
   // Someone signed in here already only waits for the server to move the setup on.
   const isSigningInHere = isClaudeSetup && current === 'spotify' && person === undefined;
   let page: ReactNode;
-  if (current === 'wifi' && hasKioskCamera === undefined) {
+  if (isRestoringPage) {
+    page = <Waiting lead={t('setup.restoring')} />;
+  } else if (current === 'wifi' && hasKioskCamera === undefined) {
     page = <Waiting />;
   } else if (current === 'wifi') {
     page = hasKioskCamera ? (
@@ -544,11 +638,11 @@ export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFi
     );
   }
 
-  if (isWelcoming) {
+  if (isWelcoming && !isBeginning) {
     return (
       <div className="tablet-container" data-colour={loadThemeColour()}>
         <main className="app-modal-panel setup-welcome select-none" aria-label={t('setup.welcome')}>
-          <div className="setup-welcome-logo" aria-hidden="true">
+          <div className="setup-welcome-logo" aria-hidden="true" {...hold}>
             <span className="setup-wizard-mark setup-welcome-mark">
               <AudioLines className="lucide" />
             </span>
@@ -569,7 +663,7 @@ export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFi
   }
 
   // Claude needs the network, and has nothing to add to joining one.
-  const isGuided = isClaudeSetup && current !== 'wifi';
+  const isGuided = isClaudeSetup && !isBeginning && !isRestoring && current !== 'wifi';
   // What Claude is shown again each time it changes: the setup's page, and the one in the window over it. He has nothing to
   // say while there is only a wait, or while the window opens.
   const isOpening = isSigningInHere && windowPage === 'opening';
@@ -582,7 +676,7 @@ export default function SetupWizard({ onFinished = reloadPage }: Readonly<{ onFi
         className={`app-modal-panel settings-panel setup-wizard text-left select-none${isGuided ? ' has-guide' : ''}`}
         aria-label={t('pairing.title')}
       >
-        <ChapterLayout label={t('pairing.title')} chapters={CHAPTERS} current={current} done={done}>
+        <ChapterLayout label={t('pairing.title')} chapters={CHAPTERS} current={current} done={done} brand={hold}>
           {page}
         </ChapterLayout>
         {isGuided && (

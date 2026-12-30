@@ -1,7 +1,7 @@
 // What the first-time setup wizard (SetupWizard.tsx) and the one for each later sign-in and phone pairing
 // (PersonWizard.tsx) share: the chapters down the left and the page on the right, and the pages both have.
 import { useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { HTMLAttributes, ReactNode } from 'react';
 import { AudioLines, Bluetooth, Check, KeyRound, LoaderCircle, MapPin, UserRound, Wifi } from 'lucide-react';
 import { BRAND_NAME } from '../../brand';
 import { usePhonePairing } from '../../hooks/usePhonePairing';
@@ -25,7 +25,8 @@ const CHAPTER_ICONS: Record<Chapter, ReactNode> = {
 
 /**
  * Settings' two columns over the whole screen: the kiosk's name and the `chapters` down the left, each ticked once it is
- * `done` and the `current` one lit, then anything `below` them; and the current chapter's page on the right.
+ * `done` and the `current` one lit, then anything `below` them; and the current chapter's page on the right. `brand`
+ * goes on the kiosk's name, for the first-time setup's hidden hold.
  */
 export function ChapterLayout({
   label,
@@ -33,6 +34,7 @@ export function ChapterLayout({
   current,
   done,
   below,
+  brand,
   children
 }: Readonly<{
   label: string;
@@ -40,13 +42,14 @@ export function ChapterLayout({
   current: Chapter;
   done: Partial<Record<Chapter, boolean>>;
   below?: ReactNode;
+  brand?: HTMLAttributes<HTMLDivElement>;
   children: ReactNode;
 }>) {
   const t = useT();
   return (
     <>
       <nav className="settings-nav" aria-label={label}>
-        <div className="setup-wizard-brand">
+        <div className="setup-wizard-brand" {...brand}>
           <span className="setup-wizard-mark" aria-hidden="true">
             <AudioLines className="lucide" />
           </span>
@@ -78,9 +81,11 @@ export function ChapterLayout({
   );
 }
 
-export function Waiting() {
+/** A wait, and what for when there is something to say of it. */
+export function Waiting({ lead }: Readonly<{ lead?: string }>) {
   return (
     <div className="setup-wizard-center">
+      {lead !== undefined && <p className="setup-wizard-lead">{lead}</p>}
       <LoaderCircle className="w-10 h-10 animate-spin text-accent" aria-hidden="true" />
     </div>
   );

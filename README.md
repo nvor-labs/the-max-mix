@@ -178,6 +178,12 @@ On the kiosk, **Set up with Claude** chooses a setup that Claude guides
 ([server](server/README.md#the-setups-guide)). It is off by default and is kept through **Register again** and
 **Factory reset**.
 
+**Keep my setup for testing**, off by default, is for working on the setup wizard. While it is on, the Pi keeps a copy
+of the setup, and **Factory reset** keeps the copy. Hold the logo in the wizard for two seconds, on the welcome or any
+chapter, to put back what this run has not done yet and open the app
+([server](server/README.md#a-setup-kept-for-testing)). The copy holds the owner's sign-ins and Wi-Fi password: switch it
+off, which deletes the copy, before you hand the kiosk to someone else.
+
 ## Releases
 
 THE MAX MIX is not hosted anywhere: each kiosk serves the copy of the web app that came in its update bundle (server,

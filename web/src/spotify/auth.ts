@@ -163,6 +163,19 @@ function readPeople(): People | null {
   }
 }
 
+/** The people list as it is stored, to be kept elsewhere (countdown/testSetup.ts), or null with nobody signed in. */
+export function storedPeople(): string | null {
+  const people = readPeople();
+  return people?.people.some(person => person.refreshToken !== '') === true ? JSON.stringify(people) : null;
+}
+
+/** Takes a list storedPeople gave, unless the kiosk has people of its own. */
+export function adoptPeople(stored: string): void {
+  if ((readPeople()?.people.length ?? 0) > 0) return;
+  const people = parsePeople(stored);
+  if (people) writePeople(people);
+}
+
 /** Changes the person with `spotifyId`. The callers' People objects are shared (readPeople), so they are never changed. */
 function updatePerson(spotifyId: string, change: (person: Person) => Person): void {
   const people = readPeople();

@@ -17,17 +17,17 @@ specific tests only, as CI runs the suites.
 
 ## Tasks
 
-- [ ] **1. The kept file** (`server/src/test-setup.ts`). `mergeSaved(saved, update)`, `testSetup({...})` with `state()`,
+- [x] **1. The kept file** (`server/src/test-setup.ts`). `mergeSaved(saved, update)`, `testSetup({...})` with `state()`,
       `setOn(isOn)`, `save(update)`, `collect()`, `restore()`, `done()`, `soloistKeys`. Tests: merge rules, off keeps
       nothing, what restore puts back and leaves.
-- [ ] **2. What it reads.** `Nmcli.joined()` (the network and its password); `SoloistPlayer`'s `keys` option (remember a
+- [x] **2. What it reads.** `Nmcli.joined()` (the network and its password); `SoloistPlayer`'s `keys` option (remember a
       key, use it on `no-key`); `SoloistBridge`'s `onSignedIn`.
-- [ ] **3. Bluetooth keys** (`server/src/kiosk-bonds.ts save|restore|forget`, `kiosk-bonds@.service`, polkit, actions).
-- [ ] **4. The reset** (`kiosk-first-boot.ts`): keep both files with their modes and owner; no links, 2 MiB at most;
+- [x] **3. Bluetooth keys** (`server/src/kiosk-bonds.ts save|restore|forget`, `kiosk-bonds@.service`, polkit, actions).
+- [x] **4. The reset** (`kiosk-first-boot.ts`): keep both files with their modes and owner; no links, 2 MiB at most;
       `tmpfiles.d`; `kiosk-reset` waits for a save under way.
-- [ ] **5. Routes** (`server/src/routes/test-setup.ts`): `GET /test-setup`, `POST /test-setup`, `/test-setup/save`,
+- [x] **5. Routes** (`server/src/routes/test-setup.ts`): `GET /test-setup`, `POST /test-setup`, `/test-setup/save`,
       `/test-setup/restore`, `/test-setup/done`.
-- [ ] **6. The app** (`web/src/countdown/testSetup.ts`): start, save on change, begin and resume a restore;
+- [x] **6. The app** (`web/src/countdown/testSetup.ts`): start, save on change, begin and resume a restore;
       `applyConfig()` out of `seedConfig.ts`.
-- [ ] **7. The wizard and the debug console:** the hold on both logos, the restoring page, the switch.
-- [ ] **8. READMEs, the test map, the `kiosk-reset` header, lint, pull request.**
+- [x] **7. The wizard and the debug console:** the hold on both logos, the restoring page, the switch.
+- [x] **8. READMEs, the test map, the `kiosk-reset` header, lint, pull request.**
