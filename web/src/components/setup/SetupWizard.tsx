@@ -430,7 +430,7 @@ export default function SetupWizard({
   }, [wifiDone]);
 
   const [people] = useState(peopleOnKiosk);
-  const person = people.find(someone => someone.active) ?? people[0];
+  const person = people.find(someone => someone.active);
   const [phonePaired, setPhonePaired] = useState(person !== undefined && person.phoneAddress !== '');
   const markPaired = useCallback(() => setPhonePaired(true), []);
   const address = useSetupAddress();

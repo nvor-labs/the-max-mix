@@ -7,7 +7,7 @@
 // secret while it has none or no token can be had (device-auth.ts). Neither is ever logged.
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { COUNTDOWN_APIS } from './app-files.ts';
 import { deviceAuth } from './device-auth.ts';
@@ -55,6 +55,15 @@ function isToken(value: unknown): value is string {
  */
 const COUNTDOWN_API_ORIGINS: ReadonlySet<string> = new Set(COUNTDOWN_APIS);
 
+/** A Spotify ID, which also names a folder: letters, digits, '.', '_' and '-', not starting with a dot. */
+const isPerson = (value: unknown): value is string => typeof value === 'string' && /^[\w-][\w.-]{0,127}$/.test(value);
+
+/** Whose session the body of POST /soloist/forget names, or null when it names nobody. */
+export function validSoloistPerson(body: unknown): string | null {
+  const person = (body as { person?: unknown } | null)?.person;
+  return isPerson(person) ? person : null;
+}
+
 /**
  * The body of POST /soloist/person as a request, or null when it is not one. Its server has to be one of
  * `allowedServers`, since the device secret is sent there.
@@ -65,15 +74,7 @@ export function validSoloistRequest(
 ): SoloistRequest | null {
   if (typeof body !== 'object' || body === null) return null;
   const { person, server, secret } = body as Record<string, unknown>;
-  // A Spotify ID, which also names a folder: letters, digits, '.', '_' and '-', not starting with a dot.
-  if (
-    typeof server !== 'string' ||
-    typeof person !== 'string' ||
-    !/^[\w-][\w.-]{0,127}$/.test(person) ||
-    !isToken(secret)
-  ) {
-    return null;
-  }
+  if (typeof server !== 'string' || !isPerson(person) || !isToken(secret)) return null;
   let url: URL;
   try {
     url = new URL(server);
@@ -257,6 +258,10 @@ export class SoloistPlayer {
     }, ms);
   }
 
+  #dataDir(person: string): string {
+    return path.join(this.#stateDir, 'people', person);
+  }
+
   async #start(): Promise<SoloistState> {
     const generation = ++this.#generation;
     const request = this.#request;
@@ -270,7 +275,7 @@ export class SoloistPlayer {
       if (result.error === 'failed') this.#later(this.#restartMs);
       return this.#state;
     }
-    const dataDir = path.join(this.#stateDir, 'people', request.person);
+    const dataDir = this.#dataDir(request.person);
     try {
       await mkdir(dataDir, { recursive: true, mode: 0o700 });
     } catch (error) {
@@ -366,6 +371,18 @@ export class SoloistPlayer {
     });
   }
 
+  async #stopThen(after?: () => Promise<void>): Promise<void> {
+    this.#request = null;
+    this.#generation += 1;
+    this.#asks += 1;
+    await this.#serially(async () => {
+      await this.#stopChild();
+      this.#onDeviceId(null);
+      this.#state = 'stopped';
+      await after?.();
+    });
+  }
+
   /** Who it plays for, or null while it is stopped. */
   get person(): string | null {
     return this.#request?.person ?? null;
@@ -395,13 +412,12 @@ export class SoloistPlayer {
 
   /** Stops Soloist until someone is asked for again. */
   async stop(): Promise<void> {
-    this.#request = null;
-    this.#generation += 1;
-    this.#asks += 1;
-    await this.#serially(async () => {
-      await this.#stopChild();
-      this.#onDeviceId(null);
-      this.#state = 'stopped';
-    });
+    await this.#stopThen();
+  }
+
+  /** Stops Soloist, whoever it plays for, and deletes `person`'s data folder: their Spotify session is in it. */
+  async forget(person: string): Promise<void> {
+    // In the same step as the stop, so no Soloist can start in between and write the session back.
+    await this.#stopThen(() => rm(this.#dataDir(person), { recursive: true, force: true }));
   }
 }

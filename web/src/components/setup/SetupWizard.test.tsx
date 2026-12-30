@@ -436,6 +436,14 @@ describe('SetupWizard, following the setup on the server', () => {
     expect(report).toHaveBeenCalledWith({ soloist_device: KIOSK, spotify_signed_in: true });
   });
 
+  it('does not take someone who is signed in but not active for the sign-in it waits for', () => {
+    vi.mocked(peopleOnKiosk).mockReturnValue([{ ...MAX, active: false, phoneAddress: PHONE.address }]);
+    vi.mocked(useSoloistSignIn).mockReturnValue(false);
+    onServer({ step: 'spotify', spotify_sign_in: SIGN_IN });
+    render(<SetupWizard />);
+    expect(report).not.toHaveBeenCalled();
+  });
+
   it('says to save the key on the phone while the server waits for it', () => {
     onServer({ step: 'soloist_key' });
     render(<SetupWizard />);

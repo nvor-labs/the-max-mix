@@ -163,17 +163,30 @@ function readPeople(): People | null {
   }
 }
 
-/** The people list as it is stored, to be kept elsewhere (countdown/testSetup.ts), or null with nobody signed in. */
+/** The person who is active and still signed in, if any. */
+const activeOf = (people: People | null): Person | undefined =>
+  people?.people.find(person => person.spotifyId === people.activeId && person.refreshToken !== '');
+
+/**
+ * The people list as it is stored, to be kept elsewhere (countdown/testSetup.ts); null with nobody active, as after
+ * Register again, whose list lacks the very person the setup is for.
+ */
 export function storedPeople(): string | null {
   const people = readPeople();
-  return people?.people.some(person => person.refreshToken !== '') === true ? JSON.stringify(people) : null;
+  return activeOf(people) ? JSON.stringify(people) : null;
 }
 
-/** Takes a list storedPeople gave, unless the kiosk has people of its own. */
+/** Takes a list storedPeople gave, unless someone is active here; whoever is signed in here stays, as they are. */
 export function adoptPeople(stored: string): void {
-  if ((readPeople()?.people.length ?? 0) > 0) return;
-  const people = parsePeople(stored);
-  if (people) writePeople(people);
+  const current = readPeople();
+  const kept = parsePeople(stored);
+  if (!kept || activeOf(current)) return;
+  const here = current?.clientId === kept.clientId ? current.people.filter(person => person.refreshToken !== '') : [];
+  const others = kept.people.filter(person => here.every(({ spotifyId }) => spotifyId !== person.spotifyId));
+  // The active one first, so the limit never leaves them out.
+  const active = activeOf(kept);
+  const people = [...others, ...here].toSorted((a, b) => Number(b === active) - Number(a === active));
+  writePeople({ ...kept, people: people.slice(0, PEOPLE_LIMIT) });
 }
 
 /** Changes the person with `spotifyId`. The callers' People objects are shared (readPeople), so they are never changed. */
@@ -584,4 +597,21 @@ export function removePerson(spotifyId: string): 'kept' | 'switched' | 'signed-o
   refreshing = null;
   writePeople({ ...people, activeId: next.spotifyId, people: remaining });
   return 'switched';
+}
+
+/**
+ * Forgets the active person and leaves nobody active, so the setup asks who uses the kiosk (the debug console's Register
+ * again); everyone else stays signed in. Their Spotify ID, or null when nobody was active.
+ */
+export function forgetActivePerson(): string | null {
+  const people = readPeople();
+  if (!people?.people.some(person => person.spotifyId === people.activeId)) return null;
+  const { activeId } = people;
+  // With nobody active first, removing them makes nobody else active.
+  generation += 1;
+  cachedAccess = null;
+  refreshing = null;
+  writePeople({ ...people, activeId: null });
+  if (activeId !== null) removePerson(activeId);
+  return activeId;
 }

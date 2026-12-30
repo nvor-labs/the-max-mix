@@ -281,6 +281,33 @@ describe('SoloistPlayer', () => {
     await new Promise(resolve => setTimeout(resolve, 30));
     expect(runs).toHaveLength(1);
   });
+
+  it("forgets a person's Spotify session once Soloist has stopped, and keeps the others'", async () => {
+    const { soloist, children, stateDir } = await player();
+    const folder = (person: string) => path.join(stateDir, 'people', person);
+    await soloist.play({ ...REQUEST, person: 'ola' });
+    await soloist.play(REQUEST);
+    await writeFile(path.join(folder('nikolai'), 'session'), 'x');
+    const child = children[1];
+    if (!child) throw new Error('Soloist was not started');
+    child.isSlowToStop = true;
+    const forgotten = soloist.forget('nikolai');
+    await vi.waitFor(() => {
+      expect(child.signals).toEqual(['SIGTERM']);
+    });
+    // A Soloist still running could write its session back.
+    expect((await stat(folder('nikolai'))).isDirectory()).toBe(true);
+    child.end(0);
+    await forgotten;
+    await expect(stat(folder('nikolai'))).rejects.toThrow('ENOENT');
+    expect((await stat(folder('ola'))).isDirectory()).toBe(true);
+    expect(soloist.state).toBe('stopped');
+  });
+
+  it('forgets a person who never had a session', async () => {
+    const { soloist } = await player();
+    await expect(soloist.forget('nikolai')).resolves.toBeUndefined();
+  });
 });
 
 describe("Soloist's device id", () => {

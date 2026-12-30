@@ -143,6 +143,7 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
   const finishedDevices: string[] = [];
   const soloistRequests: SoloistRequest[] = [];
   const soloistStops: true[] = [];
+  const soloistForgets: string[] = [];
   const claudeTurns: Turn[] = [];
   const popups: string[] = [];
   const claudeSetups: boolean[] = [];
@@ -322,6 +323,10 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
       soloistStops.push(true);
       return Promise.resolve();
     },
+    forgetSoloist: person => {
+      soloistForgets.push(person);
+      return Promise.resolve();
+    },
     claude: {
       turn: turn => {
         claudeTurns.push(turn);
@@ -438,6 +443,7 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
     claudeSetups,
     testSetupCalls,
     soloistStops,
+    soloistForgets,
     lightCalls,
     lightListeners,
     routed,
@@ -673,6 +679,18 @@ describe('POST /soloist/person', () => {
     const base = await start(deps);
     expect((await post(base, '/soloist/stop')).status).toBe(204);
     expect(soloistStops).toEqual([true]);
+  });
+
+  it("forgets a person's Spotify session, and refuses what is no Spotify ID, and another origin", async () => {
+    const { deps, soloistForgets } = fakes();
+    const base = await start(deps);
+    expect((await post(base, '/soloist/forget', { body: { person: 'nikolai' } })).status).toBe(204);
+    const bad = [{ person: '../x' }, { person: '' }, {}, null];
+    const refused = await Promise.all(bad.map(wrong => post(base, '/soloist/forget', { body: wrong })));
+    expect(refused.map(response => response.status)).toEqual([400, 400, 400, 400]);
+    const elsewhere = await post(base, '/soloist/forget', { origin: 'https://evil.example', body: { person: 'ola' } });
+    expect(elsewhere.status).toBe(403);
+    expect(soloistForgets).toEqual(['nikolai']);
   });
 });
 

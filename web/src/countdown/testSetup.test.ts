@@ -144,6 +144,23 @@ describe('restoring it', () => {
     expect(deviceCredentials()?.deviceId).toBe('this-run');
   });
 
+  it('puts back the person Register again signed out, beside those who stayed', async () => {
+    const { sent } = pi(KEPT);
+    const { startTestSetup, restoreSetup, SAVE_EVERY_MS } = await page();
+    await startTestSetup(KIOSK_SERVICE);
+    const ola = { spotifyId: 'ola', name: 'Ola', imageUrl: '', refreshToken: 'another-login', phoneAddress: '' };
+    localStorage.setItem('maxmix.people', JSON.stringify({ clientId: getClientId(), activeId: null, people: [ola] }));
+    // A list with nobody active is not kept over the one with its owner.
+    store(BETA);
+    await vi.advanceTimersByTimeAsync(SAVE_EVERY_MS);
+    expect(sent('/save').at(-1)).toMatchObject({ people: null });
+    await restoreSetup();
+    expect(peopleOnKiosk().map(({ name, active }) => [name, active])).toEqual([
+      ['Max', true],
+      ['Ola', false]
+    ]);
+  });
+
   it('leaves a device its owner has just linked, before the wizard has heard of it', async () => {
     pi({ ...KEPT, owns: { 'this-run': 200 } });
     const { startTestSetup, restoreSetup } = await page();

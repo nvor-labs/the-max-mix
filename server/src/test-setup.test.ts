@@ -203,6 +203,19 @@ describe('testSetup', () => {
     expect((await registryFile(files.registryFile).read())?.deviceId).toBe('this-run');
   });
 
+  it('puts back the session of someone signed out since, as by Register again', async () => {
+    const { files, start, session, writeSession } = await pi();
+    const setup = start();
+    await setup.setOn(true);
+    await writeSession('max', 'credentials.json', 'a session');
+    setup.signedIn('max');
+    await setup.save({ people: PEOPLE });
+    setup.signedOut('max');
+    await rm(files.soloistStateDir, { recursive: true });
+    await setup.restore();
+    expect(await readFile(session('max', 'credentials.json'), 'utf8')).toBe('a session');
+  });
+
   it('keeps no Soloist folder nobody signed in to, and none of its cache', async () => {
     const { start, wipe, session, writeSession } = await pi();
     const before = start();

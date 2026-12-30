@@ -178,6 +178,9 @@ On the kiosk, **Set up with Claude** chooses a setup that Claude guides
 ([server](server/README.md#the-setups-guide)). It is off by default and is kept through **Register again** and
 **Factory reset**.
 
+**Register again** makes the kiosk a new screen to countdown-server and starts the setup again. It signs the active person
+out of Spotify, so the setup asks who is using the kiosk; the other people on it stay signed in.
+
 **Keep my setup for testing**, off by default, is for working on the setup wizard. While it is on, the Pi keeps a copy
 of the setup, and **Factory reset** keeps the copy. Hold the logo in the wizard for two seconds, on the welcome or any
 chapter, to put back what this run has not done yet and open the app

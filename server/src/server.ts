@@ -340,6 +340,10 @@ export function serveSpeakers(
     },
     soloist: request => soloistPlayer.play(request),
     stopSoloist: () => soloistPlayer.stop(),
+    forgetSoloist: async person => {
+      await soloistPlayer.forget(person);
+      keptSetup.signedOut(person);
+    },
     claude,
     popup,
     lights: {
