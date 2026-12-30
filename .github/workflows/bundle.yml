@@ -221,17 +221,21 @@ jobs:
             zstd --quiet --decompress --stdout "$file" > "$RUNNER_TEMP/card.img"
             [[ $(stat --format=%s "$RUNNER_TEMP/card.img") == "$size" ]] || fail "$file is not $size bytes unpacked"
             [[ $(sha256sum < "$RUNNER_TEMP/card.img" | cut -d' ' -f1) == "$sha" ]] || fail "$file unpacks to another sha256"
+            # The table names partitions past the file's end, so sfdisk reads it only on something as big as a card.
+            head --bytes=1M "$RUNNER_TEMP/card.img" > "$RUNNER_TEMP/table.img"
+            truncate --size=16G "$RUNNER_TEMP/table.img"
             start() {
-              sfdisk --dump "$RUNNER_TEMP/card.img" 2> /dev/null | sed -n "s/.*start= *\([0-9]*\),.*name=\"$1\".*/\1/p"
+              sfdisk --dump "$RUNNER_TEMP/table.img" 2> /dev/null | sed -n "s/.*start= *\([0-9]*\),.*name=\"$1\".*/\1/p"
             }
-            root_a=$(($(start root-a) * 512))
-            [[ $(tail --bytes=+$((root_a + 1)) "$RUNNER_TEMP/card.img" | sha256sum | cut -d' ' -f1) == "$root_sha" ]] \
+            root_a=$(start root-a) boot_a=$(start boot-a)
+            [[ -n $root_a && -n $boot_a ]] || fail "$file has no root-a or boot-a partition"
+            [[ $(tail --bytes=+$((root_a * 512 + 1)) "$RUNNER_TEMP/card.img" | sha256sum | cut -d' ' -f1) == "$root_sha" ]] \
               || fail "$file does not hold the bundle's rootfs.ext4 at root-a"
-            config=$(MTOOLS_SKIP_CHECK=1 mtype -i "$RUNNER_TEMP/card.img@@$(($(start boot-a) * 512))" ::/config.txt)
+            config=$(MTOOLS_SKIP_CHECK=1 mtype -i "$RUNNER_TEMP/card.img@@$((boot_a * 512))" ::/config.txt)
             while IFS= read -r line; do
               grep -qxF -- "$line" <<< "$config" || fail "$file's config.txt lacks: $line"
             done < <(jq -r --arg image "$image" '.[] | select((.image // "") == $image) | .config // [] | .[]' image/screens.json)
-            rm "$RUNNER_TEMP/card.img"
+            rm "$RUNNER_TEMP/card.img" "$RUNNER_TEMP/table.img"
             echo "$file unpacks as its list entry says"
           done < <(jq -r '.os_list[]
             | [.url, .extract_size, .extract_sha256, (.devices[0] | ltrimstr("the-max-mix") | ltrimstr("-"))] | @tsv' \
