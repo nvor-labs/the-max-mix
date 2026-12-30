@@ -47,9 +47,9 @@ where the key is). Neither runs on pull requests, so neither is in `all-checks.y
 
 `image.yml` builds the Pis' A/B update bundle (`bundle.yml`, on arm64 runners with a cached base layer) as a check, on
 every merge to `main`, on pull requests that change `image/` and when run by hand on a branch. It signs the bundle with
-a throwaway key, tries `promote.yml`'s step on it and publishes nothing: bundles reach the Pis only through
-`release.yml` and `promote.yml`. Only the build on `main` saves the base layer's cache, which pull requests and
-`release.yml` read: a pull request or tag that misses it builds the layer without saving.
+a throwaway key, tries `promote.yml`'s steps on it (the stable bundle and the cards) and publishes nothing: bundles
+reach the Pis only through `release.yml` and `promote.yml`. Only the build on `main` saves the base layer's cache, which
+pull requests and `release.yml` read: a pull request or tag that misses it builds the layer without saving.
 
 The Actions cache holds 10 GB per repository, and a pull request's caches can only be read by that pull request, so
 the large caches (the base layer and `node_modules`) are saved only on `main`, and pull requests read those.

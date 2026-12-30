@@ -31,6 +31,7 @@
 #                                         <name>-<image>.img.zst for each screen in screens.json that needs its own
 #                                         config.txt lines: the same card with those lines on it. $IMAGE_URL is where
 #                                         the plain card will be downloaded from, and its file name is <name>.img.zst
+#                                         ($RAUC_KEYRING as for promote)
 #
 # The bundle's file systems are built to come out the same from the same input (fixed UUIDs and hash seed, every file
 # dated SOURCE_DATE_EPOCH), so that RAUC's adaptive update downloads only the blocks a release changed.
@@ -459,9 +460,10 @@ promote() {
   sign_bundle "$contents" "$ref+$commit" "$out"
 }
 
-# Puts a screen's own config.txt lines on the card file $1, for screens.json's image $2: into slot A's config.txt, so the
-# first boot already shows on the screen, and on the first partition as the-max-mix-config.txt, which the first boot
-# moves to /data/the-max-mix/config.txt (kiosk-first-boot.ts CARD_CONFIG) so that every update writes them into its slot.
+# Puts a screen's own config.txt lines on the head of a card (see card) in the file $1, for screens.json's image $2: into
+# slot A's config.txt, so the first boot already shows on the screen, and on the first partition as
+# the-max-mix-config.txt, which the first boot moves to /data/the-max-mix/config.txt (kiosk-first-boot.ts CARD_CONFIG)
+# so that every update writes them into its slot.
 screen_card() {
   local card=$1 image=$2 screens=$3
   local autoboot="$card@@$((2048 * 512))" boot_a="$card@@$(((2048 + AUTOBOOT_MIB * 2048) * 512))"
@@ -485,14 +487,28 @@ screen_card() {
   MTOOLS_SKIP_CHECK=1 mcopy -o -i "$boot_a" "$config.new" ::/config.txt
 }
 
+# cspell:ignore blockdev flushbufs oflag notrunc
+# Every card is the same from root-a on, and that is nearly all of it, so root-a is never copied and is compressed once.
+# What differs is the head: everything before root-a. A card is its head's zstd frame followed by root-a's, which zstd
+# and Imager (libarchive) read as one file. Each frame is compressed from a file, never a pipe, so that it says how big
+# it is: Imager adds the frames up when it is given the file itself instead of the list.
 card() {
   local raucb=$1 out=$2
   work=$(mktemp -d)
-  local card=$work/the-max-mix.img
+  local head=$work/head.img root=$work/bundle/rootfs.ext4
   step "Checking and unpacking $raucb"
-  rauc extract --keyring="$here/rootfs/etc/rauc/keyring.pem" "$raucb" "$work/bundle"
+  rauc extract --keyring="${RAUC_KEYRING:-$here/rootfs/etc/rauc/keyring.pem}" "$raucb" "$work/bundle"
   local version
   version=$(sed -n 's/^version=//p' "$work/bundle/manifest.raucm")
+  # root-a follows the head as it is, so it must fill its partition exactly.
+  [[ $(stat --format=%s "$work/bundle/boot.vfat") == $((BOOT_MIB * 1048576)) \
+    && $(stat --format=%s "$root") == $((ROOT_MIB * 1048576)) ]] || {
+    echo "$raucb's images are not the ${BOOT_MIB} and ${ROOT_MIB} MiB the card's partitions are" >&2
+    exit 1
+  }
+  # root-a takes longest, so it goes first, beside everything else.
+  zstd --quiet --threads=0 -6 "$root" -o "$work/root.zst" &
+  local root_zstd=$!
 
   # 1 autoboot, 2 boot-a, 3 boot-b, 4 root-a, 5 root-b, 6 data. The file ends after root-a: slot B is filled by the first
   # update, and kiosk-first-boot.ts moves the GPT's backup header to the card's end and grows data over the rest.
@@ -506,17 +522,19 @@ card() {
   }
   local fat=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7 linux=0FC63DAF-8483-4772-8E79-3D69D8477DE4
   part autoboot "$AUTOBOOT_MIB" "$fat"
+  local boot_a=$start
   part boot-a "$BOOT_MIB" "$fat"
   part boot-b "$BOOT_MIB" "$fat"
+  local root_a=$start
   part root-a "$ROOT_MIB" "$linux"
   local end_of_file=$start
   part root-b "$ROOT_MIB" "$linux"
   part data "$DATA_MIB" "$linux"
-  truncate --size=$(((start + 34) * 512)) "$card"
-  printf 'label: gpt\nfirst-lba: 2048\n%s\n' "$(printf '%s\n' "${parts[@]}")" | sfdisk --quiet "$card"
+  truncate --size=$(((start + 34) * 512)) "$head"
+  printf 'label: gpt\nfirst-lba: 2048\n%s\n' "$(printf '%s\n' "${parts[@]}")" | sfdisk --quiet "$head"
 
   local loop
-  loop=$(losetup --find --show --partscan "$card")
+  loop=$(losetup --find --show --partscan "$head")
   loops+=("$loop")
   step "Writing the partitions"
   mkfs.vfat -n bootfs -i 4d4d4941 "${loop}p1" > /dev/null
@@ -528,14 +546,15 @@ card() {
   printf 'Flashed with THE MAX MIX %s: the first boot formats the data partition, then deletes this file.\n' \
     "$version" > "$work/the-max-mix-fresh-card"
   MTOOLS_SKIP_CHECK=1 mcopy -i "${loop}p1" "$work/the-max-mix-fresh-card" ::/the-max-mix-fresh-card
-  dd if="$work/bundle/boot.vfat" of="${loop}p2" bs=4M conv=fsync status=none
-  dd if="$work/bundle/rootfs.ext4" of="${loop}p4" bs=4M conv=fsync status=none
+  # Into the file before the loop device goes, even if udev still has the partition open.
+  blockdev --flushbufs "${loop}p1"
   losetup --detach "$loop"
   loops=()
-  # Imager writes the file and no more, so it ends after root-a: slot B is filled by the first update, and
-  # kiosk-first-boot.ts moves the GPT backup header to the card's end and formats data over the rest, whatever a card
-  # used before still has there.
-  truncate --size=$((end_of_file * 512)) "$card"
+  dd if="$work/bundle/boot.vfat" of="$head" bs=4M seek=$((boot_a * 512)) oflag=seek_bytes conv=notrunc,sparse status=none
+  # Imager writes the file and no more, so it ends after root-a, which the head leaves out: slot B is filled by the
+  # first update, and kiosk-first-boot.ts moves the GPT backup header to the card's end and formats data over the rest,
+  # whatever a card used before still has there.
+  truncate --size=$((root_a * 512)) "$head"
 
   # One card for each of screens.json's images: the plain one, for the screens the Pi finds by itself, and one for each
   # screen that needs its own config.txt lines. Imager writes the file and no more, so the screen chosen there can
@@ -553,29 +572,41 @@ card() {
   mkdir -p "$out"
   local url=${IMAGE_URL:?IMAGE_URL must be where the plain card will be downloaded from}
   local extract_size images_json=$work/images.json image
-  extract_size=$(stat --format=%s "$card")
+  extract_size=$((end_of_file * 512))
   : > "$images_json"
-  while IFS= read -r image; do
-    local this=$card this_url=$url
+  # The hashes of the unpacked cards, side by side: each reads the whole card.
+  local -a images=() hashing=()
+  mapfile -t images < <(jq -r '[.[] | .image // ""] | unique | .[]' "$screens")
+  for image in "${images[@]}"; do
+    local this=$work/head-$image.img
+    cp --sparse=always "$head" "$this"
     if [[ -n $image ]]; then
-      this=$work/the-max-mix-$image.img
-      this_url=${url%.img.zst}-$image.img.zst
-      step "Writing the card for $image"
-      cp --sparse=always "$card" "$this"
+      step "Writing the settings for $image"
       screen_card "$this" "$image" "$screens"
     fi
+    cat "$this" "$root" | sha256sum > "$this.sha256" &
+    hashing+=("$!")
+  done
+  step "Hashing the cards and compressing root-a"
+  # One at a time: waiting for several gives only the last one's exit code.
+  local job
+  for job in "$root_zstd" "${hashing[@]}"; do
+    wait "$job"
+  done
+  for image in "${images[@]}"; do
+    local this=$work/head-$image.img this_url=$url download_sha256
+    [[ -z $image ]] || this_url=${url%.img.zst}-$image.img.zst
     local file=${this_url##*/}
-    step "Hashing and compressing $file"
-    zstd --quiet --threads=0 -6 --stdout "$this" > "$out/$file"
+    zstd --quiet --threads=0 -6 "$this" -o "$this.zst"
+    download_sha256=$(cat "$this.zst" "$work/root.zst" | tee "$out/$file" | sha256sum | cut -d' ' -f1)
     jq --null-input --arg image "$image" --arg url "$this_url" \
-      --arg extract_sha256 "$(sha256sum "$this" | cut -d' ' -f1)" \
+      --arg extract_sha256 "$(cut -d' ' -f1 "$this.sha256")" \
       --argjson download_size "$(stat --format=%s "$out/$file")" \
-      --arg download_sha256 "$(sha256sum "$out/$file" | cut -d' ' -f1)" \
+      --arg download_sha256 "$download_sha256" \
       '{image: $image, url: $url, extract_sha256: $extract_sha256, download_size: $download_size,
         download_sha256: $download_sha256}' >> "$images_json"
-    [[ -z $image ]] || rm "$this"
     step "Built $out/$file ($(mib "$out/$file")) from $version"
-  done < <(jq -r '[.[] | .image // ""] | unique | .[]' "$screens")
+  done
 
   # Imager's list: a device for each Pi and screen that go together, and the card for each. A device's tag names its
   # card, so choosing the device leaves exactly one OS to choose.
