@@ -104,6 +104,8 @@ export interface Deps {
    * the session once. 'unknown' for a zone tzdata doesn't have, which restarts nothing.
    */
   finishSetup: (zone: string | null, deviceId: string | null) => Promise<TimezoneResult | 'none'>;
+  /** Keeps whether Claude guides the setup (claude-setup.ts). */
+  setClaudeSetup: (isOn: boolean) => Promise<void>;
   /** The device that finished its setup on this Pi (setup-done.ts), or null when none has. */
   setupDone: () => Promise<string | null>;
   /** Runs Spotify Soloist for the person asked for, with their own key (soloist.ts). */

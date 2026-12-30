@@ -9,7 +9,7 @@
 //    FRESH_CARD on the card's first partition), and on the boot after kiosk-reset, which leaves RESET_FLAG on it. Imager
 //    writes only the image, which ends before the data partition, so a card that was a kiosk before still holds its old
 //    one: FRESH_CARD has it formatted all the same, so that every card starts as a new kiosk. A reset keeps the Pi's
-//    name, its kiosk.env and its config.txt lines (RESET_KEEPS), and wipes the rest. Each step is written down before
+//    name, its kiosk.env, its config.txt lines and who guides its setup (RESET_KEEPS), and wipes the rest. Each step is written down before
 //    the next, so a power cut at any point leaves the next boot to finish the job: FRESH_CARD comes off the card only
 //    once the new filesystem is synced, and a reset copies what it keeps onto the card (RESET_STAGE) before it formats.
 // 3. Imager's user-data and network-config (cloud-init's format, which the flash image's Imager list asks for) become
@@ -55,7 +55,9 @@ export const DATA_PATHS = {
   /** /data/the-max-mix/config.txt, the Pi's own lines for the boot firmware's config.txt (image-update.ts OWN_CONFIG) */
   ownConfig: 'the-max-mix/config.txt',
   /** /data/the-max-mix/kiosk-name, the kiosk's name (shared/src/brand.ts kioskNameFor), kiosk-name.ts */
-  kioskName: 'the-max-mix/kiosk-name'
+  kioskName: 'the-max-mix/kiosk-name',
+  /** /data/the-max-mix/claude-setup, whether Claude guides the setup, claude-setup.ts */
+  claudeSetup: 'the-max-mix/claude-setup'
 } as const;
 
 /** kiosk-reset leaves this on /data; the next boot formats it again. */
@@ -74,9 +76,16 @@ export const FRESH_CARD = 'the-max-mix-fresh-card';
 export const CARD_CONFIG = 'the-max-mix-config.txt';
 /**
  * What a reset keeps: the Pi's name and its settings, which belong to the Pi and its screen, not to its owner. Its
- * config.txt lines are among them: without a screen's dtoverlay the Pi shows nothing after its next update.
+ * config.txt lines are among them: without a screen's dtoverlay the Pi shows nothing after its next update. So is
+ * whether Claude guides the setup, which a reset is there to start.
  */
-const RESET_KEEPS = [DATA_PATHS.hostname, DATA_PATHS.kioskEnv, DATA_PATHS.ownConfig, DATA_PATHS.kioskName] as const;
+const RESET_KEEPS = [
+  DATA_PATHS.hostname,
+  DATA_PATHS.kioskEnv,
+  DATA_PATHS.ownConfig,
+  DATA_PATHS.kioskName,
+  DATA_PATHS.claudeSetup
+] as const;
 /**
  * Where a reset keeps RESET_KEEPS while it formats the data partition: a folder on the card's first partition, the one
  * place off /data that is written to and outlives a power cut (root is read-only, and the boot slots are the image's).
@@ -658,7 +667,7 @@ async function main(): Promise<void> {
     const prepared = await prepareData(values.data, mountpoint, { run, cards: cards.map(([, folder]) => folder) });
     if (prepared.isGrown) console.log('Grew the data partition to the end of the card');
     if (prepared.isReset) {
-      console.log('Reset: formatted the data partition, keeping the name, kiosk.env and config.txt');
+      console.log('Reset: formatted the data partition, keeping the name and the settings');
     } else if (prepared.isFormatted) {
       console.log(
         prepared.isFreshCard ? 'Formatted the data partition of a card just flashed' : 'Formatted the data partition'

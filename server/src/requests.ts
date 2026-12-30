@@ -19,6 +19,7 @@ import { getSonos, postSonos, streamSonosEvents } from './routes/sonos.ts';
 import {
   ackStatus,
   brightnessStatus,
+  claudeSetupStatus,
   getLyrics,
   getScreen,
   handleHandover,
@@ -80,6 +81,10 @@ async function post(request: IncomingMessage, response: ServerResponse, deps: De
     }
     case '/clock/timezone': {
       status = await timezoneStatus(request, deps);
+      break;
+    }
+    case '/setup/claude': {
+      status = await claudeSetupStatus(request, deps);
       break;
     }
     case '/setup/finish': {

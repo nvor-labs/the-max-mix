@@ -3,7 +3,8 @@
 // with no internet. The folder is Vite's build (dist/) at the image's commit; a new one arrives only with a reboot into
 // a new slot, so a page that is already open never asks for files that a newer release removed.
 //   GET /                 index.html (the app takes everything else it needs from the query: ?kiosk=1&pi_ref=…), with
-//                         a friend's kiosk's own name in <meta name="kiosk-name"> (web/src/brand.ts)
+//                         a friend's kiosk's own name in <meta name="kiosk-name"> (web/src/brand.ts), and whether
+//                         Claude guides the setup in <meta name="claude-setup"> (web/src/utils/claudeSetup.ts)
 //   GET /assets/…         the built scripts, styles and images, whose names carry a hash of their content
 //   GET /<file>           anything else at the top of the build (public/)
 import { readFile, realpath } from 'node:fs/promises';
@@ -148,7 +149,11 @@ async function headersFor(root: string): Promise<Readonly<Record<string, string>
  * path inside the folder). The folder's link is followed once it is there, so one service serves one release however
  * `current` moves.
  */
-export function appFiles(folder: string, kioskName?: string): (url: string) => Promise<AppFile | null> {
+export function appFiles(
+  folder: string,
+  kioskName?: string,
+  isClaudeSetup?: () => Promise<boolean>
+): (url: string) => Promise<AppFile | null> {
   let root: string | null = null;
   let headers: Readonly<Record<string, string>> | null = null;
   return async url => {
@@ -162,7 +167,13 @@ export function appFiles(folder: string, kioskName?: string): (url: string) => P
     try {
       const relative = path.relative(base, file);
       const read = await readFile(file);
-      const body = relative === 'index.html' && kioskName ? withKioskName(read, kioskName) : read;
+      const body =
+        relative === 'index.html'
+          ? withTags(read, {
+              ...(kioskName && { [KIOSK_NAME_META]: kioskName }),
+              ...((await isClaudeSetup?.()) && { [CLAUDE_SETUP_META]: 'on' })
+            })
+          : read;
       const cache = relative.startsWith(`assets${path.sep}`) ? IMMUTABLE : REVALIDATE;
       return { type: TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream', body, cache, headers };
     } catch {
@@ -173,15 +184,20 @@ export function appFiles(folder: string, kioskName?: string): (url: string) => P
 
 /** The meta tag web/src/brand.ts reads the kiosk's name from. */
 const KIOSK_NAME_META = 'kiosk-name';
+/** The one web/src/utils/claudeSetup.ts reads whether Claude guides the setup from. */
+const CLAUDE_SETUP_META = 'claude-setup';
 
-/** index.html with the kiosk's name in a meta tag at the end of its head. */
-function withKioskName(page: Buffer, name: string): Buffer {
-  const escaped = name.replaceAll(/[&<>"']/g, character => `&#${character.codePointAt(0)};`);
+/** index.html with a meta tag at the end of its head for each of `tags`. */
+function withTags(page: Buffer, tags: Readonly<Record<string, string>>): Buffer {
   const html = page.toString('utf8');
   const at = html.indexOf('</head>');
-  if (at === -1) return page;
-  const meta = `<meta name="${KIOSK_NAME_META}" content="${escaped}" />`;
-  return Buffer.from(html.slice(0, at) + meta + html.slice(at), 'utf8');
+  const added = Object.entries(tags).map(([name, content]) => {
+    const escaped = content.replaceAll(/[&<>"']/g, character => `&#${character.codePointAt(0)};`);
+    return `<meta name="${name}" content="${escaped}" />`;
+  });
+  return at === -1 || added.length === 0
+    ? page
+    : Buffer.from(html.slice(0, at) + added.join('') + html.slice(at), 'utf8');
 }
 
 /** The folder with its links followed, or null when there is none (until the first release is installed). */

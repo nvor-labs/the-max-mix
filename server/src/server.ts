@@ -16,6 +16,7 @@ import { Camera } from './camera.ts';
 import { isAnsweringPing } from './classic-ping.ts';
 import { claudeThroughServer, Guide } from './claude/guide.ts';
 import { readPage } from './claude/page.ts';
+import { claudeSetupFile } from './claude-setup.ts';
 import type { Deps } from './deps.ts';
 import { deviceAuth } from './device-auth.ts';
 import { handoverFile } from './handover.ts';
@@ -135,6 +136,8 @@ export function serveSpeakers(
     healthErrorsFile: string;
     /** Where the device that finished its setup is kept (setup-done.ts). */
     setupDoneFile: string;
+    /** Where it is kept whether Claude guides the setup (claude-setup.ts). */
+    claudeSetupFile: string;
     /** Gets what to stop before the service ends: the setup hotspot and the tablet's stream. */
     onShutdown?: (stop: () => Promise<void>) => void;
   },
@@ -155,6 +158,7 @@ export function serveSpeakers(
   const errorsSent = reportedFile(deps.healthErrorsFile);
   const startedAt = Date.now();
   const setupDone = setupDoneFile(deps.setupDoneFile);
+  const claudeSetup = claudeSetupFile(deps.claudeSetupFile);
   let lastBeat: number | null = null;
   const watchdog = new Watchdog({
     now: monotonicNow,
@@ -265,11 +269,12 @@ export function serveSpeakers(
         if (cursor !== undefined) await errorsSent.write(cursor);
       }
     },
-    app: appFiles(deps.appFolder, deps.kioskName),
+    app: appFiles(deps.appFolder, deps.kioskName, claudeSetup.read),
     handover: handoverFile(deps.handoverFile),
     registry: { save: registryFile(deps.registryFile).write },
     oauth,
     setupDone: setupDone.read,
+    setClaudeSetup: claudeSetup.write,
     tailscale: () => tailscaleState(runCommand),
     lyrics: lyricsLookup(),
     bluetooth,

@@ -17,6 +17,8 @@
 //   POST /soloist/person   {"person", "server", "secret"}   run Spotify Soloist for the active person (their Spotify ID),
 //                           with their key from countdown-server (soloist.ts): 200 {"state"}
 //   POST /soloist/stop      stop it, when nobody is signed in on the kiosk: 204
+//   POST /setup/claude      {"on": boolean}   keep whether Claude guides the setup (claude-setup.ts), which the page is
+//                           told in <meta name="claude-setup"> (app-files.ts): 204
 //   POST /setup/finish      {"timezone"?: "America/New_York", "deviceId"?}   the setup wizard's Done: keep the device
 //                           that finished (setup-done.ts), set the Pi's time zone to the config's (400: no zone's
 //                           name or device ID, 422: a zone tzdata doesn't have), then restart the session once,
@@ -129,6 +131,14 @@ export async function timezoneStatus(request: IncomingMessage, deps: Deps): Prom
   const zone = validTimezone(await parseJsonBody(request));
   if (zone === null) return 400;
   return (await deps.setTimezone(zone)) === 'unknown' ? 422 : 204;
+}
+
+/** Keeps the body of POST /setup/claude; the status to answer with. */
+export async function claudeSetupStatus(request: IncomingMessage, deps: Deps): Promise<number> {
+  const isOn = ((await parseJsonBody(request)) as { on?: unknown } | null)?.on;
+  if (typeof isOn !== 'boolean') return 400;
+  await deps.setClaudeSetup(isOn);
+  return 204;
 }
 
 /**

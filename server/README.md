@@ -90,7 +90,7 @@ first network it joins fetches the `nikolai` account's SSH keys from GitHub and 
 
 `sudo kiosk-reset` over SSH, or **Factory reset** in the debug console (`POST /power/reset`, which starts
 `kiosk-reset.service`), logs out of Tailscale, marks `/data` and reboots. The next boot formats `/data`, keeping only
-the Pi's name, `kiosk.env` and its own `config.txt` lines, so the Pi starts as a new kiosk with the Wi-Fi step and the
+the Pi's name, `kiosk.env`, its own `config.txt` lines and **Set up with Claude**, so the Pi starts as a new kiosk with the Wi-Fi step and the
 QR code.
 
 `POST /display/brightness` sets that backlight (`backlight.ts`): `{"percent": 40}` is 40% of the panel's own full
@@ -360,6 +360,7 @@ with what Spotify, a lyrics source or a URL says.
 | `POST /wifi/hotspot`                   | Starts the setup hotspot: name, password, address, QR codes                                                    |
 | `POST /wifi/hotspot/stop`              | Ends it and puts the earlier network back                                                                      |
 | `GET /wifi/hotspot`                    | `{"state": "running" \| "connected" \| "joining" \| "joined" \| "failed" \| "idle"}`                           |
+| `POST /setup/claude`                   | Keeps whether Claude guides the setup, `{"on"}`; the page is told in a `claude-setup` meta tag                 |
 | `POST /claude/turn`                    | What Claude says next in the setup: `{"say", "chips"}` ([The setup's guide](#the-setups-guide))                |
 | `POST /popup/open`                     | Opens countdown-server's page for a Spotify sign-in, `{"url"}`, in a window over the app (400: any other page) |
 | `POST /popup/close`                    | Closes that window                                                                                             |

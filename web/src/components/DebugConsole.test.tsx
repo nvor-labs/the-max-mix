@@ -133,6 +133,8 @@ describe('DebugConsole', () => {
   });
 
   it('on the kiosk, turns the setup with Claude on and off, and keeps it through Register again', () => {
+    const fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 204 })));
+    vi.stubGlobal('fetch', fetchMock);
     const { unmount } = render(<DebugConsole isOpen onClose={vi.fn()} status={[]} />);
     expect(screen.queryByRole('checkbox', { name: 'Set up with Claude' })).not.toBeInTheDocument();
     unmount();
@@ -147,6 +149,11 @@ describe('DebugConsole', () => {
     expect(getClaudeSetup()).toBe(true);
     fireEvent.click(claude);
     expect(getClaudeSetup()).toBe(false);
+    // The Pi keeps it, for the page it serves next.
+    expect(
+      fetchMock.mock.calls.filter(([url]) => (url as string).endsWith('/setup/claude')).map(([, init]) => init?.body)
+    ).toEqual(['{"on":true}', '{"on":false}']);
+    vi.unstubAllGlobals();
     localStorage.clear();
     history.replaceState(null, '', '/');
   });
