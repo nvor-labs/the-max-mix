@@ -35,8 +35,8 @@ export function cachedDeviceConfig(): TouchscreenConfig | null {
 }
 
 /**
- * Forgets the last config and its version, which belong to the device ID being forgotten (the debug console's Register
- * again).
+ * Forgets the last config and its version, which belong to the device ID being forgotten (Set up again from Account in
+ * the debug console).
  */
 export function forgetDeviceConfig(): void {
   version = null;

@@ -1091,11 +1091,9 @@ describe('TabletView', () => {
 
     fireEvent.keyDown(window, { key: 'd', ctrlKey: true, shiftKey: true });
     const debug = within(screen.getByRole('dialog', { name: 'Debug console' }));
-    fireEvent.click(debug.getByRole('button', { name: 'Status' }));
     const row = (label: string) => debug.getByText(label).nextSibling?.textContent;
     expect(row('Signed in')).toBe('Yes');
-    expect(row('Kiosk player')).toBe('Ready (soloist-1)');
-    expect(row('Kiosk player active')).toBe('No');
+    expect(row('Kiosk player')).toBe('Ready (soloist-1), not active');
     expect(row('Active device')).toBe('Kitchen');
     expect(row('Sonos')).toBe('Following Living Room');
     expect(row('Current problem')).toBe(problem);

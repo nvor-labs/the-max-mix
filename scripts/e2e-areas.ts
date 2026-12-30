@@ -147,7 +147,7 @@ export const AREAS: Area[] = [
     tag: 'debug',
     title: 'Debug console',
     sources: [
-      /^web\/src\/components\/(DebugConsole|BluetoothDebug)/,
+      /^web\/src\/components\/(DebugConsole|BluetoothDebug|debug\/)/,
       /^web\/src\/hooks\/useLogChanges/,
       /^web\/src\/utils\/(debugLog|httpLog|bluetoothMonitor)/
     ]

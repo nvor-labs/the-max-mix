@@ -108,7 +108,7 @@ const renewals = new Map<string, { at: number; done: Promise<void> }>();
 
 /**
  * Forgets the device ID and the secret, so the next start is a new screen to the server and goes through the setup
- * wizard again (the debug console's Register again).
+ * wizard again (Set up again from Account in the debug console).
  */
 export function forgetRegistration(): void {
   renewals.clear();
@@ -419,7 +419,7 @@ export async function setupSignInRequest(): Promise<NonNullable<SetupReport['spo
  * so the owner's phone has it from the start; and what its first person's Spotify sign-in asks for
  * (setupSignInRequest), so the server can make that sign-in when the phone gets there. Once someone is active on the kiosk (as on a Pi moved from stable to beta, whose people stay), no
  * sign-in but that Spotify is signed in, and that their phone is paired when it is, so the phone skips those steps.
- * People who are signed in with nobody active (after Register again) skip nothing.
+ * People who are signed in with nobody active (after Set up again from Account) skip nothing.
  */
 export async function setupStart(): Promise<SetupReport> {
   const facts: SetupReport = { soloist_device: BRAND_NAME };
@@ -810,13 +810,13 @@ export async function shareOAuthClients(): Promise<void> {
   );
 }
 
-/** How long Register again waits for the Pi to forget the client before it starts again anyway. */
+/** How long Set up again from Account waits for the Pi to forget the client before it starts again anyway. */
 const RESET_TIMEOUT_MS = 3000;
 
 /**
  * Has the Pi forget the OAuth client it keeps for the kiosk's API (POST /oauth/reset), as the kiosk forgets its
- * identity there (the debug console's Register again): the screen it registers as next is another device, which must
- * not be sent the old one's tokens. Resolves once the Pi has answered, or hasn't in RESET_TIMEOUT_MS: nothing comes of
+ * identity there (Set up again from Account in the debug console): the screen it registers as next is another device,
+ * which must not be sent the old one's tokens. Resolves once the Pi has answered, or hasn't in RESET_TIMEOUT_MS: nothing comes of
  * a failure, as the next pairing hands the Pi the new client over the old.
  */
 export async function resetOAuthClient(): Promise<void> {

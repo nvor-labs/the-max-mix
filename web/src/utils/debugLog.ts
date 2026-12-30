@@ -22,6 +22,7 @@ export const MAX_ENTRIES = 200;
 
 let entries: readonly DebugEntry[] = [];
 let nextId = 1;
+let clearedAt = 0;
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -45,7 +46,13 @@ export function getDebugEntries(): readonly DebugEntry[] {
 
 export function clearDebugLog(): void {
   entries = [];
+  clearedAt = Date.now();
   emit();
+}
+
+/** When the log was last cleared (ms since the epoch), for lines kept elsewhere that show in it; 0 for never. */
+export function debugLogClearedAt(): number {
+  return clearedAt;
 }
 
 /** Calls `listener` after every change; returns the function that stops it. */

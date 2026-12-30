@@ -54,6 +54,14 @@ describe('httpLog', () => {
     expect(getDebugEntries()).toHaveLength(0);
   });
 
+  it('leaves out the Bluetooth report, which the open console reads all the time, but not a change to it', async () => {
+    setHttpLogMode('calls');
+    await fetch('http://127.0.0.1:7341/bluetooth/monitor');
+    expect(getDebugEntries()).toHaveLength(0);
+    await fetch('http://127.0.0.1:7341/bluetooth/monitor', { method: 'POST' });
+    expect(getDebugEntries()).toHaveLength(2);
+  });
+
   it('logs the request and the response, without headers', async () => {
     setHttpLogMode('calls');
     await fetch('https://example.com/a', { method: 'put', headers: { Authorization: 'Bearer secret' } });

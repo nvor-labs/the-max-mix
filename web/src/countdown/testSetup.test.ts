@@ -164,7 +164,7 @@ describe('restoring it', () => {
     expect(deviceCredentials()?.deviceId).toBe('this-run');
   });
 
-  it('puts back the person Register again signed out, beside those who stayed', async () => {
+  it('puts back the person Set up again from Account signed out, beside those who stayed', async () => {
     const { sent } = pi(KEPT);
     const { startTestSetup, restoreSetup, SAVE_EVERY_MS } = await page();
     await startTestSetup(KIOSK_SERVICE);

@@ -163,25 +163,30 @@ a signed-in web-player cookie (`sp_dc`) and a server to call it, and is against 
 ### Debug console
 
 On any tab, hold the clock in the top right for two seconds, tap Debug console on Settings > About, or press Ctrl+Shift+D with a keyboard to open the debug console.
-It shows the app's state (version, connection, sign-in, audio route, the kiosk player's device and the
-active device) and a log of recent problems, kiosk player events and console errors,
-newest first. The playback banner's Details button opens it too. The log lives in memory, keeps the last 200 entries, and is cleared by a reload.
+The playback banner's Details button opens it too. The app's state is on the left and the log on the right.
 
-Two switches at the top of the log (remembered across reloads) log every HTTP call the page makes: **Log every HTTP call
-and response** writes a line for each request and for its response or failure, and **Include headers** adds their headers.
-Credentials are replaced with `[redacted]` (the `Authorization` and cookie headers, and query values such as `code` or
-tokens), and only the response headers the browser lets the page read are shown. Leave them off normally: the kiosk's
-heartbeat and speaker list make calls often, which fills the 200-entry log quickly. While logging is on, **Calls to
-log** lists the kinds of call (the Spotify playback state, the queue, Spotify commands and sign-in, the kiosk's speaker list and
-heartbeat, lyrics, other kiosk calls, everything else); untick a kind to mute it. The choice is remembered across reloads.
+- **System** and **Playback**: the version, connection, screen, Tailscale and device ID, and what plays where. What needs
+  a look, such as a current problem, is red. **Poll Spotify for updates** is under Playback.
+- **Bluetooth**, on the kiosk: the Pi's adapter and the paired devices, with whether each saved phone is here, and
+  buttons to scan, pair a phone and forget a device.
+- **Setup wizard**, on the kiosk: the switches and buttons for working on the setup, described below.
+- **Restart and reset**: **Reload page**, and on the kiosk **Factory reset**, which takes a second tap.
 
-On the kiosk, **Set up with Claude** chooses a setup that Claude guides
-([server](server/README.md#the-setups-guide)). It is off by default and is kept through **Register again** and
-**Factory reset**.
+The log has recent problems, kiosk player events and console errors, newest first, with the Pi's Bluetooth log in it on
+the kiosk. The buttons above it show everything, or only the problems, the HTTP calls or Bluetooth. The app's lines live
+in memory, the last 200 of them, and are cleared by a reload.
 
-**Register again** makes the kiosk a new screen to countdown-server and starts the setup again. It signs the active person
-out of Spotify and unpairs their phone, so the setup asks who is using the kiosk; the other people on it stay signed in. If
-their phone won't pair again, forget the kiosk in its Bluetooth settings first.
+**Record HTTP** (remembered across reloads) logs the HTTP calls the page makes: **On** writes a line for each request and
+for its response or failure, and **With headers** adds their headers. The Bluetooth report, which the open console reads
+every 2 seconds, is left out. Credentials are replaced with `[redacted]` (the `Authorization` and cookie headers, and
+query values such as `code` or tokens), and only the response headers the browser lets the page read are shown. Leave it
+off normally: the kiosk's heartbeat and speaker list make calls often, which fills the 200-entry log quickly. While it is
+on, **Kinds** lists the kinds of call (the Spotify playback state, the queue, Spotify commands and sign-in, the kiosk's
+speaker list and heartbeat, lyrics, other kiosk calls, everything else); untick a kind to mute it. The choice is
+remembered across reloads. **Record unpaired Bluetooth** has the Pi log the unpaired devices it hears too.
+
+**Set up with Claude** chooses a setup that Claude guides ([server](server/README.md#the-setups-guide)). It is off by
+default and is kept through **Set up again from** and **Factory reset**.
 
 **Keep my setup for testing**, off by default, is for working on the setup wizard. While it is on, the Pi keeps a copy
 of the setup, and **Factory reset** keeps the copy. Hold the logo in the wizard for two seconds, on the welcome or any
@@ -193,13 +198,15 @@ off, which deletes the copy, before you hand the kiosk to someone else.
 copy above stays as it is, so holding the logo puts back what the step took away. If the phone won't pair again, forget
 the kiosk in its Bluetooth settings first.
 
+- **Account** makes the kiosk a new device to countdown-server, so it takes a second tap. It signs the active person out
+  of Spotify and unpairs their phone, so the setup asks who is using the kiosk; the other people on it stay signed in.
 - **Spotify** signs the active person out, deletes their Soloist session and unpairs their phone. The setup asks for all
   three. It starts by showing the QR code, as their phone needs the setup page open: scan it, then tap **Continue**.
 - **Pick in Spotify** deletes their Soloist session and unpairs their phone.
 - **Phone** unpairs their phone.
 
-Account, the Soloist key and Location are kept by countdown-server, so the setup passes over them. It stops at Location
-if that was never done, as after a restore. **Register again** starts from Account.
+From the last three, the setup passes over Account, the Soloist key and Location, which countdown-server keeps. It stops
+at Location if that was never done, as after a restore.
 
 ## Releases
 

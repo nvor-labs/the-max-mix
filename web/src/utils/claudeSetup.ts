@@ -1,6 +1,6 @@
 // Whether this kiosk's setup is guided by Claude once it is on a network, rather than by the ordinary wizard. Off by
-// default, and switched in the debug console. The Pi keeps it (server/src/claude-setup.ts), so that it outlives Register
-// again and a factory reset, which both start the setup over, and says so in the page it serves.
+// default, and switched in the debug console. The Pi keeps it (server/src/claude-setup.ts), so that it outlives Set
+// up again from Account and a factory reset, which both start the setup over, and says so in the page it serves.
 import { kioskPost } from './kioskService';
 
 const META = 'meta[name="claude-setup"]';

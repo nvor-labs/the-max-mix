@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { pairPhone, parseBluetoothReport, readBluetoothReport } from '../utils/bluetoothMonitor';
 import BluetoothDebug from './BluetoothDebug';
+import { useBluetoothReport } from './debug/useBluetoothReport';
 
 const audio = vi.hoisted(() => ({
   scanBluetoothSpeakers: vi.fn(() => Promise.resolve([])),
@@ -46,6 +47,11 @@ const REPORT = {
 const json = (body: unknown, status = 200) =>
   Promise.resolve(Response.json(body, { status, headers: { 'Content-Type': 'application/json' } }));
 
+/** The section with the report it draws, as the console reads it. */
+function Section() {
+  return <BluetoothDebug {...useBluetoothReport(true)} />;
+}
+
 describe('BluetoothDebug', () => {
   const fetchMock = vi.fn<typeof fetch>();
   beforeEach(() => {
@@ -54,52 +60,47 @@ describe('BluetoothDebug', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('shows the Pi’s adapter, devices and log', async () => {
+  it('shows the Pi’s adapter, phones and devices', async () => {
     fetchMock.mockImplementation(() => json(REPORT));
-    render(<BluetoothDebug />);
-    expect(await screen.findAllByText('Nikolai’s iPhone')).toHaveLength(2);
+    render(<Section />);
+    expect(await screen.findAllByText('Nikolai’s iPhone')).toHaveLength(1);
     expect(fetchMock).toHaveBeenCalledWith('http://127.0.0.1:7341/bluetooth/monitor', expect.anything());
     expect(screen.getByText('Unpaired nearby').nextSibling).toHaveTextContent('4');
-    expect(screen.getByText('Scanning').nextSibling).toHaveTextContent('Yes');
+    expect(screen.getByText('State').nextSibling).toHaveTextContent('On, scanning, pairable');
     expect(screen.getByText('Pairing').nextSibling).toHaveTextContent('Looking for phones, 95 s left');
-    expect(screen.getAllByText('Nikolai’s iPhone')[0]?.nextSibling).toHaveTextContent('Here');
-    expect(screen.getByText('-61 dBm')).toBeInTheDocument();
-    expect(screen.getByText('Paired, bonded')).toBeInTheDocument();
-    expect(screen.getByText(/^1[12] s ago$/)).toBeInTheDocument();
-    const lines = screen.getByRole('list', { name: 'Bluetooth log, newest first' });
-    expect(lines.firstChild).toHaveTextContent('Heard Nikolai’s iPhone');
+    const device = within(screen.getByRole('table', { name: 'Paired devices' })).getByRole('row');
+    expect(device).toHaveTextContent('phone AA:BB:CC:DD:EE:01 public');
+    expect(device).toHaveTextContent(/Here\. Paired, bonded-61 dBm, 1[12] s ago/);
+  });
+
+  it('says a saved phone that is no longer paired is so', async () => {
+    fetchMock.mockImplementation(() => json({ ...REPORT, devices: [] }));
+    render(<Section />);
+    const phone = await screen.findByText('Nikolai’s iPhone');
+    expect(phone.nextSibling).toHaveTextContent('Here, not paired');
+    expect(screen.getByText('No paired devices.')).toBeInTheDocument();
   });
 
   it('says why when the Pi has no Bluetooth', async () => {
     fetchMock.mockImplementation(() => json({ error: 'Bluetooth is not available on this device.' }, 503));
-    render(<BluetoothDebug />);
+    render(<Section />);
     expect(await screen.findByText('Bluetooth is not available on this device.')).toBeInTheDocument();
   });
 
-  it('switches logging of unpaired devices, scans, forgets a device and pairs', async () => {
+  it('scans, forgets a device, and pairs a phone it found or stops looking', async () => {
     fetchMock.mockImplementation((_url, init) =>
       init?.method === 'POST' ? Promise.resolve(new Response(null, { status: 204 })) : json(REPORT)
     );
-    render(<BluetoothDebug />);
-    const verbose = await screen.findByRole('checkbox', { name: 'Log unpaired devices' });
-    fireEvent.click(verbose);
-    await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith(
-        'http://127.0.0.1:7341/bluetooth/monitor',
-        expect.objectContaining({ method: 'POST', body: JSON.stringify({ verbose: true }) })
-      )
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Scan for 30 s' }));
+    render(<Section />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Scan for 30 s' }));
     expect(audio.scanBluetoothSpeakers).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Forget Nikolai’s iPhone' }));
     expect(audio.forgetBluetoothSpeaker).toHaveBeenCalledWith('AA:BB:CC:DD:EE:01');
-    fireEvent.click(screen.getByRole('button', { name: 'Pair my phone' }));
     fireEvent.click(screen.getByRole('button', { name: 'Pair Anna’s iPhone' }));
     fireEvent.click(screen.getByRole('button', { name: 'Stop pairing' }));
     await waitFor(() =>
       expect(fetchMock.mock.calls.map(([url]) => (typeof url === 'string' ? url : ''))).toEqual(
         expect.arrayContaining([
-          'http://127.0.0.1:7341/bluetooth/pair-phone',
           'http://127.0.0.1:7341/bluetooth/pair-phone/pick',
           'http://127.0.0.1:7341/bluetooth/pair-phone/stop'
         ])
@@ -114,11 +115,11 @@ describe('BluetoothDebug', () => {
         : json({ ...REPORT, pairing: { state: 'paired', phone: { name: 'iPhone', address: '4F:00', pairedAt: 1 } } })
     );
     audio.scanBluetoothSpeakers.mockImplementationOnce(() => Promise.reject(new Error('Scan failed.')));
-    render(<BluetoothDebug />);
+    render(<Section />);
     expect(await screen.findByText('Paired iPhone (4F:00)')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Scan for 30 s' }));
     expect(await screen.findByText('Scan failed.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Pair my phone' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pair a phone' }));
     expect(await screen.findByText('Bluetooth is not available, so no phone can pair.')).toBeInTheDocument();
   });
 
@@ -132,7 +133,7 @@ describe('BluetoothDebug', () => {
     [{ state: 'idle' }, 'Not pairing']
   ])('shows pairing %o as %s', async (pairing, shown) => {
     fetchMock.mockImplementation(() => json({ ...REPORT, pairing }));
-    render(<BluetoothDebug />);
+    render(<Section />);
     expect(await screen.findByText(shown)).toBeInTheDocument();
   });
 

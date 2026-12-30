@@ -349,6 +349,8 @@ export default function TabletView() {
     problem: error
   };
   useShareStatus(status);
+  let playerState = 'Not connected';
+  if (soloistReady) playerState = `Ready (${browserDeviceId}), ${isPlayerActive ? 'active' : 'not active'}`;
 
   // Problems go to the debug console.
   useLogChanges(playerError, 'player');
@@ -858,22 +860,25 @@ export default function TabletView() {
           <DebugConsole
             isOpen={isDebugOpen}
             onClose={() => setIsDebugOpen(false)}
-            status={[
-              ['Connection', isOffline ? 'Offline' : 'Online'],
-              ['Kiosk', onKiosk ? 'Yes' : 'No'],
-              ['Signed in', status.spotify_signed_in ? 'Yes' : 'No'],
-              ['Playing on', speakers.playingLabel ?? playbackState?.device?.name ?? 'Nothing'],
-              ['Kiosk player', status.player_ready ? `Ready (${browserDeviceId})` : 'Not connected'],
-              ['Kiosk player active', status.player_active ? 'Yes' : 'No'],
-              ['Active device', status.active_device ?? 'None'],
-              ['Sonos', status.sonos_group === null ? 'Not following' : `Following ${status.sonos_group}`],
-              [
-                'Now playing',
-                currentTrack ? (currentTrack.name ?? currentTrack.title ?? currentTrack.id ?? '?') : 'Nothing'
+            status={{
+              system: [
+                ['Connection', isOffline ? 'Offline' : 'Online', isOffline],
+                ['Running on', onKiosk ? 'Kiosk' : 'Browser'],
+                ['Screen', onKiosk ? `${SCREEN_STATES[status.screen]}, wake lock ${sleep.wakeLock}` : 'Not managed']
               ],
-              ['Screen', onKiosk ? `${SCREEN_STATES[status.screen]}, wake lock ${sleep.wakeLock}` : 'Not managed'],
-              ['Current problem', status.problem ?? 'None']
-            ]}
+              playback: [
+                ['Current problem', status.problem ?? 'None', status.problem !== null],
+                ['Signed in', status.spotify_signed_in ? 'Yes' : 'No', !status.spotify_signed_in],
+                [
+                  'Now playing',
+                  currentTrack ? (currentTrack.name ?? currentTrack.title ?? currentTrack.id ?? '?') : 'Nothing'
+                ],
+                ['Playing on', speakers.playingLabel ?? playbackState?.device?.name ?? 'Nothing'],
+                ['Active device', status.active_device ?? 'None'],
+                ['Kiosk player', playerState, onKiosk && !status.player_ready],
+                ['Sonos', status.sonos_group === null ? 'Not following' : `Following ${status.sonos_group}`]
+              ]
+            }}
           />
         </ErrorBoundary>
 

@@ -213,7 +213,7 @@ describe('testSetup', () => {
     expect(await start().keys.recall()).toBe('a-key');
   });
 
-  it('puts back the session of someone signed out since, as by Register again', async () => {
+  it('puts back the session of someone signed out since, as by Set up again from Account', async () => {
     const { files, start, session, writeSession } = await pi();
     const setup = start();
     await setup.setOn(true);

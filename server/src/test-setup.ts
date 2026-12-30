@@ -245,7 +245,7 @@ export interface TestSetup {
   done: () => Promise<void>;
   /** Soloist is signed in for this person: their data folder is worth keeping, and is not to be replaced. */
   signedIn: (person: string) => void;
-  /** Their session was deleted (Register again): the kept one may be put back. */
+  /** Their session was deleted (Set up again from Account): the kept one may be put back. */
   signedOut: (person: string) => void;
   /** The Soloist key, kept as it is fetched, for a device countdown-server has none for (soloist.ts). */
   keys: { remember: (key: string) => Promise<void>; recall: () => Promise<string | null> };

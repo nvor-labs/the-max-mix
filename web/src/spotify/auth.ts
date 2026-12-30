@@ -169,7 +169,7 @@ const activeOf = (people: People | null): Person | undefined =>
 
 /**
  * The people list as it is stored, to be kept elsewhere (countdown/testSetup.ts); null with nobody active, as after
- * Register again, whose list lacks the very person the setup is for. With `kept`, a list this gave before, whoever has
+ * Set up again from Account, whose list lacks the very person the setup is for. With `kept`, a list this gave before, whoever has
  * no phone here has the one they had in it.
  */
 export function storedPeople(kept: string | null = null): string | null {
@@ -618,8 +618,8 @@ export function removePerson(spotifyId: string): 'kept' | 'switched' | 'signed-o
 }
 
 /**
- * Forgets the active person and leaves nobody active, so the setup asks who uses the kiosk (the debug console's Register
- * again); everyone else stays signed in. Who it was, or null when nobody was active.
+ * Forgets the active person and leaves nobody active, so the setup asks who uses the kiosk (Set up again from Account in
+ * the debug console); everyone else stays signed in. Who it was, or null when nobody was active.
  */
 export function forgetActivePerson(): Pick<Person, 'spotifyId' | 'phoneAddress'> | null {
   const people = readPeople();

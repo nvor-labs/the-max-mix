@@ -58,7 +58,7 @@ known screen registers with its landscape size from the first start, with no set
 does. 503 with no screen connected.
 
 The app also gets `serial`, the Pi's serial number (`serial.ts`), which it registers with. A Pi set up again, after a
-flash, a reset or **Register again**, has a new secret, so it registers as a new device, and the serial number is how
+flash, a reset or **Set up again from Account**, has a new secret, so it registers as a new device, and the serial number is how
 countdown-server knows it is the same Pi. Its owner's phone then offers to replace the earlier registration. The health
 report says the serial number too, with the Pi's Tailscale node, so the server can take the node of a replaced
 registration off the tailnet. The node's name there and the Pi's device ID on the production server go with them, for
@@ -589,7 +589,7 @@ access tokens from there, which last about an hour, in place of its device secre
   its own.
 - **Without a token the device secret is sent, as before**: with no client yet, with Pocket ID out of reach, or when
   countdown-server refuses two tokens in a row (`device-auth.ts`). The journal says so, once for each reason.
-- `POST /oauth/reset` forgets a client (the debug console's **Register again**).
+- `POST /oauth/reset` forgets a client (**Set up again from Account** in the debug console).
 
 The three requests answer only the copy of the app this service serves, as `POST /registry` does.
 

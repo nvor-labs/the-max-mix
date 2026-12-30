@@ -2,8 +2,8 @@
 // keeps that the setup is done in localStorage too, but Done restarts the session a second later, and Chromium can be
 // stopped before it has written its storage out: the browser that came back then opened the setup wizard again, for a
 // moment, until the server said the setup was done. With this, the app knows at once, before it draws anything.
-// The device ID, rather than a plain flag: a kiosk registered afresh (the debug console's Register again) or moved to
-// another countdown-server is a new device there, with its own setup to go through.
+// The device ID, rather than a plain flag: a kiosk registered afresh (Set up again from Account in the debug console) or
+// moved to another countdown-server is a new device there, with its own setup to go through.
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { writeAtomic } from './atomic-file.ts';

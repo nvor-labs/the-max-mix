@@ -80,6 +80,10 @@ export const HTTP_GROUPS: readonly HttpGroup[] = [
   { id: 'other', label: 'Everything else (GitHub, images, …)', matches: () => true }
 ];
 
+/** The Pi's Bluetooth report, which the open console reads every 2 s: logging that would fill the log it shows. */
+const isConsolesOwn = (raw: string, method: string) =>
+  method === 'GET' && raw === `http://${KIOSK_HOST}/bluetooth/monitor`;
+
 /** The group a call belongs to. */
 export function groupOf(raw: string, method: string): string {
   try {
@@ -150,7 +154,9 @@ export function installHttpLog(): void {
     if (typeof input === 'string') target = input;
     else if (input instanceof URL) target = input.href;
     else target = input.url;
-    if (getMutedHttpGroups().has(groupOf(target, method))) return original(input, init);
+    if (isConsolesOwn(target, method) || getMutedHttpGroups().has(groupOf(target, method))) {
+      return original(input, init);
+    }
     const label = `${method} ${describeUrl(target)}`;
     const showHeaders = mode === 'headers';
     const sent = showHeaders
