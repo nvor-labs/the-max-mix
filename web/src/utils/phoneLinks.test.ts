@@ -47,8 +47,8 @@ describe('phoneLinks', () => {
 
   it('forgets a removed person’s phone, and does nothing for no phone', () => {
     auth.people = auth.people.filter(person => person.spotifyId !== 'olav');
-    forgetUnlinkedPhone('AA:02');
-    forgetUnlinkedPhone('');
+    void forgetUnlinkedPhone('AA:02');
+    void forgetUnlinkedPhone('');
     expect(monitor.forgetPhone).toHaveBeenCalledTimes(1);
     expect(monitor.forgetPhone).toHaveBeenCalledWith('AA:02');
   });

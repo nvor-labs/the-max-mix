@@ -601,17 +601,17 @@ export function removePerson(spotifyId: string): 'kept' | 'switched' | 'signed-o
 
 /**
  * Forgets the active person and leaves nobody active, so the setup asks who uses the kiosk (the debug console's Register
- * again); everyone else stays signed in. Their Spotify ID, or null when nobody was active.
+ * again); everyone else stays signed in. Who it was, or null when nobody was active.
  */
-export function forgetActivePerson(): string | null {
+export function forgetActivePerson(): Pick<Person, 'spotifyId' | 'phoneAddress'> | null {
   const people = readPeople();
-  if (!people?.people.some(person => person.spotifyId === people.activeId)) return null;
-  const { activeId } = people;
+  const active = people?.people.find(person => person.spotifyId === people.activeId);
+  if (!people || !active) return null;
   // With nobody active first, removing them makes nobody else active.
   generation += 1;
   cachedAccess = null;
   refreshing = null;
   writePeople({ ...people, activeId: null });
-  if (activeId !== null) removePerson(activeId);
-  return activeId;
+  removePerson(active.spotifyId);
+  return { spotifyId: active.spotifyId, phoneAddress: active.phoneAddress };
 }

@@ -65,7 +65,7 @@ async function askSoloistPerson(client: Client | null): Promise<SoloistState> {
 /** How long the page waits for the kiosk to forget someone's session: it finishes by itself once it has been asked. */
 const FORGET_TIMEOUT_MS = 3000;
 
-/** Has the kiosk's service stop Soloist and delete the Spotify session it keeps for `person`. */
+/** Has the kiosk's service delete the Spotify session Soloist keeps for `person`, who it then no longer plays for. */
 export async function forgetSoloistPerson(person: string): Promise<void> {
   try {
     await postToKiosk('/soloist/forget', { person }, AbortSignal.timeout(FORGET_TIMEOUT_MS));

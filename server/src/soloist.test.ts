@@ -304,6 +304,16 @@ describe('SoloistPlayer', () => {
     expect(soloist.state).toBe('stopped');
   });
 
+  it('plays on for someone else while it forgets a person', async () => {
+    const { soloist, children, stateDir } = await player();
+    await soloist.play(REQUEST);
+    await soloist.play({ ...REQUEST, person: 'ola' });
+    await soloist.forget('nikolai');
+    await expect(stat(path.join(stateDir, 'people', 'nikolai'))).rejects.toThrow('ENOENT');
+    expect(children[1]?.signals).toEqual([]);
+    expect(soloist.state).toBe('playing');
+  });
+
   it('forgets a person who never had a session', async () => {
     const { soloist } = await player();
     await expect(soloist.forget('nikolai')).resolves.toBeUndefined();

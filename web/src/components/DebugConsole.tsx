@@ -5,10 +5,10 @@ import { appVersion } from '../config/runtimeConfig';
 import { canKeepSetup, isSetupKept, setSetupKept } from '../countdown/testSetup';
 import { forgetDeviceConfig } from '../countdown/config';
 import { deviceCredentials, forgetRegistration, resetOAuthClient } from '../countdown/registration';
-import { forgetSoloistPerson } from '../countdown/soloist';
 import { forgetActivePerson } from '../spotify/auth';
 import { clearDebugLog, getDebugEntries, subscribeDebugLog } from '../utils/debugLog';
 import type { DebugEntry } from '../utils/debugLog';
+import { forgetOnPi } from '../utils/forgetOnPi';
 import { getHttpLogMode, getMutedHttpGroups, HTTP_GROUPS, setHttpGroupMuted, setHttpLogMode } from '../utils/httpLog';
 import type { HttpLogMode } from '../utils/httpLog';
 import { useSpotifyPolling } from '../hooks/useSpotifyPolling';
@@ -356,15 +356,15 @@ const reloadPage = () => location.reload();
 
 /**
  * Forgets the kiosk's device ID, secret and config, and the active person, whose Spotify sign-in the setup would skip
- * otherwise; the other people stay. Has the Pi forget the OAuth client it keeps for that device and that person's Soloist
- * session, so the app starts again as a new screen to countdown-server. Resolves once the Pi has answered (or hasn't in a
- * few seconds): the page is loaded again after this, which would cut the requests off.
+ * otherwise; the other people stay. Has the Pi forget the OAuth client it keeps for that device, and that person's phone
+ * and Soloist session, so the app starts again as a new screen to countdown-server. Resolves once the Pi has answered
+ * (or hasn't in a few seconds): the page is loaded again after this, which would cut the requests off.
  */
 async function forgetDevice(): Promise<void> {
   forgetRegistration();
   forgetDeviceConfig();
   const person = forgetActivePerson();
-  await Promise.all([resetOAuthClient(), person && forgetSoloistPerson(person)]);
+  await Promise.all([resetOAuthClient(), person && forgetOnPi(person)]);
 }
 
 /** A full-screen view of the app's state and recent log, opened by a hidden gesture on the kiosk. */

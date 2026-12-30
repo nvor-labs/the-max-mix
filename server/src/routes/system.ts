@@ -17,7 +17,8 @@
 //   POST /soloist/person   {"person", "server", "secret"}   run Spotify Soloist for the active person (their Spotify ID),
 //                           with their key from countdown-server (soloist.ts): 200 {"state"}
 //   POST /soloist/stop      stop it, when nobody is active on the kiosk: 204
-//   POST /soloist/forget   {"person"}   stop it and delete the Spotify session it keeps for that person: 204
+//   POST /soloist/forget   {"person"}   delete the Spotify session it keeps for that person, and stop it if it plays
+//                           for them: 204
 //   POST /setup/claude      {"on": boolean}   keep whether Claude guides the setup (claude-setup.ts), which the page is
 //                           told in <meta name="claude-setup"> (app-files.ts): 204
 //   POST /setup/finish      {"timezone"?: "America/New_York", "deviceId"?}   the setup wizard's Done: keep the device

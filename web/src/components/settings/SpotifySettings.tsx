@@ -11,7 +11,7 @@ import {
 import { isKiosk } from '../../utils/kiosk';
 import ConfirmButton from '../ConfirmButton';
 import PhonePicker from '../PhonePicker';
-import { forgetUnlinkedPhone } from '../../utils/phoneLinks';
+import { forgetOnPi } from '../../utils/forgetOnPi';
 import SpotifyIcon from '../SpotifyIcon';
 import { useT } from '../../i18n/translate';
 import type { StringId } from '../../i18n/strings';
@@ -143,10 +143,10 @@ export default function SpotifySettings({
             onPhoneChange={() => setPeople(peopleOnKiosk())}
             onRemove={() => {
               const outcome = removePerson(chosen.spotifyId);
-              forgetUnlinkedPhone(chosen.phoneAddress);
+              const forgotten = forgetOnPi(chosen);
               setChosenId(undefined);
-              if (outcome === 'kept') setPeople(peopleOnKiosk());
-              else onReload();
+              setPeople(peopleOnKiosk());
+              if (outcome !== 'kept') void forgotten.then(onReload);
             }}
           />
         </SettingsSection>

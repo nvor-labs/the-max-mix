@@ -115,7 +115,7 @@ export interface Deps {
   soloist: (request: SoloistRequest) => Promise<SoloistState>;
   /** Stops Spotify Soloist until someone is asked for again. */
   stopSoloist: () => Promise<void>;
-  /** Stops Spotify Soloist and deletes the Spotify session it keeps for the person. */
+  /** Deletes the Spotify session Soloist keeps for the person, stopping it first if it plays for them. */
   forgetSoloist: (person: string) => Promise<void>;
   /** Claude, who guides the person through the setup (claude/guide.ts); rejects with a GuideError. */
   claude: { turn: (turn: Turn) => Promise<GuideReply> };
