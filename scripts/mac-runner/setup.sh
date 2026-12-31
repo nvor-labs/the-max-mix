@@ -10,9 +10,10 @@ set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 machine=mac-runner
 org=https://github.com/nvor-labs
-# The runner group and the label. Without the default labels, a job that asks for self-hosted alone does not come here.
-group=mac-mini
-label=mac-mini
+# The runner group and the label, which no other runner has: Devi's on the same Mac are mac-mini. Without the default
+# labels, a job that asks for self-hosted alone does not come here.
+group=mac-builds
+label=mac-builds
 
 in_machine() {
   orb -m "$machine" -u root "$@"
