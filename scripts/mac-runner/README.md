@@ -12,7 +12,8 @@ repository may reach the runner. The jobs come from a private repository, `nvor-
 ([mac-builds.yml](mac-builds.yml)) runs [bundle.yml](../../.github/workflows/bundle.yml) from here on a ref of your choice.
 
 - **On GitHub**, the runner is in a group of its own, which takes jobs of `mac-builds` alone and none of a public
-  repository. It has the label `mac-mini` and no default ones, so a job for `self-hosted` does not land on it.
+  repository. It has the label `mac-builds` and no default ones, so a job for `self-hosted`, or for Devi's runners on the
+  same Mac (`mac-mini`), does not land on it.
 - **On the runner**, [job-started.sh](job-started.sh) stops the runner when a job is not a run by hand, by nvorkinn, on
   `main` of `mac-builds`.
 - **The machine** is an isolated one, without the Mac's files, commands or SSH agent, and with no way to the Mac or to
@@ -30,8 +31,8 @@ isolation is [not a full security boundary](https://docs.orbstack.dev/machines/i
    all say `ok`.
 2. Make `mac-builds`, private, and add [mac-builds.yml](mac-builds.yml) to its `main` as
    `.github/workflows/max-mix-image.yml`.
-3. In the organisation's Settings > Actions > Runner groups, make the group `mac-mini`: selected repositories, `mac-builds`
-   only, and **Allow public repositories** off.
+3. In the organisation's Settings > Actions > Runner groups, make the group `mac-builds`: selected repositories, the
+   repository `mac-builds` only, and **Allow public repositories** off.
 4. In Settings > Actions > Runners, New runner > New self-hosted runner shows a token (in its `config.sh` line) that lasts an
    hour. Run `scripts/mac-runner/setup.sh register` and paste it when asked.
 5. Start a build in `mac-builds`: Actions > Max Mix image > Run workflow.

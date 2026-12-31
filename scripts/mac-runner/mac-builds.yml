@@ -19,7 +19,7 @@ jobs:
     uses: nvor-labs/the-max-mix/.github/workflows/bundle.yml@main
     with:
       ref: ${{ inputs.ref }}
-      runner: mac-mini
+      runner: mac-builds
       base-cache: /var/cache/the-max-mix
       channel: check
       sign: false
