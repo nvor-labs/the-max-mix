@@ -20,7 +20,6 @@ const REPLIES: Record<Language, Pick<GuidedScreenProps, 'say' | 'chips'>> = {
   }
 };
 
-const NEARBY = ['Ola’s iPhone', 'Kari’s Galaxy S26 Ultra', 'iPhone', 'Living room', 'Pixel 8a'];
 /** Everything that can be open beside the guide. */
 const STAGES: readonly Stage[] = [
   { kind: 'none' },
@@ -28,11 +27,6 @@ const STAGES: readonly Stage[] = [
   { kind: 'window' },
   { kind: 'number_pad' },
   { kind: 'pick_in_spotify', device: 'Motha.Board' },
-  {
-    kind: 'phones',
-    pairing: { state: 'scanning', secondsLeft: 100, nearby: NEARBY.map(name => ({ address: name, name })) },
-    onPick: () => {}
-  },
   { kind: 'pairing', name: 'Kari’s Galaxy S26 Ultra', code: 42_917 },
   { kind: 'complete' }
 ];
@@ -103,7 +97,7 @@ describe('GuidedScreen', () => {
     history.replaceState(null, '', location.pathname);
   });
 
-  it.each(STAGES.filter(({ kind }) => kind !== 'phones').map(one => one.kind))('draws %s', async kind => {
+  it.each(STAGES.map(one => one.kind))('draws %s', async kind => {
     await page.viewport(1280, 800);
     const screen = await render(show({ stage: stage(kind) }));
     await expect(screen.container).toMatchScreenshot(`guided-${kind}`);

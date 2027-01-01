@@ -4,8 +4,7 @@ import { LoaderCircle, SendHorizontal } from 'lucide-react';
 import { GUIDE_NAME } from '../../../../shared/src/guide';
 import { useOnScreenKeyboard } from '../../hooks/useOnScreenKeyboard';
 import { useT } from '../../i18n/translate';
-import type { PairingStatus } from '../../utils/bluetoothMonitor';
-import PhonePairingView, { PairingCode } from '../PhonePairingView';
+import { PairingCode } from '../PhonePairingView';
 import QrCode from '../QrCode';
 import CodePad from './CodePad';
 import GuidedCharacter from './GuidedCharacter';
@@ -20,8 +19,6 @@ export type Stage =
   | { kind: 'window' }
   | { kind: 'number_pad' }
   | { kind: 'pick_in_spotify'; device: string }
-  /** The phones the Pi hears, to tap, for as long as the guide can't ask about one by its name. */
-  | { kind: 'phones'; pairing: PairingStatus; onPick: (address: string, name: string) => void }
   | { kind: 'pairing'; name: string; code: number | null }
   | { kind: 'complete' };
 
@@ -60,14 +57,6 @@ function StageView({ stage }: Readonly<{ stage: Stage }>) {
       content = (
         <div role="img" aria-label={t('guided.pick', { device: stage.device })}>
           <PickInSpotify device={stage.device} />
-        </div>
-      );
-      break;
-    }
-    case 'phones': {
-      content = (
-        <div className="setup-wizard-presence">
-          <PhonePairingView pairing={stage.pairing} onPick={stage.onPick} />
         </div>
       );
       break;

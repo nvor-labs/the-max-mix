@@ -781,6 +781,40 @@ describe('SetupWizard, after a setup that Claude ran', () => {
     rerender(<SetupWizard />);
     expect(report).toHaveBeenCalledWith({ spotify_on_screen: false });
   });
+
+  it('takes the setup back from Claude when it was turned off half-way, and withdraws what the phone was asked for', () => {
+    const asked = { id: '0123456789abcdef', kind: 'location' } as const;
+    onServer({ step: 'location', spotify_on_screen: true, guided: true, done: ['account'], phone_request: asked });
+    const { rerender } = render(<SetupWizard />);
+    const taken = { spotify_on_screen: false, guided: false, phone_request: null };
+    expect(report.mock.calls.filter(([facts]) => 'guided' in facts)).toEqual([[taken]]);
+    onServer({ step: 'location' });
+    rerender(<SetupWizard />);
+    expect(report.mock.calls.filter(([facts]) => 'guided' in facts)).toHaveLength(1);
+  });
+
+  it('says nothing of Claude on a kiosk whose setup was never run that way, at any step', () => {
+    for (const step of ['account', 'spotify', 'soloist_key', 'soloist_sign_in', 'location', 'presence'] as const) {
+      onServer({ step });
+      render(<SetupWizard />).unmount();
+    }
+    const said = new Set(report.mock.calls.flatMap(([facts]) => Object.keys(facts)));
+    for (const field of ['guided', 'phone_request', 'spotify_on_screen']) expect(said).not.toContain(field);
+  });
+
+  it('finishes by itself only once the server knows that Claude no longer runs the setup, as it would refuse before', async () => {
+    vi.mocked(hasProductionIdentity).mockReturnValue(true);
+    vi.mocked(isSeedFromProdPending).mockReturnValue(false);
+    onServer({ step: 'location', guided: true });
+    const { rerender } = render(<SetupWizard onFinished={vi.fn()} />);
+    expect(report).not.toHaveBeenCalledWith({ finished: true });
+    expect(chapter('Location')).not.toHaveTextContent('Please return to the wizard on your phone.');
+    onServer({ step: 'location' });
+    rerender(<SetupWizard onFinished={vi.fn()} />);
+    await waitFor(() => {
+      expect(report).toHaveBeenCalledWith({ finished: true });
+    });
+  });
 });
 
 const RESTORING = 'Restoring your saved setup…';

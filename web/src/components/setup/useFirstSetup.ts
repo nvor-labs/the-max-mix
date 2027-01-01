@@ -141,17 +141,17 @@ function useRestore(isOnWifi: boolean, onRestored: () => void) {
 
 /**
  * A new kiosk's first-time setup, without a word of how it looks: where it stands, and what moves it on. SetupWizard and
- * GuidedWizard each draw it their own way, and `isSpotifyOnScreen` is whether the first person signs in to Spotify on the
- * kiosk, as in the guided one.
+ * GuidedWizard each draw it their own way, and `isGuided` is whether Claude runs it, in which the first person signs in
+ * to Spotify on the kiosk.
  */
 export function useFirstSetup({
   onFinished,
   onRestored,
-  isSpotifyOnScreen = false
+  isGuided = false
 }: {
   onFinished: () => void;
   onRestored: () => void;
-  isSpotifyOnScreen?: boolean;
+  isGuided?: boolean;
 }) {
   // The screen stays on throughout: the Pi turns it off seconds after the last touch otherwise, mid-scan.
   useScreenSleep({
@@ -229,8 +229,11 @@ export function useFirstSetup({
 
   // Where the setup stands on the server, which the owner's phone shows too. Before anyone owns the kiosk both are on
   // Account, whatever the server says, so the kiosk's own word is enough until then.
-  const { status, report } = useSetupStatus(wifiDone);
-  const step = registered ? status?.step : undefined;
+  const following = useSetupStatus(wifiDone);
+  const { status, report } = following;
+  const serverStep = registered ? status?.step : undefined;
+  // In a setup that Claude runs, the steps decide nothing but that it is over: the rest is in useGuidedSetup.
+  const step = isGuided && serverStep !== 'done' ? undefined : serverStep;
 
   // The server moves on to Soloist's sign-in once the kiosk has its key (saved on the phone, or there from before). The
   // kiosk's service then starts Soloist with it, which signs in once they have picked the kiosk in Spotify on their
@@ -249,7 +252,7 @@ export function useFirstSetup({
   // nothing left to do here, so the wizard keeps the setup finished and opens the app at once, rather than coming back
   // on Complete. A step that moves on to `done` while the wizard is up still ends on Complete and Done.
   const [firstStep, setFirstStep] = useState<SetupStep | undefined>();
-  if (firstStep === undefined && step !== undefined) setFirstStep(step);
+  if (firstStep === undefined && serverStep !== undefined) setFirstStep(serverStep);
   const wasDone = firstStep === 'done';
   useEffect(() => {
     if (!wasDone) return;
@@ -307,20 +310,27 @@ export function useFirstSetup({
     if (hasSpotifySignIn) void report({ soloist_device: BRAND_NAME, spotify_signed_in: true });
   }, [hasSpotifySignIn, report]);
   useEffect(() => {
-    if (!registered || (!soloistSignedIn && !phonePaired)) return;
+    if (isGuided || !registered || (!soloistSignedIn && !phonePaired)) return;
     void report({
       soloist_device: BRAND_NAME,
       ...(soloistSignedIn && { soloist_signed_in: true }),
       ...(phonePaired && { phone_paired: true })
     });
-  }, [registered, soloistSignedIn, phonePaired, report]);
+  }, [isGuided, registered, soloistSignedIn, phonePaired, report]);
 
   // Whether the first person signs in to Spotify here: their phone, which goes to Spotify itself otherwise, then asks for
   // their email and code for it (useSignInWindow). Said before they pair, as the phone reads it right after.
-  const isModeUnsaid = status !== undefined && (status.spotify_on_screen ?? false) !== isSpotifyOnScreen;
+  const isSignInUnsaid = status !== undefined && (status.spotify_on_screen ?? false) !== isGuided;
+  // Whether Claude runs the setup, which the server remembers and the phone goes by. Turned off half-way, whatever the
+  // phone was asked for is withdrawn.
+  const isGuideUnsaid = status !== undefined && (status.guided ?? false) !== isGuided;
   useEffect(() => {
-    if (isModeUnsaid) void report({ spotify_on_screen: isSpotifyOnScreen });
-  }, [isModeUnsaid, isSpotifyOnScreen, report]);
+    if (!isSignInUnsaid && !isGuideUnsaid) return;
+    void report({
+      ...(isSignInUnsaid && { spotify_on_screen: isGuided }),
+      ...(isGuideUnsaid && { guided: isGuided, ...(!isGuided && { phone_request: null }) })
+    });
+  }, [isSignInUnsaid, isGuideUnsaid, isGuided, report]);
 
   // Location was saved, or skipped, on the phone: the kiosk gets its config again, so the app opens with the postcode,
   // the weather's place and the stops that were chosen.
@@ -347,14 +357,15 @@ export function useFirstSetup({
   const isFinishingFromProduction = fromProduction && !isRestoring && current === 'location';
   const hasAutoFinishedRef = useRef(false);
   useEffect(() => {
-    if (!isFinishingFromProduction || isSeeding || hasAutoFinishedRef.current) return;
+    // The server finishes a setup it takes for Claude's only with every part done, so it hears first that this isn't one.
+    if (!isFinishingFromProduction || isSeeding || isGuideUnsaid || hasAutoFinishedRef.current) return;
     hasAutoFinishedRef.current = true;
     void finish();
-  }, [isFinishingFromProduction, isSeeding, finish]);
+  }, [isFinishingFromProduction, isSeeding, isGuideUnsaid, finish]);
 
   // A kept setup is put back, and this kiosk is linked with someone signed in: the kept config is saved to its device,
   // over all but a place this run has set, and the setup ends there, whatever was left of it.
-  const isEndingRestore = isRestoring && !wasDone && firstStep !== undefined && person !== undefined;
+  const isEndingRestore = isRestoring && !wasDone && !isGuideUnsaid && firstStep !== undefined && person !== undefined;
   useEffect(() => {
     if (!isEndingRestore || hasAutoFinishedRef.current) return;
     let isCurrent = true;
@@ -382,6 +393,8 @@ export function useFirstSetup({
         (current === 'account' && !registered && isLinking) ||
         (current !== 'wifi' && registered && person !== undefined)));
 
+  // There is nothing left to do in the wizard: the app opens, or is about to.
+  const isLeaving = wasDone || isRestarting || isFinishingFromProduction;
   return {
     /** The hidden hold that puts back a setup kept for testing (useRestore): on the logo, wherever it shows. */
     hold,
@@ -408,6 +421,9 @@ export function useFirstSetup({
     /** A kept setup is being put back, with nothing for anyone to do. */
     isRestoringPage,
     /** There is nothing to do but wait for the server or the kiosk. */
-    isWaiting: isAsking || wasDone || isRestarting || isFinishingFromProduction
+    isWaiting: isAsking || isLeaving,
+    isLeaving,
+    /** The setup as countdown-server follows it. */
+    following
   };
 }

@@ -11,9 +11,9 @@ export interface SetupFollowing {
   status: SetupStatus | undefined;
   /**
    * Tells the server something of the kiosk's own setup, again every couple of seconds until it has answered. Resolves
-   * true once it has, and false when the hook is gone first.
+   * true once it has, and false when the hook is gone first. With a `signal` it is told once, and false is no answer.
    */
-  report: (report: SetupReport) => Promise<boolean>;
+  report: (report: SetupReport, signal?: AbortSignal) => Promise<boolean>;
 }
 
 const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
@@ -62,17 +62,18 @@ export function useSetupStatus(isRunning: boolean): SetupFollowing {
   }, [isRunning, take]);
 
   const report = useCallback(
-    async (facts: SetupReport): Promise<boolean> => {
+    async (facts: SetupReport, signal?: AbortSignal): Promise<boolean> => {
       // Read through a call, so each step sees whether the wizard has gone while it waited.
       const isGone = () => !mountedRef.current;
       while (!isGone()) {
         // eslint-disable-next-line no-await-in-loop
-        const answer = await sendSetupReport(facts);
+        const answer = await (signal ? sendSetupReport(facts, signal) : sendSetupReport(facts));
         if (isGone()) break;
         if (answer !== null) {
           take(answer);
           return true;
         }
+        if (signal) break;
         // eslint-disable-next-line no-await-in-loop
         await wait(SETUP_POLL_MS);
       }

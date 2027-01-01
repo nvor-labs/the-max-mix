@@ -5,8 +5,20 @@ import panelsJson from '../vendor/countdown-api/src/countdown_api/fixtures/devic
 import podcastsJson from '../vendor/countdown-api/src/countdown_api/fixtures/podcasts.json' with { type: 'json' };
 import searchJson from '../vendor/countdown-api/src/countdown_api/fixtures/search.json' with { type: 'json' };
 import touchscreenJson from '../vendor/countdown-api/src/countdown_api/fixtures/touchscreen.json' with { type: 'json' };
+import type {
+  SetupPart,
+  SetupPhoneRequest,
+  SetupReport,
+  SetupStatus,
+  SetupStep,
+  SetupStops,
+  SetupStopsSave
+} from '../vendor/countdown-api/src/countdown_api/store.d.ts';
 
-const fixture = touchscreenJson as { config: { display: { quiet_hours: object } } };
+const fixture = touchscreenJson as unknown as {
+  config: { display: { quiet_hours: object } };
+  setup_stops: SetupStops;
+};
 
 const search = searchJson as {
   stops_query: string;
@@ -367,25 +379,110 @@ export async function fakeOAuthClient(page: Page) {
   };
 }
 
-/** What a touchscreen reports of its own setup (countdown-api's SetupReport). */
-interface SetupReport {
-  spotify?: { client_id: string; code_challenge: string; scope: string };
-  spotify_signed_in?: boolean;
-  soloist_device?: string;
-  soloist_signed_in?: boolean;
-  phone_paired?: boolean;
-  finished?: boolean;
+/** The six things a guided setup has to have done (countdown-api's SetupPart). */
+const PARTS = ['account', 'spotify', 'soloist_key', 'soloist_sign_in', 'location', 'presence'] as const;
+/** What each thing the phone leaves answers (countdown-server's touchscreen_setup.ANSWERS). */
+const ANSWERS = {
+  email: ['spotify_email', 'spotify_email_known'],
+  code: ['spotify_code'],
+  location: ['location']
+} as const;
+
+/**
+ * countdown-server's following of a touchscreen's setup, for the browser tests (fakeSetup) and the unit tests of the
+ * setup that Claude runs. As on the real server, a report replaces only the fields it sends, and the step is the first
+ * not done: `account` until someone owns the kiosk, `spotify` until the kiosk reports it has the first person's sign-in,
+ * `soloist_key` until its key is saved (skipped when it has one), `soloist_sign_in` until the kiosk reports its Soloist
+ * signed in, `location` until the owner saves or skips it on the phone, `presence` until the kiosk reports the phone
+ * paired, then `done` (at once when it reports `finished`).
+ *
+ * In a guided setup the status also has what is done, in any order, and the one thing the phone is asked for, until it
+ * leaves that (`phone.leaves`). It finishes only with all six done, and its step isn't `done` before.
+ */
+export function followSetup(hasKey: () => boolean) {
+  const reports: SetupReport[] = [];
+  let reported: SetupReport | null = null;
+  let isFinished = false;
+  let isOwned = false;
+  let isLocationDone = false;
+  let hasLocation = false;
+  let asked: SetupPhoneRequest | null = null;
+  let answered: string | undefined;
+  const left = new Set<keyof typeof ANSWERS>();
+  const parts = (): SetupPart[] => {
+    const so: Record<SetupPart, boolean> = {
+      account: isOwned,
+      spotify: reported?.spotify_signed_in ?? false,
+      soloist_key: hasKey(),
+      soloist_sign_in: reported?.soloist_signed_in ?? false,
+      location: hasLocation,
+      presence: reported?.phone_paired ?? false
+    };
+    return PARTS.filter(part => so[part]);
+  };
+  const firstNotDone = (): SetupStep => {
+    if (isFinished) return 'done';
+    if (!isOwned) return 'account';
+    if (!reported?.spotify_signed_in) return 'spotify';
+    if (!hasKey()) return 'soloist_key';
+    if (!reported.soloist_signed_in) return 'soloist_sign_in';
+    if (!isLocationDone) return 'location';
+    if (!reported.phone_paired) return 'presence';
+    return reported.guided ? 'presence' : 'done';
+  };
+  return {
+    reports,
+    /** Whether it has reported at all: it has no status before. */
+    hasReported: () => reported !== null,
+    step: firstNotDone,
+    parts,
+    status: (): SetupStatus => ({
+      step: firstNotDone(),
+      ...(reported?.soloist_device !== undefined && { soloist_device: reported.soloist_device }),
+      ...(reported?.spotify_on_screen && { spotify_on_screen: true }),
+      ...(reported?.guided && {
+        guided: true,
+        done: parts(),
+        ...(asked && { phone_request: asked }),
+        ...(answered !== undefined && { phone_answered: answered })
+      })
+    }),
+    report: (report: SetupReport) => {
+      reports.push(report);
+      const { finished, phone_request: request, ...facts } = report;
+      reported = { ...reported, ...facts };
+      if (request !== undefined && (request === null || request.id !== answered)) asked = request;
+      if (finished) isFinished ||= !reported.guided || parts().length === PARTS.length;
+      else if (finished === false) isFinished = false;
+    },
+    /** What the phone has left, for the Pi to fetch. */
+    left: left as ReadonlySet<keyof typeof ANSWERS>,
+    /** The challenge it reported, which the phone's sign-in is made from. */
+    spotify: () => reported?.spotify,
+    phone: {
+      /** Scans the kiosk's code and signs in to Countdown: the kiosk is theirs. */
+      pair: () => {
+        isOwned = true;
+      },
+      /** Leaves what a guided setup asked for, which ends the request when it is of that kind. */
+      leaves: (what: keyof typeof ANSWERS) => {
+        left.add(what);
+        if (what === 'location') isLocationDone = hasLocation = true;
+        if (!asked || !(ANSWERS[what] as readonly string[]).includes(asked.kind)) return;
+        answered = asked.id;
+        asked = null;
+      },
+      /** Leaves the location for later. */
+      skipsLocation: () => {
+        isLocationDone = true;
+      }
+    }
+  };
 }
 
 /**
- * Stands in for countdown-server's following of a touchscreen's setup (GET and PUT /api/devices/setup), which the
- * kiosk and its owner's phone both ask so they show the same step. As on the real server, a kiosk that has never
- * reported has no status (404), a report replaces only the fields it sends, and the step is the first not done:
- * `account` until someone owns the kiosk, `spotify` until the kiosk reports it has the first person's sign-in,
- * `soloist_key` until its key is saved (skipped when it has one), `soloist_sign_in` until the kiosk reports its Soloist
- * signed in, `location` until the owner
- * saves or skips it on the phone, `presence` until the kiosk reports the phone paired, then `done` (at once when it
- * reports `finished`).
+ * Stands in for that following (followSetup) as the kiosk and its owner's phone both ask after it, so they show the
+ * same step (GET and PUT /api/devices/setup). A kiosk that has never reported has no status (404).
  *
  * `rest.server` is the rest of the fake server (fakeCountdownServer), once the test has made it: its Soloist key is
  * what the key step is read from, and its Spotify sign-ins are where the phone's sign-in is made. `phone` is
@@ -395,39 +492,42 @@ interface SetupReport {
  */
 export async function fakeSetup(page: Page, rest: { server?: Awaited<ReturnType<typeof fakeCountdownServer>> }) {
   const server = () => rest.server;
-  const reports: SetupReport[] = [];
+  const following = followSetup(() => server()?.soloistKey.saved ?? false);
+  const { reports, step, left } = following;
   const authorizations: string[] = [];
-  let reported: SetupReport | null = null;
-  let isOwned = false;
-  let isLocationDone = false;
   let signIn: { id: string; redirect_uri: string; expires_in: number } | undefined;
-  const step = () => {
-    if (reported?.finished) return 'done';
-    if (!isOwned) return 'account';
-    if (!reported?.spotify_signed_in) return 'spotify';
-    if (!server()?.soloistKey.saved) return 'soloist_key';
-    if (!reported.soloist_signed_in) return 'soloist_sign_in';
-    if (!isLocationDone) return 'location';
-    return reported.phone_paired ? 'done' : 'presence';
-  };
-  const status = () => ({
-    step: step(),
-    ...(step() === 'spotify' && signIn && { spotify_sign_in: signIn }),
-    ...(reported?.soloist_device !== undefined && { soloist_device: reported.soloist_device })
+  const status = (): SetupStatus => ({
+    ...following.status(),
+    ...(step() === 'spotify' && signIn && { spotify_sign_in: signIn })
   });
   await page.route(`${API}/api/devices/setup`, route => {
     const request = route.request();
     const cors = corsFor(request.headers()['origin']);
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
     authorizations.push(request.headers()['authorization'] ?? '');
-    if (request.method() === 'PUT') {
-      const report = request.postDataJSON() as SetupReport;
-      reports.push(report);
-      reported = { ...reported, ...report };
-    }
+    if (request.method() === 'PUT') following.report(request.postDataJSON() as SetupReport);
     return route.fulfill(
-      reported === null ? { status: 404, headers: cors } : { status: 200, headers: cors, json: status() }
+      following.hasReported() ? { status: 200, headers: cors, json: status() } : { status: 404, headers: cors }
     );
+  });
+  // The stops near it, for a guided setup to offer (GET and PUT /api/devices/setup/stops): once there is a location, and
+  // only those just offered can be saved.
+  const savedStops: string[][] = [];
+  let offered: string[] = [];
+  await page.route(`${API}/api/devices/setup/stops`, route => {
+    const request = route.request();
+    const cors = corsFor(request.headers()['origin']);
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    if (request.method() === 'GET') {
+      if (!following.parts().includes('location')) return route.fulfill({ status: 409, headers: cors, json: {} });
+      const { stations, bus_stops: busStops } = fixture.setup_stops;
+      offered = [...stations, ...busStops].map(({ value }) => value.id);
+      return route.fulfill({ status: 200, headers: cors, json: fixture.setup_stops });
+    }
+    const ids = (request.postDataJSON() as SetupStopsSave).stops.map(({ id }) => id);
+    if (ids.some(id => !offered.includes(id))) return route.fulfill({ status: 400, headers: cors, json: {} });
+    savedStops.push(ids);
+    return route.fulfill({ status: 204, headers: cors });
   });
   /** Whether the phone is back from Spotify, with the kiosk still to take the code. */
   let isBackFromSpotify = false;
@@ -436,17 +536,17 @@ export async function fakeSetup(page: Page, rest: { server?: Awaited<ReturnType<
     authorizations,
     step,
     status,
+    left,
+    /** The stops each save had, by their ids. */
+    savedStops,
     phone: {
-      /** Scans the kiosk's code and signs in to Countdown: the kiosk is theirs. */
-      pair: () => {
-        isOwned = true;
-      },
+      ...following.phone,
       /**
        * Asks for the Spotify sign-in to go to, which the server makes from the challenge the kiosk reported: its id, or
        * null with nothing reported yet, or just back from Spotify while the kiosk catches up.
        */
       goesToSpotify: (): string | null => {
-        if (isBackFromSpotify || !reported?.spotify) return null;
+        if (isBackFromSpotify || !following.spotify()) return null;
         signIn = server()?.spotifySignIns.make();
         return signIn?.id ?? null;
       },
@@ -463,11 +563,7 @@ export async function fakeSetup(page: Page, rest: { server?: Awaited<ReturnType<
       /** Picks a postcode and stops on the Location pages, which the server saves to the kiosk's config. */
       savesLocation: (sections: Record<string, unknown>) => {
         server()?.change(sections);
-        isLocationDone = true;
-      },
-      /** Leaves the location for later. */
-      skipsLocation: () => {
-        isLocationDone = true;
+        following.phone.leaves('location');
       }
     }
   };
