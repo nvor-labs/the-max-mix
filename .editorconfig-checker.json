@@ -1,3 +1,3 @@
 {
-  "Exclude": ["^vendor/", "^image/rootfs/usr/local/bin/it2", "^web/public/map/fonts/", "\\.pmtiles$"]
+  "Exclude": ["^vendor/", "^web/public/map/fonts/", "\\.pmtiles$"]
 }
