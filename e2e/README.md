@@ -62,7 +62,7 @@ a `*.visual.test.tsx` beside the component, run in Chrome by vitest's Browser Mo
 (`web/src/test/visual.tsx`), with the app's stylesheets and the fakes in this folder. Where a picture is the point, it
 compares it with its baseline in `__screenshots__/<test file>/` beside the test. Where the point is a box, a size, one
 line, a colour, contrast or focus, it measures what the CSS laid out, with the helpers at the end of `visual.tsx` (touch
-targets of 44 px, 60 px on the Settings pages, and nothing scrolling sideways).
+targets of 44 px, 60 px on the Settings pages and in the setup that Claude runs, and nothing scrolling sideways).
 
 The phone's half of the setup wizard (`web/src/wizard/`) is not part of the tablet's app, so its visual tests run in a
 project of their own, `visual-phone`: a page the size of a phone, with the wizard's stylesheet alone, as

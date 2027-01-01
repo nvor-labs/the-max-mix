@@ -21,7 +21,7 @@ const show = (props: Partial<GuidedScreenProps> = {}) => (
     {...props}
   />
 );
-const box = () => screen.queryByRole('textbox', { name: 'Write to Claude. Never a password or a code.' });
+const box = () => screen.queryByRole('textbox', { name: 'Write to Motherboard. Never a password or a code.' });
 const buttons = () => screen.queryAllByRole('button').map(button => button.textContent);
 
 beforeEach(() => {
@@ -35,21 +35,21 @@ describe('GuidedScreen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'It won’t scan' }));
     expect(onAnswer).toHaveBeenCalledExactlyOnceWith('It won’t scan');
     rerender(show({ say: null, chips: [], mood: 'thinking' }));
-    expect(screen.getByRole('img', { name: 'Claude is thinking' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Motherboard is thinking' })).toBeInTheDocument();
   });
 
   it('passes on what is typed once it is sent, and empties the box', async () => {
     render(show());
-    const field = box();
+    const field = screen.getByRole('textbox');
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
-    await userEvent.type(field!, '  Where is the camera? ');
+    await userEvent.type(field, '  Where is the camera? ');
     expect(onAnswer).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(onAnswer).toHaveBeenCalledExactlyOnceWith('Where is the camera?');
     expect(field).toHaveValue('');
     // The keyboard goes with the focus.
     expect(field).not.toHaveFocus();
-    await userEvent.type(field!, '   {Enter}');
+    await userEvent.type(field, '   {Enter}');
     expect(onAnswer).toHaveBeenCalledTimes(1);
   });
 
@@ -63,10 +63,10 @@ describe('GuidedScreen', () => {
     expect(screen.getByRole('button', { name: 'Help' })).toBeInTheDocument();
   });
 
-  it('says that Claude can’t be reached, with only Try again to tap', async () => {
+  it('says that the guide can’t be reached, with only Try again to tap', async () => {
     render(show({ isUnreachable: true, mood: 'asleep' }));
     expect(screen.getByRole('status')).toHaveTextContent(
-      'Claude can’t be reached right now. Nothing you’ve done is lost.'
+      'Motherboard can’t be reached right now. Nothing you’ve done is lost.'
     );
     expect(box()).not.toBeInTheDocument();
     expect(buttons()).toEqual(['Try again']);
@@ -74,7 +74,7 @@ describe('GuidedScreen', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  it('ends on one button, which is there even when Claude can’t be reached', async () => {
+  it('ends on one button, which is there even when the guide can’t be reached', async () => {
     const { rerender } = render(show({ stage: { kind: 'complete' } }));
     expect(buttons()).toEqual(['Done']);
     expect(box()).not.toBeInTheDocument();

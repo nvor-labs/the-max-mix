@@ -49,7 +49,7 @@
   display: grid;
   flex: 1;
   grid-template: 'words character' 1fr 'box character' auto / 1fr auto;
-  gap: 16px 40px;
+  gap: 12px 40px;
   min-width: 0;
   min-height: 0;
 }
@@ -58,7 +58,7 @@
   flex-direction: column;
   align-items: flex-end;
   justify-content: center;
-  gap: 16px;
+  gap: 12px;
   min-height: 0;
 }
 .guided-bubble {
@@ -73,7 +73,7 @@
   font-weight: 600;
   line-height: 1.3;
 }
-/* Its point, towards the guide. */
+/* Its point, towards the guide's head. */
 .guided-bubble::after {
   content: '';
   position: absolute;
@@ -151,8 +151,21 @@
   border-radius: 16px;
 }
 /* While they type, only the words and the box are left above the keyboard. */
+.guided-screen:has(.guided-box input:focus) {
+  --guided-text: calc(var(--guided-size) * 0.06);
+}
 .guided-screen:has(.guided-box input:focus) :is(.guided-stage, .guided-answers) {
   display: none;
+}
+/* The guide is smaller beside what is open, and while they type, so the words go down to where its head is. */
+.guided-screen:is(
+    [data-stage='setup_code'],
+    [data-stage='pick_in_spotify'],
+    [data-stage='phones'],
+    :has(.guided-box input:focus)
+  )
+  .guided-words {
+  justify-content: flex-end;
 }
 /* Where the guide stands, on the edge of the screen. */
 .guided-character {
@@ -177,47 +190,72 @@
 .guided-screen[data-stage='pairing'] {
   flex-direction: column;
 }
-/* Beside Spotify's window, which leaves the right of the screen (labwc's rc.xml): one narrow column, from the top. */
-.guided-screen:is([data-stage='window'], [data-stage='number_pad']) {
-  --guided-text: 1.6vw;
-  --guided-character: 23vw;
+/*
+  Beside Spotify's window, which leaves the right of the screen (labwc's rc.xml): one narrow column. The window's keyboard
+  comes up over the lower half of the screen, so the words, the answers and the guide are in the upper one.
+*/
+.guided-screen.is-beside-window {
+  --guided-text: 1.9vw;
 
   flex-direction: column;
   gap: 12px;
   padding: 16px 20px 0 calc(68% + 20px);
 }
-.guided-screen:is([data-stage='window'], [data-stage='number_pad']) .guided-talk {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.guided-screen.is-beside-window .guided-talk {
+  flex: none;
+  grid-template: 'bubble bubble' auto 'answers character' minmax(0, 1fr) / 1fr auto;
+  gap: 16px 12px;
+  height: calc(50dvh - 16px);
 }
-.guided-screen:is([data-stage='window'], [data-stage='number_pad']) .guided-words {
-  justify-content: flex-start;
-  gap: 12px;
+.guided-screen.is-beside-window .guided-words {
+  display: contents;
 }
-/* The guide is under the words and the answers here. */
-.guided-screen:is([data-stage='window'], [data-stage='number_pad']) .guided-bubble::after {
-  content: none;
+.guided-screen.is-beside-window .guided-bubble {
+  grid-area: bubble;
 }
-.guided-screen:is([data-stage='window'], [data-stage='number_pad']) .guided-character {
-  /* It gives way to the words and the answers. */
-  flex: 0 1000 calc(var(--guided-character) * 1.4);
-  align-self: center;
+/* The guide is under the words here. */
+.guided-screen.is-beside-window .guided-bubble::after {
+  top: auto;
+  right: 48px;
+  bottom: -10px;
+}
+.guided-screen.is-beside-window :is(.guided-answers, .setup-wizard-button) {
+  grid-area: answers;
+  align-self: start;
+  min-width: 0;
+}
+.guided-screen.is-beside-window .guided-answers button {
+  padding: 0 16px;
+  font-size: clamp(18px, 1.5vw, 22px);
+}
+.guided-screen.is-beside-window .guided-character {
+  align-self: start;
   width: auto;
-  margin: auto 0 0;
+  height: 100%;
+  max-height: 14vw;
+  margin: 0;
+  border-radius: 24px;
 }
-/* Number keys for Spotify's code (CodePad.tsx). */
+/* The number keys come first, and the rest goes on under them to the foot of the screen. */
+.guided-screen[data-stage='number_pad'] {
+  --guided-text: 1.6vw;
+}
+.guided-screen[data-stage='number_pad'] .guided-talk {
+  flex: 1;
+  height: auto;
+}
+/* Number keys for Spotify's code (CodePad.tsx), in three rows: with the words they fit above the window's keyboard. */
 .code-pad {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
+  align-self: stretch;
   gap: 8px;
 }
 .code-pad button {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  height: max(48px, var(--guided-size) * 0.08);
+  height: max(60px, 4.8vw);
   border-radius: 18px;
   background: color-mix(in srgb, var(--ink) 14%, var(--surface));
   color: var(--ink);
@@ -231,9 +269,6 @@
 .code-pad .is-enter {
   background: var(--accent);
   color: var(--accent-ink);
-}
-.guided-stage .code-pad {
-  align-self: stretch;
 }
 /* A page with no guide on it: no chapters down the side. */
 .settings-panel.guided-alone {
@@ -250,6 +285,9 @@
   .guided-screen:is([data-stage='none'], [data-stage='complete']) {
     --guided-text: calc(var(--guided-size) * 0.0375);
     --guided-character: calc(var(--guided-size) * 0.375);
+  }
+  .guided-words {
+    justify-content: flex-end;
   }
 }
 @keyframes guided-dot {

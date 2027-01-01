@@ -92,8 +92,9 @@ function SoloistKeyWindow({ onChange }: OnWindow) {
 /** The setup's QR code, shown again on a chapter they do on their phone, or the answer that shows it. */
 function useCodeAgain(chapter: Chapter, address: string | null, t: Translate): Moment {
   const [shownOn, setShownOn] = useState<Chapter | null>(null);
-  if (shownOn === chapter) return { ...NOTHING, stage: { kind: 'setup_code', address } };
-  return { ...NOTHING, answers: [{ label: t('guided.show_code'), act: () => setShownOn(chapter) }] };
+  return shownOn === chapter
+    ? { ...NOTHING, stage: { kind: 'setup_code', address } }
+    : { ...NOTHING, answers: [{ label: t('guided.show_code'), act: () => setShownOn(chapter) }] };
 }
 
 /** Pairing their phone, which starts once they have Bluetooth open on it. */
@@ -182,7 +183,8 @@ function Guide({ setup }: Readonly<{ setup: FirstSetup }>) {
   const { reply, state, answer, wake } = useClaudeGuide(isWaiting || isOpening ? null : scene, !setup.isOwned);
   const talking = !isWaiting && state === 'talking' ? reply : null;
   const chips = [...new Set([...answers.map(own => own.label), ...(talking?.chips ?? [])])].slice(0, MAX_CHIPS);
-  const title = `${t('pairing.title')}: ${t(`setup.chapter_${current}`)}`;
+  const chapterName = t(`setup.chapter_${current}`);
+  const title = `${t('pairing.title')}: ${chapterName}`;
 
   return (
     <main className="select-none" aria-label={stage.kind === 'complete' ? t('setup.complete') : title}>

@@ -89,7 +89,7 @@ const guide = (says: Partial<Guide> = {}) =>
     wake,
     ...says
   });
-/** What Claude is shown next, or null while there is nothing to say. */
+/** What the guide is shown next, or null while there is nothing to say. */
 const scene = () => vi.mocked(useClaudeGuide).mock.lastCall?.[0];
 const answers = () => screen.getAllByRole('button').map(button => button.textContent || button.ariaLabel);
 const tap = (name: string) => userEvent.click(screen.getByRole('button', { name }));
@@ -153,7 +153,7 @@ describe('GuidedWizard', () => {
     onServer(undefined);
     render(<GuidedWizard />);
     expect(scene()).toBeNull();
-    expect(screen.getByRole('img', { name: 'Claude is thinking' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Motherboard is thinking' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Help' })).not.toBeInTheDocument();
   });
 
