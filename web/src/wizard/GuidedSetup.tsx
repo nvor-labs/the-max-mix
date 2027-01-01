@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useReducer } from 'react';
 import type { SetupPhoneRequest, SetupSaved, SetupStatus } from 'countdown-api';
-import { Tablet } from 'lucide-react';
+import { Monitor } from 'lucide-react';
 import type { StringId } from '../i18n/strings';
 import { useT } from '../i18n/translate';
 import Done from './Done';
@@ -76,8 +76,8 @@ function LookAtTouchscreen() {
   const t = useT();
   return (
     <>
-      <div className="mark is-touchscreen" aria-hidden="true">
-        <Tablet strokeWidth={1.75} />
+      <div className="mark" aria-hidden="true">
+        <Monitor strokeWidth={1.75} />
       </div>
       <h2 className="lead" role="status">
         {t('wizard.guided_look')}
