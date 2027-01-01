@@ -154,7 +154,7 @@ export default function BikesView({ tab, tiles }: Readonly<{ tab: BikesTabProps;
           {tab.brands.map(brand => (
             <li key={brand.id}>
               <VehiclePin className="bikes-vehicle" fill={brand.fill} ring={brand.ring} />
-              {brand.logo ? <img className="bikes-legend-logo" src={brand.logo} alt={brand.name} /> : brand.name}
+              <span style={{ color: brand.fill }}>{brand.name}</span>
             </li>
           ))}
         </ul>
