@@ -1,4 +1,4 @@
-<!-- cspell:ignore limactl -->
+<!-- cspell:ignore limactl sigstore -->
 
 # The image build on a Mac mini
 
@@ -108,6 +108,11 @@ One job reads a secret. On a protected tag `v*`, `signed` builds the bundle once
 checks it against the keyring the Pis have; the bundle stays on the runner. The key comes from OpenBao, which lets the job
 in on its GitLab id token as the role `gitlab-the-max-mix` (cloud-stack's `openbao/roles.json`), so GitLab holds no
 secret. OpenBao does not see whether the commit was signed: that is this runner's check, before any job starts.
+
+On such a tag the `wizard` job also signs the phone's wizard as itself, with [Sigstore](https://www.sigstore.dev/) and
+no key (`scripts/ci/sign-wizard.sh`): the signature says that this project's pipeline built those bytes for that tag.
+Sigstore's log is public and permanent, and each signature adds the project's path, the tag, the commit and the job's
+address to it. Nothing reads these signatures yet.
 
 The runner takes three jobs at once, so a release's web app, wizard and base layer build side by side. Each job's
 processes are in a systemd scope of their own, which ends with the job, and each has its own checkout. What the jobs keep
