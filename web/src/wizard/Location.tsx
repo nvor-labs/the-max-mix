@@ -39,23 +39,27 @@ type Page =
   | { name: 'stops'; stops: SetupPostcodeAnswer; phone: BikePosition | null }
   | { name: 'done'; saved: SetupSaved };
 
-const PROBLEMS: Record<Problem['problem'], StringId> = {
+/** What was wrong with a postcode, in the box's words. */
+export const PROBLEMS: Record<Problem['problem'], StringId> = {
   not_a_postcode: 'wizard.not_a_postcode',
   unknown: 'wizard.unknown',
   unavailable: 'wizard.failed'
 };
 
 /** What a postcode is called, for the words (strings.ts): a ZIP code in the US. */
-const codeOf = (isUs: boolean) => (isUs ? 'zip' : 'postcode');
+export const codeOf = (isUs: boolean) => (isUs ? 'zip' : 'postcode');
+
+/** What the box starts with, why it is asked for and what was wrong with the last postcode. */
+export type TypePage = Pick<Extract<Page, { name: 'type' }>, 'typed' | 'note' | 'error'>;
 
 /** The box to type a postcode in, with why it is asked for, or what was wrong with the last one. */
-function TypePostcode({
+export function TypePostcode({
   page,
   isUs,
   isBusy,
   onUse
 }: Readonly<{
-  page: Extract<Page, { name: 'type' }>;
+  page: TypePage;
   isUs: boolean;
   isBusy: boolean;
   onUse: (typed: string) => void;

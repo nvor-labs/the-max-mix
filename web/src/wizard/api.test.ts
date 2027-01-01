@@ -3,6 +3,7 @@ import {
   LOCATED,
   LONDON_STOPS,
   PHONE_POSITION,
+  POSITION_SAVED,
   POSTCODES_NEAR,
   REFUSALS,
   SAVE_REQUEST,
@@ -18,9 +19,11 @@ import {
   findPostcode,
   leaveSpotifyLogin,
   locationInUs,
+  ownerEmail,
   postcodesNear,
   readStatus,
   saveLocation,
+  savePosition,
   saveSoloistKey,
   setupAddress,
   skipLocation,
@@ -148,6 +151,16 @@ describe("the wizard's calls to countdown-server", () => {
     expect(await leaveSpotifyLogin(DEVICE, kind, typed)).toBe('invalid');
     answer(500);
     expect(await leaveSpotifyLogin(DEVICE, kind, typed)).toBe('failed');
+  });
+
+  it('reads the email the owner is signed in with, with or without a sign-in to go to', async () => {
+    const fetched = answer(200, { ...SPOTIFY_WAITING, email: 'ada@example.com' });
+    expect(await ownerEmail(DEVICE)).toBe('ada@example.com');
+    expect(sent(fetched)).toMatchObject({ path: `${BASE}/spotify`, body: {} });
+    answer(200, SPOTIFY_TARGET);
+    expect(await ownerEmail(DEVICE)).toBeNull();
+    answer(500);
+    expect(await ownerEmail(DEVICE)).toBeNull();
   });
 
   it('saves a Soloist key, and says how that went', async () => {
@@ -281,6 +294,27 @@ describe("the wizard's calls to countdown-server", () => {
     const fetched = answer(200, SAVED);
     await saveLocation(DEVICE, PLACE, []);
     expect(sent(fetched).body).not.toHaveProperty('phone_position');
+  });
+
+  it("saves the phone's own position, and says what was saved or why not", async () => {
+    const fetched = answer(200, POSITION_SAVED);
+    expect(await savePosition(DEVICE, WALWORTH)).toEqual({ kind: 'saved', saved: POSITION_SAVED });
+    const { path, init, body } = sent(fetched);
+    // In the body, never the address.
+    expect(path).toBe(`${BASE}/location/position`);
+    expect(init).toMatchObject({ method: 'POST', ...AS_OWNER });
+    expect(body).toEqual(WALWORTH);
+
+    refuse('no_position');
+    expect(await savePosition(DEVICE, WALWORTH)).toEqual({ kind: 'no_position' });
+    refuse('no_postcode');
+    expect(await savePosition(DEVICE, WALWORTH)).toEqual({ kind: 'no_postcode' });
+    refuse('not_at_step');
+    expect(await savePosition(DEVICE, WALWORTH)).toEqual({ kind: 'not_at_step' });
+    refuse('unavailable');
+    expect(await savePosition(DEVICE, WALWORTH)).toMatchObject({ kind: 'problem', problem: 'unavailable' });
+    answer(200, {});
+    expect(await savePosition(DEVICE, WALWORTH)).toEqual({ kind: 'problem', problem: 'unavailable' });
   });
 
   it('skips the location', async () => {

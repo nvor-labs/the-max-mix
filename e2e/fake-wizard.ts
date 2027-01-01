@@ -36,6 +36,7 @@ const wizard = wizardJson as unknown as {
   saved_at_once: SetupPostcodeAnswer & { saved: SetupSaved };
   save_request: SetupSaveRequest;
   saved: SetupSaved;
+  position_saved: SetupSaved;
   errors: Record<SetupError['error'], Refusal>;
 };
 const locate = locateJson as unknown as {
@@ -87,6 +88,9 @@ export const SAVED = wizard.saved;
 
 /** POST …/location/save's answer for the London postcode with `stopCount` stops ticked. */
 export const savedLocation = (stopCount: number): SetupSaved => ({ ...wizard.saved, stop_count: stopCount });
+
+/** POST …/location/position's answer there, which has no stops. */
+export const POSITION_SAVED = wizard.position_saved;
 
 /** The refusals, each with the status it comes with. */
 export const REFUSALS = wizard.errors;
