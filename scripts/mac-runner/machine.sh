@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The part of setup.sh that runs as root in the OrbStack machine. Its second argument is who sends the jobs, github or
 # gitlab.
-# cspell:ignore nftables redir installdependencies oifname dport daddr
+# cspell:ignore nftables redir installdependencies oifname dport daddr sysinit
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
