@@ -92,17 +92,12 @@ describe('BikesView', () => {
     expect(pinOf(screen.container, 'empty')).toHaveLength(1);
     expect(pinOf(screen.container, 'closed')).toHaveLength(1);
     expect(screen.container.querySelectorAll(':scope .bikes-pins .bikes-vehicle')).toHaveLength(4);
-    // Each company's vehicles in its brand's colours, shown by its logo in the legend in the corner beside the map's
-    // pin, scaled down to the logo's height: Ryde green ringed in black, each pin outlined so a white ring shows on the
+    // Each company's vehicles in its brand's colours, named in its colour in the legend in the corner beside the map's
+    // pin, scaled down to the name's height: Ryde green ringed in black, each pin outlined so a white ring shows on the
     // cream. On the map, the pins are smaller than the stations'.
     const legend = screen.getByRole('list');
-    expect([...legend.element().querySelectorAll('img')].map(logo => logo.alt)).toEqual(['Ryde', 'Voi']);
-    for (const logo of legend.element().querySelectorAll('img')) {
-      const box = logo.getBoundingClientRect();
-      expect(box.height).toBe(20);
-      expect(box.width).toBeGreaterThan(0);
-      expect(box.width).toBeLessThanOrEqual(64);
-    }
+    await expect.element(legend.getByText('Ryde')).toHaveStyle({ color: 'rgb(107, 198, 74)' });
+    await expect.element(legend.getByText('Voi')).toHaveStyle({ color: 'rgb(244, 107, 99)' });
     const ryde = defined(
       screen.container.querySelector<SVGSVGElement>(':scope .bikes-legend li:first-child .bikes-vehicle')
     );
