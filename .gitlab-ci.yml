@@ -3,8 +3,9 @@
 # trusted key signed, or a tag on them.
 #
 # For now they are a rehearsal beside GitHub's Release and Promote workflows, which stay the only ones that publish.
-# Nothing here reads a secret, signs with the real key or writes to GitHub: every bundle is signed with a throwaway key,
-# as image.yml's check build is.
+# Nothing here writes to GitHub or leaves the runner: the bundles are signed with a throwaway key, as image.yml's check
+# build is. One job alone, signed, reads a secret: on a protected tag it signs the bundle once more with the real key
+# from OpenBao and checks it against the Pis' keyring.
 #
 #   - A beta tag (v1.2.3-beta, which release.yml releases on GitHub) builds the same release here
 #     (.gitlab/ci/release.yml) and compares the two.
