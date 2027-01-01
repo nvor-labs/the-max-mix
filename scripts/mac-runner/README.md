@@ -87,7 +87,8 @@ sign as you.
 A job goes to this runner with `tags: [mac-image]`. To trust another key, or to start over, remove the runner in GitLab, then
 `orb delete mac-runner-gitlab` and go from step 2.
 
-After a change to these scripts, `scripts/mac-runner/setup.sh update gitlab` copies them to the machine and checks it again.
+After a change to these scripts, `scripts/mac-runner/setup.sh update gitlab` copies them to the machine, restarts it and
+checks it again, so run it when no job is under way.
 The key that lets commits in stays as it is.
 
 ### What runs on it
