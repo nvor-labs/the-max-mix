@@ -1,0 +1,260 @@
+/*
+  The setup that Claude runs (components/setup/GuidedScreen.tsx): the guide stands at the right edge of the screen, with
+  the words, the answers and the box to type in on the left, and the one thing that is open (.guided-stage) before them.
+*/
+.guided-screen {
+  /* Everything is sized by the screen's height above the keyboard, or by its width where that is what there is less of. */
+  --guided-size: min(100dvh - var(--keyboard-height, 0px), 62.5vw);
+  --guided-text: calc(var(--guided-size) * 0.0375);
+  --guided-character: calc(var(--guided-size) * 0.375);
+
+  position: fixed;
+  inset: 0 0 var(--keyboard-height, 0);
+  display: flex;
+  gap: 32px;
+  padding: 24px 32px;
+  background: var(--surface);
+}
+.guided-screen:is([data-stage='none'], [data-stage='complete']) {
+  --guided-text: calc(var(--guided-size) * 0.05);
+  --guided-character: calc(var(--guided-size) * 0.5);
+}
+.guided-stage {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+.guided-stage .setup-wizard-code {
+  width: calc(var(--guided-size) * 0.5);
+  height: auto;
+}
+.guided-stage .setup-wizard-presence {
+  width: calc(var(--guided-size) * 0.5);
+  justify-content: center;
+}
+/* The phone that is being paired, and under it the code it shows too. */
+.guided-phone {
+  margin: 0;
+  font-size: var(--guided-text);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.guided-stage .pair-phone-code {
+  width: calc(var(--guided-size) * 0.8);
+}
+.guided-talk {
+  display: grid;
+  flex: 1;
+  grid-template: 'words character' 1fr 'box character' auto / 1fr auto;
+  gap: 16px 40px;
+  min-width: 0;
+  min-height: 0;
+}
+.guided-words {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 16px;
+  min-height: 0;
+}
+.guided-bubble {
+  position: relative;
+  display: flex;
+  min-height: 0;
+  padding: 0.8em 1em;
+  border-radius: 28px;
+  background: var(--ink);
+  color: var(--page);
+  font-size: max(17px, var(--guided-text));
+  font-weight: 600;
+  line-height: 1.3;
+}
+/* Its point, towards the guide. */
+.guided-bubble::after {
+  content: '';
+  position: absolute;
+  top: calc(50% - 12px);
+  right: -10px;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  background: inherit;
+  rotate: 45deg;
+}
+.guided-bubble p {
+  margin: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.guided-dots {
+  display: flex;
+  gap: 8px;
+  padding: 6px 0;
+}
+.guided-dots i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: currentcolor;
+  animation: guided-dot 1s ease-in-out infinite;
+}
+.guided-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.guided-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+.guided-answers {
+  display: flex;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.guided-answers button {
+  min-height: 60px;
+  padding: 0 20px;
+  border: 2px solid var(--accent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  font-size: clamp(18px, calc(var(--guided-size) * 0.0275), 22px);
+  font-weight: 700;
+}
+.guided-answers button:active {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.guided-box {
+  display: grid;
+  grid-area: box;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+.guided-box label {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 16px;
+}
+.guided-box input {
+  min-width: 0;
+  height: 60px;
+  padding: 0 20px;
+  border-radius: 16px;
+  font-size: 22px;
+}
+.guided-box button {
+  width: 72px;
+  border-radius: 16px;
+}
+/* While they type, only the words and the box are left above the keyboard. */
+.guided-screen:has(.guided-box input:focus) :is(.guided-stage, .guided-answers) {
+  display: none;
+}
+/* Where the guide stands, on the edge of the screen. */
+.guided-character {
+  grid-area: character;
+  align-self: end;
+  width: var(--guided-character);
+  min-height: 0;
+  margin-bottom: -24px;
+  aspect-ratio: 5 / 7;
+  border-radius: 32px 32px 0 0;
+  background: var(--surface-raised);
+  object-fit: contain;
+  transition: opacity 0.3s;
+}
+.guided-character.is-thinking {
+  opacity: 0.7;
+}
+.guided-character.is-asleep {
+  opacity: 0.4;
+}
+/* The code is wide and low, so it goes over the guide and the words. */
+.guided-screen[data-stage='pairing'] {
+  flex-direction: column;
+}
+/* Beside Spotify's window, which leaves the right of the screen (labwc's rc.xml): one narrow column, from the top. */
+.guided-screen:is([data-stage='window'], [data-stage='number_pad']) {
+  --guided-text: 1.6vw;
+  --guided-character: 23vw;
+
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px 0 calc(68% + 20px);
+}
+.guided-screen:is([data-stage='window'], [data-stage='number_pad']) .guided-talk {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.guided-screen:is([data-stage='window'], [data-stage='number_pad']) .guided-words {
+  justify-content: flex-start;
+  gap: 12px;
+}
+/* The guide is under the words and the answers here. */
+.guided-screen:is([data-stage='window'], [data-stage='number_pad']) .guided-bubble::after {
+  content: none;
+}
+.guided-screen:is([data-stage='window'], [data-stage='number_pad']) .guided-character {
+  /* It gives way to the words and the answers. */
+  flex: 0 1000 calc(var(--guided-character) * 1.4);
+  align-self: center;
+  width: auto;
+  margin: auto 0 0;
+}
+/* Number keys for Spotify's code (CodePad.tsx). */
+.code-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.code-pad button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: max(48px, var(--guided-size) * 0.08);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--ink) 14%, var(--surface));
+  color: var(--ink);
+  font-size: 32px;
+  font-weight: 700;
+  touch-action: manipulation;
+}
+.code-pad button:active {
+  background: color-mix(in srgb, var(--accent) 30%, var(--surface));
+}
+.code-pad .is-enter {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.guided-stage .code-pad {
+  align-self: stretch;
+}
+/* A page with no guide on it: no chapters down the side. */
+.settings-panel.guided-alone {
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  padding: 20px;
+}
+/* On its side the screen has its room below: what is open goes over the guide and the words. */
+@media (orientation: portrait) {
+  .guided-screen {
+    --guided-size: min((100dvh - var(--keyboard-height, 0px)) * 0.625, 100vw);
+
+    flex-direction: column;
+  }
+  .guided-screen:is([data-stage='none'], [data-stage='complete']) {
+    --guided-text: calc(var(--guided-size) * 0.0375);
+    --guided-character: calc(var(--guided-size) * 0.375);
+  }
+}
+@keyframes guided-dot {
+  50% {
+    opacity: 0.25;
+    transform: translateY(-5px);
+  }
+}

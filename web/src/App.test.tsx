@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { translate } from './i18n/translate';
+import { setClaudeSetup } from './utils/claudeSetup';
 import { reloadApp } from './utils/reloadApp';
 import App from './App';
 
@@ -15,6 +16,9 @@ vi.mock('./utils/reloadApp', () => ({ reloadApp: vi.fn() }));
 vi.mock('./components/setup/SetupWizard', () => ({
   default: () => <div>setup-wizard</div>
 }));
+vi.mock('./components/setup/GuidedWizard', () => ({
+  default: () => <div>guided-wizard</div>
+}));
 
 describe('App', () => {
   it('renders the tablet view', () => {
@@ -27,6 +31,20 @@ describe('App', () => {
     render(<App isSettingUp />);
     expect(screen.getByText('setup-wizard')).toBeInTheDocument();
     expect(screen.queryByText('tablet-view')).not.toBeInTheDocument();
+  });
+
+  it('has Claude run the setup instead on a kiosk whose debug console says so', () => {
+    setClaudeSetup(true);
+    const { unmount } = render(<App isSettingUp />);
+    // Not off the kiosk.
+    expect(screen.getByText('setup-wizard')).toBeInTheDocument();
+    unmount();
+    history.replaceState(null, '', '/?kiosk=1');
+    render(<App isSettingUp />);
+    expect(screen.getByText('guided-wizard')).toBeInTheDocument();
+    expect(screen.queryByText('setup-wizard')).not.toBeInTheDocument();
+    setClaudeSetup(false);
+    history.replaceState(null, '', '/');
   });
 
   it('fills the screen with a button that loads the app again when the whole page fails to draw', () => {
