@@ -1,6 +1,5 @@
-// The redesigned Dashboard's sample data, the same as the static page's (public/dashboard-mockup/index.html), in the
-// components' props (props.ts). The page shows the first six notices unless asked for more (?notices=8). Times are
-// relative to `SAMPLE_NOW`, so a ticking clock moved on from it counts the departures down.
+// The Dashboard's sample data, in the components' props (props.ts). Times are relative to `SAMPLE_NOW`, so a ticking
+// clock moved on from it counts the departures down.
 
 import { useEffect, useState } from 'react';
 import type {

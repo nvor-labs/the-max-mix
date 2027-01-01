@@ -1,7 +1,7 @@
 /*
   The Dashboard tab: the daily photo full screen with the tab bar, weather, notices and departures laid straight on it.
   It is laid out at 1280×800 and scaled to fit the screen by whichever of width or height is tighter, so every size
-  below is in that panel's pixels. It follows public/dashboard-mockup/index.html, which stays as the reference.
+  below is in that panel's pixels.
   Geist (SIL OFL 1.1, assets/fonts/geist/OFL.txt) is bundled so nothing loads from a CDN.
 */
 /* Metropolitan Line: an open (OFL) digitisation of Edward Johnston's 1916 Underground type, for the Tube status. */
