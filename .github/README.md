@@ -54,6 +54,10 @@ pull requests and `release.yml` read: a pull request or tag that misses it build
 `bundle.yml` can also run on a Mac mini at home, by hand and from a private repository only: see
 [scripts/mac-runner](../scripts/mac-runner/README.md). No workflow in this repository may use that runner.
 
+A GitLab project that mirrors this repository rehearses `release.yml` and `promote.yml` on a second runner there
+([.gitlab-ci.yml](../.gitlab-ci.yml)), and publishes nothing. Its jobs and `bundle.yml` build and check with the same
+scripts, in `scripts/ci/`.
+
 The Actions cache holds 10 GB per repository, and a pull request's caches can only be read by that pull request, so
 the large caches (the base layer and `node_modules`) are saved only on `main`, and pull requests read those.
 `pr-screenshots-cleanup.yml` also deletes a pull request's own caches when it closes.

@@ -1,0 +1,28 @@
+# A promotion of the beta release $BETA, as GitHub's promote.yml does it, with a throwaway key and published nowhere
+# (see .gitlab-ci.yml):
+#
+#   promote ─┬─ check-promoted
+#            └─ cards
+#
+# promote.yml is one job, since GitHub's artifacts took minutes to pass the bundle on. Here the stable bundle stays in
+# the pipeline's folder, so the cards are built while the bundle is checked.
+variables:
+  GIT_SUBMODULE_STRATEGY: none
+
+# GitHub's bundle for the beta release, checked against the Pis' keyring and made into the stable bundle.
+promote:
+  stage: bundle
+  resource_group: image
+  script:
+    - scripts/ci/pipeline-folder.sh make "$WORK"
+    - scripts/ci/shadow-promote.sh "$BETA" "$WORK"
+
+check-promoted:
+  extends: .check-promoted
+  needs: [promote]
+  before_script:
+    - STABLE=${BETA%%-beta*}
+
+cards:
+  extends: .cards
+  needs: [promote]
