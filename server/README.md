@@ -173,8 +173,7 @@ Lights tab offers as the Tapo app's seven presets.
 
 With **Keep my setup for testing** ticked in the debug console, the Pi keeps a copy of the owner's setup
 (`test-setup.ts`), and holding the logo in the setup wizard for two seconds puts it back
-(`web/src/countdown/testSetup.ts`). [The design](../docs/superpowers/specs/2026-12-30-restore-test-setup-design.md) has
-the reasons.
+(`web/src/countdown/testSetup.ts`).
 
 - **What is kept**: the Wi-Fi and its password, the people and their Spotify sign-ins, the kiosk's device on each
   countdown-server with its last config, the Soloist key, Soloist's session for each person, and the paired phones. The
