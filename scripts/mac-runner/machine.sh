@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The part of setup.sh that runs as root in the OrbStack machine. Its second argument is who sends the jobs, github or
+# The part of setup.sh that runs as root in the runner's virtual machine. Its second argument is who sends the jobs, github or
 # gitlab.
-# cspell:ignore nftables redir installdependencies oifname dport daddr sysinit
+# cspell:ignore nftables redir installdependencies oifname dport daddr sysinit mmin noheadings sshfs virtiofs
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -28,6 +28,7 @@ setup() {
   install -d -o runner -g runner /var/cache/the-max-mix
 
   firewall
+  idle_timer
   "install_$kind"
 }
 
@@ -47,9 +48,8 @@ install_github() {
   echo "ACTIONS_RUNNER_HOOK_JOB_STARTED=$here/job-started.sh" > "$runner/.env"
 }
 
-# The build unpacks several GB in /tmp, which should be on the disk and not in memory. OrbStack mounts its own /tmp in
-# memory before systemd starts, and systemd takes that one for its tmp.mount whatever the unit says. So a service puts a
-# folder of the disk over it as the machine starts, emptied first.
+# The build unpacks several GB in /tmp, which should be on the disk and not in memory, where Ubuntu has it. A service
+# puts a folder of the disk over it as the machine starts, emptied first.
 disk_tmp() {
   local folder=/var/lib/mac-runner/tmp
   install -d -m 1777 "$folder"
@@ -74,6 +74,52 @@ WantedBy=sysinit.target
 UNIT
   systemctl daemon-reload
   systemctl enable mac-runner-tmp.service
+}
+
+# The machine keeps the memory it has once used, and macOS gets it back only when the machine restarts. So it restarts
+# itself once it has run a job and then none for a quarter of an hour: see idle.
+idle_timer() {
+  cat > /etc/systemd/system/mac-runner-idle.service << UNIT
+[Unit]
+Description=Restart the machine when it has been idle, to give its memory back
+
+[Service]
+Type=oneshot
+ExecStart=$here/machine.sh idle $kind
+UNIT
+  cat > /etc/systemd/system/mac-runner-idle.timer << 'UNIT'
+[Unit]
+Description=Look every few minutes whether the machine is idle
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
+UNIT
+  systemctl daemon-reload
+  systemctl enable mac-runner-idle.timer
+}
+
+# /run/mac-runner/used is there once a job has come (gitlab-job.sh and job-started.sh touch it), and gone after a
+# restart, so a machine that has run nothing is left alone. The runner is stopped first, so that no job comes in between
+# the look and the restart; GitLab and GitHub keep a job until the runner is back.
+idle() {
+  local used=/run/mac-runner/used
+  [[ -f $used && -z $(find "$used" -mmin -15) ]] || return 0
+  if [[ $kind == gitlab ]]; then
+    [[ -z $(ls -A /run/mac-runner/approved 2> /dev/null) ]] || return 0
+    systemctl stop gitlab-runner
+    if [[ -n $(ls -A /run/mac-runner/approved 2> /dev/null) ]]; then
+      systemctl start gitlab-runner
+      return 0
+    fi
+  else
+    ! pgrep --full Runner.Worker > /dev/null || return 0
+  fi
+  logger --tag mac-runner 'Idle: restarting to give the memory back'
+  systemctl reboot
 }
 
 # From GitLab's own apt repository, whose key apt checks each package list against.
@@ -157,9 +203,10 @@ bind_mounts() (
   trap 'umount "$work" || true; rmdir "$work"' EXIT
   mount --bind /dev "$work"
 )
-no_mac_files() { [[ ! -e /mnt/mac ]]; }
-# OrbStack leaves its mac command in an isolated machine, with nothing on the Mac to answer it.
-no_mac_commands() { ! mac true; }
+# Lima can share folders of the Mac with the machine. This one is made with none.
+no_mac_files() { [[ -z $(findmnt --noheadings --types virtiofs,9p,fuse.sshfs) ]]; }
+# The Mac itself, which the machine sees as its gateway.
+gateway() { ip -4 route show default | sed -n 's/^default via \([0-9.]*\) .*/\1/p' | head -n 1; }
 github() { curl --silent --fail --max-time 10 --output /dev/null https://api.github.com/zen; }
 # A refused connection ends at once (7), and one that got through or went nowhere does not.
 refused() {
@@ -189,7 +236,7 @@ check() {
   expect '/tmp is on the disk' test "$(stat --file-system --format=%T /tmp)" != tmpfs
   expect 'GitHub answers' github
   expect 'no files of the Mac' no_mac_files
-  expect 'no commands on the Mac' no_mac_commands
+  expect 'the Mac is refused' refused "$(gateway)"
   expect 'the firewall is on' firewall_rules
   expect 'the home network is refused' refused 192.168.0.1
   expect 'the tailnet is refused' refused 100.100.100.100
@@ -217,6 +264,7 @@ register_gitlab() {
 # What setup does that an earlier version of this script did otherwise, for a machine that is already there.
 update() {
   disk_tmp
+  idle_timer
   [[ $kind != gitlab ]] || jobs_at_once
 }
 
@@ -227,9 +275,9 @@ start() {
 }
 
 case ${1:-} in
-  setup | check | start | register_gitlab | update) "$1" ;;
+  setup | check | start | register_gitlab | update | idle) "$1" ;;
   *)
-    echo "usage: machine.sh setup KIND | check KIND | update KIND | start | register_gitlab" >&2
+    echo "usage: machine.sh setup KIND | check KIND | update KIND | idle KIND | start | register_gitlab" >&2
     exit 2
     ;;
 esac

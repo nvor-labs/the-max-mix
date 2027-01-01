@@ -1,17 +1,23 @@
+<!-- cspell:ignore limactl -->
+
 # The image build on a Mac mini
 
-Runners at home for the kiosk's image, which builds natively on the Mac's ARM processor. Each is an Ubuntu machine in
-[OrbStack](https://docs.orbstack.dev/machines/) that stays up between jobs and keeps the image's base layer on its disk.
+Runners at home for the kiosk's image, which builds natively on the Mac's ARM processor. Each is an Ubuntu virtual
+machine made with [Lima](https://lima-vm.io/), which stays up between jobs and keeps the image's base layer on its disk.
 There are two kinds, each in a machine of its own: [GitHub's](#github), which builds by hand, and [GitLab's](#gitlab),
 which only takes commits signed with a key you chose.
 
-Each machine is an isolated one, without the Mac's files, commands or SSH agent, and with no way to the Mac or to other
-OrbStack machines. Its firewall refuses the home network and the tailnet. A build runs its commit's code as root in the
-machine, and what it leaves there, the next build finds. Only build what you would run on your own computer. OrbStack's
-machines share one kernel, so the isolation is
-[not a full security boundary](https://docs.orbstack.dev/machines/isolated).
+Each machine has a kernel of its own: the image build needs loop devices, which a container that shares a kernel with
+others does not get. It has none of the Mac's folders, no forwarded ports and no SSH agent, and its firewall refuses the
+Mac, the home network and the tailnet. A build runs its commit's code as root in the machine, and what it leaves there,
+the next build finds, so only build what you would run on your own computer.
 
-The Mac has to be awake, with OrbStack running. `setup.sh check KIND` runs a machine's checks again at any time.
+A machine may use 12 GB of memory, and keeps what it has once used. So it restarts itself when it has run a job and then
+none for a quarter of an hour, which gives the memory back to macOS. It is away for under a minute, and a job that comes
+meanwhile waits for it.
+
+The Mac has to be awake. The machines start when you log in. `setup.sh check KIND` runs a machine's checks again at any
+time, and `limactl list` shows whether they are running.
 
 ## GitHub
 
@@ -37,7 +43,7 @@ Never build a pull request from a fork here.
 
 ### Setting up the GitHub runner
 
-1. Install OrbStack, then make the machine: `scripts/mac-runner/setup.sh create github`. It ends with a list of checks,
+1. Install Lima (`brew install lima`), then make the machine: `scripts/mac-runner/setup.sh create github`. It ends with a list of checks,
    which must all say `ok`.
 2. Make `mac-builds`, private, and add [mac-builds.yml](mac-builds.yml) to its `main` as
    `.github/workflows/max-mix-image.yml`.
@@ -47,7 +53,8 @@ Never build a pull request from a fork here.
    hour. Run `scripts/mac-runner/setup.sh register github` and paste it when asked.
 5. Start a build in `mac-builds`: Actions > Max Mix image > Run workflow.
 
-To start over, remove the runner in the organisation's settings, then `orb delete mac-runner` and go from step 1.
+To start over, remove the runner in the organisation's settings, then `limactl delete --force mac-runner` and go
+from step 1.
 
 ## GitLab
 
@@ -78,14 +85,14 @@ sign as you.
 ### Setting up the GitLab runner
 
 1. Have git sign with your SSH key: `git config --global gpg.format ssh`, and `user.signingkey` set to its `.pub` file.
-2. Install OrbStack, then make the machine, with that same public key:
+2. Install Lima (`brew install lima`), then make the machine, with that same public key:
    `scripts/mac-runner/setup.sh create gitlab ~/.ssh/<key>.pub`. It ends with a list of checks, which must all say `ok`.
 3. In the GitLab project's Settings > CI/CD > Runners, create a project runner with the tag `mac-image` and **Run untagged
    jobs** off. GitLab shows its token once.
 4. Run `scripts/mac-runner/setup.sh register gitlab`, paste the token when asked and press Enter for the rest.
 
 A job goes to this runner with `tags: [mac-image]`. To trust another key, or to start over, remove the runner in GitLab, then
-`orb delete mac-runner-gitlab` and go from step 2.
+`limactl delete --force mac-runner-gitlab` and go from step 2.
 
 After a change to these scripts, `scripts/mac-runner/setup.sh update gitlab` copies them to the machine, restarts it and
 checks it again, so run it when no job is under way.
