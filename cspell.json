@@ -15,8 +15,7 @@
     "e2e/fixtures/soloist",
     "server/src/imager-fixtures",
     "image/rootfs/etc/apt/keyrings",
-    "image/rootfs/usr/share/icons/blank/cursors",
-    "image/rootfs/usr/local/bin/it2*"
+    "image/rootfs/usr/share/icons/blank/cursors"
   ],
   "words": [
     "aaaac",

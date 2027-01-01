@@ -48,15 +48,6 @@ Nothing on the Pi names `/opt/the-max-mix` itself, apart from the first boot. `k
 was put over this slot's release. The units and wrappers run kiosk-server's programs through
 `/usr/local/lib/the-max-mix/app-node`, which follows that link.
 
-## The maintenance shell
-
-iTerm2's [`it2copy`](https://iterm2.com/utilities/it2copy) and [`it2dl`](https://iterm2.com/utilities/it2dl) are in
-`/usr/local/bin` as iTerm2 publishes them (not linted here): over SSH from iTerm2, `it2copy` puts its input on the
-Mac's clipboard and `it2dl` downloads a file or folder to the Mac. To move to a newer copy, download it over the old one.
-[`clipboard.sh`](rootfs/etc/profile.d/clipboard.sh) gives every interactive bash login (nikolai's over SSH) `cpc`, which
-copies a command, its prompt and its output with `it2copy` (`some command |& cpc`), and `cpm`, the same as a Markdown
-code block.
-
 ## The screen over VNC
 
 A VNC viewer shows what the touchscreen shows, and takes clicks and keys. [wayvnc](https://github.com/any1/wayvnc) asks
