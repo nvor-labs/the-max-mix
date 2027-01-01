@@ -191,10 +191,11 @@ With **Keep my setup for testing** ticked in the debug console, the Pi keeps a c
 
 ## The setup's guide
 
-On a kiosk whose debug console has **Set up with Claude** ticked, Claude guides the setup once the kiosk is on a network:
-a character who leans in from the edge of the setup wizard, with a speech bubble and a few answers to tap
-(`web/src/components/setup/ClaudeGuide.tsx`). The Pi's side is in `src/claude/`, and what Claude is told to do and how he
-talks is in [brief.md](src/claude/brief.md). The wizard under him is the ordinary one, so it works without him.
+On a kiosk whose debug console has **Set up with Claude** ticked, Claude runs the setup once the kiosk is on a network, in
+a wizard of its own (`web/src/components/setup/GuidedWizard.tsx`): a character with a speech bubble, up to three answers
+to tap, a box to type in, and the one thing that is open, such as the QR code. The Pi's side is in `src/claude/`, and what
+Claude is told to do and how it talks is in [brief.md](src/claude/brief.md). When Claude can't be reached the screen says
+so and offers to try again. The character is a plain shape for now (`GuidedCharacter.tsx`).
 
 - **The screen** (`page.ts`). Chromium's DevTools port (9222, on 127.0.0.1) gives the open page's accessibility tree,
   which becomes a few lines of text. What is typed into a box, the query of the page's address, email addresses,
@@ -216,7 +217,7 @@ talks is in [brief.md](src/claude/brief.md). The wizard under him is the ordinar
   as the kiosk. Spotify names no format for a key, so any whole one is taken; one shown in part is not, which the journal
   says once. The clipboard is never read. The key is not answered to the app, logged or shown to Claude.
 - **The conversation** (`guide.ts`). Each `POST /claude/turn` sends the brief, the conversation so far, the screen as it
-  is now and the answer the person tapped to the Claude API, and answers what Claude says and up to three answers to tap. `"start": true` begins a new one; it
+  is now and what the person tapped or typed to the Claude API, and answers what Claude says and up to three answers to tap. `"start": true` begins a new one; it
   is kept in memory only.
 - **The key.** No kiosk has one. The call goes to countdown-server (`/api/devices/claude`) with the kiosk's own token or
   device secret, which the app passes along, and countdown-server passes it on to Claude with its key. The request

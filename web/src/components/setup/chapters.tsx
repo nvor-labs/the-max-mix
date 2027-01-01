@@ -1,5 +1,5 @@
-// What the first-time setup wizard (SetupWizard.tsx) and the one for each later sign-in and phone pairing
-// (PersonWizard.tsx) share: the chapters down the left and the page on the right, and the pages both have.
+// What the first-time setup's wizards (SetupWizard.tsx, GuidedWizard.tsx) and the one for each later sign-in and phone
+// pairing (PersonWizard.tsx) share: the chapters down the left and the page on the right, and the pages both have.
 import { useEffect, useState } from 'react';
 import type { HTMLAttributes, ReactNode } from 'react';
 import { AudioLines, Bluetooth, Check, KeyRound, LoaderCircle, MapPin, UserRound, Wifi } from 'lucide-react';
@@ -22,6 +22,18 @@ const CHAPTER_ICONS: Record<Chapter, ReactNode> = {
   location: <MapPin className="w-6 h-6 shrink-0" aria-hidden="true" />,
   presence: <Bluetooth className="w-6 h-6 shrink-0" aria-hidden="true" />
 };
+
+/** The kiosk's logo and name, with whatever goes on it (the first-time setup's hidden hold). */
+export function Brand(props: Readonly<HTMLAttributes<HTMLDivElement>>) {
+  return (
+    <div className="setup-wizard-brand" {...props}>
+      <span className="setup-wizard-mark" aria-hidden="true">
+        <AudioLines className="lucide" />
+      </span>
+      <span className="setup-wizard-name">{BRAND_NAME}.</span>
+    </div>
+  );
+}
 
 /**
  * Settings' two columns over the whole screen: the kiosk's name and the `chapters` down the left, each ticked once it is
@@ -49,12 +61,7 @@ export function ChapterLayout({
   return (
     <>
       <nav className="settings-nav" aria-label={label}>
-        <div className="setup-wizard-brand" {...brand}>
-          <span className="setup-wizard-mark" aria-hidden="true">
-            <AudioLines className="lucide" />
-          </span>
-          <span className="setup-wizard-name">{BRAND_NAME}.</span>
-        </div>
+        <Brand {...brand} />
         <ol className="settings-nav-list">
           {chapters.map(chapter => {
             const isDone = done[chapter] === true;

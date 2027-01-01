@@ -12,7 +12,7 @@ const PLACES = [0, 1, 2, 3, 4, 5] as const;
  * code is, so nothing moves when it comes; once it is confirmed on the phone, a spinner takes their place until the Pi
  * has finished pairing.
  */
-function PairingCode({ code, isConfirmed }: Readonly<{ code: number | null; isConfirmed: boolean }>) {
+export function PairingCode({ code, isConfirmed }: Readonly<{ code: number | null; isConfirmed: boolean }>) {
   const t = useT();
   if (isConfirmed) {
     return (

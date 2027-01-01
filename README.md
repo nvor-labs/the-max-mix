@@ -176,7 +176,7 @@ heartbeat and speaker list make calls often, which fills the 200-entry log quick
 log** lists the kinds of call (the Spotify playback state, the queue, Spotify commands and sign-in, the kiosk's speaker list and
 heartbeat, lyrics, other kiosk calls, everything else); untick a kind to mute it. The choice is remembered across reloads.
 
-On the kiosk, **Set up with Claude** chooses a setup that Claude guides
+On the kiosk, **Set up with Claude** chooses a setup that Claude runs, in place of the ordinary wizard
 ([server](server/README.md#the-setups-guide)). It is off by default and is kept through **Register again** and
 **Factory reset**.
 
@@ -186,7 +186,7 @@ their phone won't pair again, forget the kiosk in its Bluetooth settings first.
 
 **Keep my setup for testing**, off by default, is for working on the setup wizard. While it is on, the Pi keeps a copy
 of the setup, and **Factory reset** keeps the copy. Hold the logo in the wizard for two seconds, on the welcome or any
-chapter, to put back what this run has not done yet and open the app
+chapter (up to Wi-Fi with **Set up with Claude** on), to put back what this run has not done yet and open the app
 ([server](server/README.md#a-setup-kept-for-testing)). The copy holds the owner's sign-ins and Wi-Fi password: switch it
 off, which deletes the copy, before you hand the kiosk to someone else.
 
