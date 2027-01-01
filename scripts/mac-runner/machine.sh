@@ -138,22 +138,22 @@ expect() {
 }
 
 # As image/build.sh does it: a loop device with its partitions, a mount, and a chroot's bind mounts.
+# expect runs these as an `if` condition, where `set -e` does nothing, so each step is chained to the next: a check
+# that went on after a failed step said ok for a machine with no loop devices.
 loop_devices() (
-  set -e
-  work=$(mktemp -d)
+  work=$(mktemp -d) || exit 1
   loop=
   trap 'umount "$work/at" || true; [[ -z $loop ]] || losetup --detach "$loop"; rm -rf "$work"' EXIT
-  truncate --size=64M "$work/disk.img"
-  echo 'start=2048, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4' | sfdisk --quiet --label gpt "$work/disk.img"
-  loop=$(losetup --find --show --partscan "$work/disk.img")
-  mkfs.ext4 -q "${loop}p1"
-  mkdir "$work/at"
-  mount "${loop}p1" "$work/at"
-  touch "$work/at/file"
+  truncate --size=64M "$work/disk.img" \
+    && echo 'start=2048, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4' | sfdisk --quiet --label gpt "$work/disk.img" \
+    && loop=$(losetup --find --show --partscan "$work/disk.img") \
+    && mkfs.ext4 -q "${loop}p1" \
+    && mkdir "$work/at" \
+    && mount "${loop}p1" "$work/at" \
+    && touch "$work/at/file"
 )
 bind_mounts() (
-  set -e
-  work=$(mktemp -d)
+  work=$(mktemp -d) || exit 1
   trap 'umount "$work" || true; rmdir "$work"' EXIT
   mount --bind /dev "$work"
 )
