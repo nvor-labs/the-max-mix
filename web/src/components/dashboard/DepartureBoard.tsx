@@ -1,8 +1,5 @@
 import { useId } from 'react';
-import { BusFront, TrainFront } from 'lucide-react';
-import mta from '../../assets/dashboard/mta-logo.svg';
-import roundel from '../../assets/dashboard/tfl-roundel.png';
-import ruter from '../../assets/dashboard/ruter-mark.svg';
+import { BusFront, type LucideIcon, Ship, TrainFront, TramFront } from 'lucide-react';
 import type { Departure, DepartureBoardProps, Network, StopBoardProps } from '../../dashboard/props';
 import { useStationLines } from '../../countdown/useStationLines';
 import { useT } from '../../i18n/translate';
@@ -20,24 +17,30 @@ import {
 } from './icons';
 import SubwayText from './SubwayText';
 
-/** Each network's logo, which heads its stops' boards. */
-const MARKS: Record<Exclude<Network, 'lametro'>, { src: string; name: string; className: string }> = {
-  tfl: { src: roundel, name: 'TfL', className: 'dashboard-roundel' },
-  entur: { src: ruter, name: 'Ruter', className: 'dashboard-ruter' },
-  mta: { src: mta, name: 'MTA', className: 'dashboard-mta' }
+/** Each network by name, for screen readers: a board's heading shows only its stop's modes. */
+const NETWORK_NAMES: Record<Network, string> = { tfl: 'TfL', entur: 'Ruter', mta: 'MTA', lametro: 'LA Metro' };
+
+/** The modes that aren't trains, which every other one is. */
+const MODE_ICONS: Partial<Record<string, LucideIcon>> = {
+  bus: BusFront,
+  coach: BusFront,
+  tram: TramFront,
+  water: Ship
 };
 
 /**
- * The network's mark, named for screen readers and by `id` for the board's label: its logo, or for LA Metro, whose logo
- * is its trademark, a plain bus for a bus stop and a train for a rail station.
+ * An icon for each kind of vehicle that serves the stop, the main one first, rather than the network's logo, which is
+ * its trademark. Named after the network for screen readers, and by `id` for the board's label.
  */
-function Mark({ id, network, stopMode }: Readonly<{ id: string; network: Network; stopMode: string | undefined }>) {
-  if (network === 'lametro') {
-    const Icon = stopMode === 'bus' ? BusFront : TrainFront;
-    return <Icon id={id} className="dashboard-transit-mark" role="img" aria-label="LA Metro" />;
-  }
-  const { src, name, className } = MARKS[network];
-  return <img id={id} className={className} src={src} alt={name} />;
+function ModeIcons({ id, network, modes }: Readonly<{ id: string; network: Network; modes: readonly string[] }>) {
+  const icons = new Set(modes.map(mode => MODE_ICONS[mode] ?? TrainFront));
+  return (
+    <span id={id} className="dashboard-modes" role="img" aria-label={NETWORK_NAMES[network]}>
+      {[...icons].map(Icon => (
+        <Icon key={Icon.displayName} aria-hidden="true" />
+      ))}
+    </span>
+  );
 }
 
 /**
@@ -113,10 +116,10 @@ function Time({ departure, now }: Readonly<{ departure: Departure; now: Date }>)
  * What a board with nothing due says instead, for the half hour every source looks ahead (TfL and the MTA no further).
  * A New York station's names its lines, as several stations share a name; an Entur stop can serve several modes.
  */
-function NoneDue({ network, stopMode, stopId }: Readonly<{ network: Network; stopMode?: string; stopId?: string }>) {
+function NoneDue({ network, mode, stopId }: Readonly<{ network: Network; mode: string | undefined; stopId?: string }>) {
   const t = useT();
   const lines = useStationLines(network === 'mta' ? stopId : undefined);
-  const road = stopMode === 'bus' ? 'buses' : 'trains';
+  const road = mode === 'bus' ? 'buses' : 'trains';
   const text = lines
     ? t('board.none_due_lines', { lines: lines.map(line => `[${line}]`).join('') })
     : t('board.none_due', { kind: network === 'entur' ? 'departures' : road });
@@ -124,7 +127,7 @@ function NoneDue({ network, stopMode, stopId }: Readonly<{ network: Network; sto
 }
 
 /**
- * A stop's departures, whatever their modes, headed with its network's mark, its name, (a bus stop's) letter and (where
+ * A stop's departures, whatever their modes, headed with its modes' icons, its name, (a bus stop's) letter and (where
  * the network asks for one) a credit to the data's source: four
  * rows, soonest first, keyed by the vehicle so a row follows its bus or train. Grouped by route, a row is a route
  * instead, keyed by it, with its next time and the later ones queued behind it (EtaStack). With nothing due it says so
@@ -135,7 +138,7 @@ export default function DepartureBoard({
   network,
   stopName,
   stopLetter,
-  stopMode,
+  stopModes,
   credit,
   departures,
   now,
@@ -143,14 +146,12 @@ export default function DepartureBoard({
   groupByRoute = false
 }: Readonly<StopBoardProps & Partial<DepartureBoardProps>>) {
   const id = useId();
-  const empty = stale ? null : (
-    <NoneDue network={network} {...(stopMode && { stopMode })} {...(stopId && { stopId })} />
-  );
-  const labelledBy = [`${id}-mark`, `${id}-stop`, ...(stopLetter ? [`${id}-letter`] : [])].join(' ');
+  const empty = stale ? null : <NoneDue network={network} mode={stopModes[0]} {...(stopId && { stopId })} />;
+  const labelledBy = [`${id}-network`, `${id}-stop`, ...(stopLetter ? [`${id}-letter`] : [])].join(' ');
   return (
     <section className="dashboard-board" aria-labelledby={labelledBy}>
       <div className="dashboard-board-head">
-        <Mark id={`${id}-mark`} network={network} stopMode={stopMode} />
+        <ModeIcons id={`${id}-network`} network={network} modes={stopModes} />
         <h2 id={`${id}-stop`}>{stopName}</h2>
         {stopLetter && (
           <span id={`${id}-letter`} className="dashboard-stop-letter">

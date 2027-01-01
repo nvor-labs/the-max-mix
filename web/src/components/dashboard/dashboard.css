@@ -909,11 +909,6 @@ button.dashboard-notice {
   height: 18px;
   opacity: 0.8;
 }
-/* The roundel, as quiet as the heading's words. */
-.dashboard-eyebrow-roundel {
-  width: 18px;
-  opacity: 0.7;
-}
 .dashboard-line {
   display: flex;
   align-items: center;
@@ -923,12 +918,13 @@ button.dashboard-notice {
   font-size: 16px;
   line-height: 1.2;
 }
-/* The line's colour. */
+/* The line's colour, outlined as the Northern line's black would be lost on the background. */
 .dashboard-line-swatch {
   width: 6px;
   height: 18px;
   flex-shrink: 0;
   border-radius: 3px;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%);
 }
 .dashboard-line-swatches {
   flex: 1;
@@ -1199,29 +1195,16 @@ button.dashboard-notice {
   letter-spacing: 0;
   flex-shrink: 0;
 }
-/* TfL's roundel, in white like the words, heading every London stop's board. */
-.dashboard-roundel {
-  width: 34px;
-  height: auto;
+/* The stop's modes as plain icons, in white like the words. The margin takes up the space each icon has inside its box. */
+.dashboard-modes {
+  display: flex;
+  gap: 4px;
+  margin-right: -4px;
   flex-shrink: 0;
 }
-/* Ruter's hash (its logo without the name), in its red, heading every Norwegian stop's board. */
-.dashboard-ruter {
-  width: auto;
-  height: 30px;
-  flex-shrink: 0;
-}
-/* The MTA's logo, heading every New York subway station's board. */
-.dashboard-mta {
-  width: auto;
-  height: 34px;
-  flex-shrink: 0;
-}
-/* A plain train or bus, in white like the words, heading LA Metro's boards (its logo is its trademark). */
-.dashboard-transit-mark {
+.dashboard .dashboard-modes svg.lucide {
   width: 32px;
   height: 32px;
-  flex-shrink: 0;
 }
 /* Who the departures are from, where the network's terms ask for a credit ("Data: LA Metro"): small and quiet, at the end of the heading. */
 .dashboard-board-credit {
@@ -1389,6 +1372,7 @@ button.dashboard-notice {
   white-space: nowrap;
   overflow: hidden;
   flex-shrink: 0;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%);
 }
 .dashboard-line-mark[data-length='3'] {
   font-size: 13px;

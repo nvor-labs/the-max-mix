@@ -76,25 +76,20 @@ const LINES = [
 ] as const;
 
 describe('DepartureBoard', () => {
-  it("heads a London stop with TfL's roundel and a Norwegian one with Ruter's mark, its modes on one board", async () => {
+  it("heads each stop with its modes' icons, and mixes a Norwegian one's modes on one board", async () => {
     const screen = await render(<OwnedDashboard feed={{ arrivals: londonAndOslo }} />);
     await expect.element(screen.getByRole('region', { name: 'TfL Elephant & Castle' })).toBeVisible();
     const oslo = screen.getByRole('region', { name: 'Ruter Majorstuen' });
     await expect.element(oslo).toBeVisible();
-    expect(oslo.getByRole('img', { name: 'TfL' }).query()).toBeNull();
     // The metro and the tram on the one board, each a route number in its mode's colour.
     expect(oslo.getByRole('listitem').elements()).toHaveLength(2);
     await expect.element(oslo.getByText('5', { exact: true })).toHaveAttribute('data-mode', 'metro');
     await expect.element(oslo.getByText('12', { exact: true })).toHaveAttribute('data-mode', 'tram');
     await expect.element(oslo.getByText('Stop C')).toBeVisible();
-    // Each board's mark drawn in its heading.
-    const marks = screen.getByRole('img', { name: /^(TfL|Ruter)$/ }).elements() as HTMLImageElement[];
-    expect(marks).toHaveLength(2);
-    await expect.poll(() => marks.every(mark => mark.complete && mark.naturalWidth > 0)).toBe(true);
-    for (const mark of marks) {
-      const { width, height } = mark.getBoundingClientRect();
-      expect(Math.min(width, height)).toBeGreaterThan(10);
-    }
+    // Each board's heading has its stop's modes: a train, and for Majorstuen a tram beside it.
+    const london = screen.getByRole('region', { name: 'TfL Elephant & Castle' });
+    expect(london.element().querySelectorAll(':scope .dashboard-modes svg')).toHaveLength(1);
+    expect(oslo.element().querySelectorAll(':scope .dashboard-modes svg')).toHaveLength(2);
     await expect.element(departuresIn(screen.container)).toMatchScreenshot('boards-tfl-ruter');
   });
 
@@ -104,9 +99,8 @@ describe('DepartureBoard', () => {
     const bus = screen.getByRole('region', { name: 'LA Metro Broadway / 5th' });
     await expect.element(rail).toBeVisible();
     await expect.element(bus).toBeVisible();
-    // A plain train and a plain bus, not Metro's logo.
-    await expect.element(rail.getByRole('img', { name: 'LA Metro' })).toHaveClass('lucide-train-front');
-    await expect.element(bus.getByRole('img', { name: 'LA Metro' })).toHaveClass('lucide-bus-front');
+    expect(rail.element().querySelector(':scope .dashboard-modes .lucide-train-front')).not.toBeNull();
+    expect(bus.element().querySelector(':scope .dashboard-modes .lucide-bus-front')).not.toBeNull();
     // The rail lines as letters in Metro's colours, the trains' destinations without " Station".
     await expect.element(rail.getByText('A', { exact: true }).first()).toHaveStyle({ color: 'rgb(255, 255, 255)' });
     await expect.element(rail.getByText('E', { exact: true }).first()).toHaveStyle({ color: 'rgb(0, 0, 0)' });
@@ -121,6 +115,8 @@ describe('DepartureBoard', () => {
       const name = board.getByRole('heading').element().getBoundingClientRect();
       const box = credit.element().getBoundingClientRect();
       expect(name.right).toBeLessThanOrEqual(box.left);
+      const heading = board.getByRole('heading').element();
+      expect(heading.scrollWidth).toBeLessThanOrEqual(heading.clientWidth);
       expect(box.height).toBeLessThan(20);
     }
 

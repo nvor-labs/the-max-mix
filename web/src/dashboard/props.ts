@@ -193,11 +193,10 @@ export interface Departure extends DepartureBase {
 }
 
 /**
- * @public The network a stop belongs to, which heads its board with its mark (TfL's roundel, Ruter's hash, the MTA's logo for
- * New York's subway, a plain train or bus for LA Metro) and picks how its lines are drawn: TfL's Tube lines as lettered
- * squares in their colours and its buses as red route numbers; Norway's (Entur's) lines as route numbers coloured by
- * mode; the MTA's subway lines as round bullets in their trunk line's colour; LA Metro's rail lines as their letter in a
- * circle of the line's colour and its buses as plain route numbers.
+ * @public The network a stop belongs to, which picks how its lines are drawn: TfL's Tube lines as lettered squares in
+ * their colours and its buses as red route numbers; Norway's (Entur's) lines as route numbers coloured by mode; the
+ * MTA's subway lines as round bullets in their trunk line's colour; LA Metro's rail lines as their letter in a circle of
+ * the line's colour and its buses as plain route numbers.
  */
 export type Network = 'tfl' | 'entur' | 'mta' | 'lametro';
 
@@ -208,8 +207,8 @@ export interface StopBoardProps {
   stopName: string;
   /** The letter on a bus stop's flag ("E"), shown by its name; null for a stop without one, or a hub of several. */
   stopLetter: string | null;
-  /** The stop's own mode ("bus", "metro"), which picks LA Metro's mark: a bus for a bus stop, a train for a station. */
-  stopMode?: string;
+  /** Every mode the stop serves ("metro", "tram"), its main one first, each an icon heading the board. */
+  stopModes: string[];
   /** Who the departures are from, for a network whose terms ask to be credited ("Data: LA Metro"); none for the rest. */
   credit?: string;
   /** Soonest first. The board shows the first four; the rest are waiting to move up. */
