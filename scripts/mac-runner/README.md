@@ -86,3 +86,26 @@ sign as you.
 
 A job goes to this runner with `tags: [mac-image]`. To trust another key, or to start over, remove the runner in GitLab, then
 `orb delete mac-runner-gitlab` and go from step 2.
+
+After a change to these scripts, `scripts/mac-runner/setup.sh update gitlab` copies them to the machine and checks it again.
+The key that lets commits in stays as it is.
+
+### What runs on it
+
+[.gitlab-ci.yml](../../.gitlab-ci.yml) rehearses the Release and Promote workflows beside GitHub, which stays the only one
+that publishes: a beta tag builds the same release here with a throwaway key and compares it with GitHub's, and a
+pipeline started by hand with the variable `BETA` tries a beta release's promotion. Nothing there reads a secret or writes
+to GitHub.
+
+The runner takes three jobs at once, so a release's web app, wizard and base layer build side by side. Each job's
+processes are in a systemd scope of their own, which ends with the job, and each has its own checkout. What the jobs keep
+between pipelines is in `/var/cache/the-max-mix`: the base layers, Node.js, and a folder for each pipeline under way, where
+its jobs hand each other the bundle and the cards.
+
+In the GitLab project:
+
+- Settings > CI/CD > Runners: the runner is **Protected**, and instance runners are off for the project, so no job runs
+  anywhere else.
+- Settings > Repository > Protected tags: `v*`. Protected branches: `main`.
+- Settings > CI/CD > General pipelines: a timeout of 1 h 30, and auto-cancel of redundant pipelines off.
+- Settings > General > Visibility: CI/CD for project members only.

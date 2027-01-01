@@ -1,0 +1,85 @@
+# GitLab's pipelines for this repository, which a GitLab project runs as CI/CD for an external repository: it mirrors
+# GitHub, and its jobs go to the runner on the Mac mini (scripts/mac-runner/README.md), which takes only commits that a
+# trusted key signed, or a tag on them.
+#
+# For now they are a rehearsal beside GitHub's Release and Promote workflows, which stay the only ones that publish.
+# Nothing here reads a secret, signs with the real key or writes to GitHub: every bundle is signed with a throwaway key,
+# as image.yml's check build is.
+#
+#   - A beta tag (v1.2.3-beta, which release.yml releases on GitHub) builds the same release here
+#     (.gitlab/ci/release.yml) and compares the two.
+#   - Build > Pipelines > New pipeline on a branch builds that branch the same way, as a check.
+#   - New pipeline with the variable BETA set to a beta release (v1.2.3-beta) tries its promotion
+#     (.gitlab/ci/promote.yml): the stable bundle and the cards, from the bundle GitHub published.
+#
+# The runner keeps its disk, and the jobs are laid out for that:
+#   - the base layer, Node.js and the build tools stay on it between pipelines (/var/cache/the-max-mix);
+#   - jobs that do not need each other run side by side (needs:), three at a time;
+#   - what is too big to send to GitLab and back, the bundle and the cards, stays in the pipeline's folder on the disk
+#     ($WORK), where every later job reads it. GitLab's artifacts carry only the small files.
+workflow:
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+-beta(\.[0-9]+)?$/
+    - if: $CI_PIPELINE_SOURCE == "web"
+
+include:
+  - local: .gitlab/ci/release.yml
+    rules:
+      - if: $BETA == null || $BETA == ""
+  - local: .gitlab/ci/promote.yml
+    rules:
+      - if: $BETA
+
+stages: [prepare, build, bundle, check, compare, cleanup]
+
+variables:
+  BETA:
+    value: ''
+    description: A beta release to try the promotion of (v1.2.3-beta). Leave it empty to build this ref.
+  GIT_DEPTH: '1'
+  # vendor/countdown-api, which the web app builds with.
+  GIT_SUBMODULE_STRATEGY: normal
+  GIT_SUBMODULE_DEPTH: '1'
+  # cspell:ignore FASTZIP
+  # node_modules is tens of thousands of small files: packed fast, since the cache never leaves the runner's disk.
+  FF_USE_FASTZIP: 'true'
+  CACHE_COMPRESSION_LEVEL: fastest
+  KEPT: /var/cache/the-max-mix
+  WORK: /var/cache/the-max-mix/pipelines/$CI_PIPELINE_ID
+
+default:
+  tags: [mac-image]
+  # A build under way is never stopped for a newer one.
+  interruptible: false
+  timeout: 45 minutes
+
+# For the jobs that run npm: .nvmrc's Node.js, kept on the runner, and node_modules as the prepare job left it.
+.node:
+  cache:
+    key:
+      files: [package-lock.json, .nvmrc]
+    paths: [node_modules]
+    policy: pull
+  before_script:
+    - PATH=$(scripts/ci/use-node.sh "$KEPT/node"):$PATH
+
+# The promoted bundle's two checks read the same bundle in the pipeline's folder, side by side, each with its own
+# unpacked copy.
+.check-promoted:
+  stage: check
+  script:
+    - scripts/ci/check-promoted.sh "$WORK" "${STABLE:-v0.0.0}"
+
+.cards:
+  stage: check
+  script:
+    - scripts/ci/check-cards.sh "$WORK" "$WORK/card-check"
+
+# Last, whatever became of the jobs before it.
+cleanup:
+  stage: cleanup
+  when: always
+  variables:
+    GIT_SUBMODULE_STRATEGY: none
+  script:
+    - scripts/ci/pipeline-folder.sh remove "$WORK"
