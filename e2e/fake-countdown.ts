@@ -10,10 +10,15 @@ import type {
   SetupPhoneRequest,
   SetupReport,
   SetupStatus,
-  SetupStep
+  SetupStep,
+  SetupStops,
+  SetupStopsSave
 } from '../vendor/countdown-api/src/countdown_api/store.d.ts';
 
-const fixture = touchscreenJson as { config: { display: { quiet_hours: object } } };
+const fixture = touchscreenJson as unknown as {
+  config: { display: { quiet_hours: object } };
+  setup_stops: SetupStops;
+};
 
 const search = searchJson as {
   stops_query: string;
@@ -501,6 +506,25 @@ export async function fakeSetup(page: Page, rest: { server?: Awaited<ReturnType<
       following.hasReported() ? { status: 200, headers: cors, json: status() } : { status: 404, headers: cors }
     );
   });
+  // The stops near it, for a guided setup to offer (GET and PUT /api/devices/setup/stops): once there is a location, and
+  // only those just offered can be saved.
+  const savedStops: string[][] = [];
+  let offered: string[] = [];
+  await page.route(`${API}/api/devices/setup/stops`, route => {
+    const request = route.request();
+    const cors = corsFor(request.headers()['origin']);
+    if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    if (request.method() === 'GET') {
+      if (!following.parts().includes('location')) return route.fulfill({ status: 409, headers: cors, json: {} });
+      const { stations, bus_stops: busStops } = fixture.setup_stops;
+      offered = [...stations, ...busStops].map(({ value }) => value.id);
+      return route.fulfill({ status: 200, headers: cors, json: fixture.setup_stops });
+    }
+    const ids = (request.postDataJSON() as SetupStopsSave).stops.map(({ id }) => id);
+    if (ids.some(id => !offered.includes(id))) return route.fulfill({ status: 400, headers: cors, json: {} });
+    savedStops.push(ids);
+    return route.fulfill({ status: 204, headers: cors });
+  });
   /** Whether the phone is back from Spotify, with the kiosk still to take the code. */
   let isBackFromSpotify = false;
   return {
@@ -508,6 +532,8 @@ export async function fakeSetup(page: Page, rest: { server?: Awaited<ReturnType<
     authorizations,
     step,
     status,
+    /** The stops each save had, by their ids. */
+    savedStops,
     phone: {
       ...following.phone,
       /**

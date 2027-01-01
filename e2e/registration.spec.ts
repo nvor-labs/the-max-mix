@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { speaks } from '../server/src/claude/fixtures.ts';
 import { DEVICE_CONFIGS, fakeCountdownServer, fakeOAuthClient, fakeSetup, SPOTIFY_REDIRECT } from './fake-countdown.ts';
+import { fakeGuide, fakeWindow } from './fake-guide.ts';
 import { openPhoneWizard, SETTINGS_SITE, WIZARD_ADDRESS } from './fake-phone.ts';
 import { fakeSignedOutSoloist } from './fake-soloist.ts';
 import { PIXEL } from './fake-spotify.ts';
@@ -92,7 +94,7 @@ async function fakeKioskOAuth(page: Page) {
 
 /** The Pi's Bluetooth while it looks for the phone: `report.pairing` is what the next GET /bluetooth/monitor says. */
 async function fakePhonePairing(page: Page) {
-  const report: { pairing: object } = { pairing: { state: 'idle' } };
+  const report: { pairing: object; phones?: object[] } = { pairing: { state: 'idle' } };
   const asked: string[] = [];
   await page.route('http://127.0.0.1:7341/bluetooth/**', route => {
     const request = route.request();
@@ -413,5 +415,170 @@ test.describe('A new kiosk’s first-time setup', { tag: '@registration' }, () =
     await expect(page.getByRole('tabpanel', { name: 'Dashboard' })).toBeVisible();
     expect(setup.reports).toContainEqual({ finished: true });
     expect(await page.evaluate(() => localStorage.getItem('maxmix.setupDone'))).toBe('1');
+  });
+
+  test('is run by Claude in an order of her own, across every reload, and ends only once all of it is done', async ({
+    page
+  }) => {
+    await page.setViewportSize(size);
+    await page.route('http://127.0.0.1:7341/wifi/status', route =>
+      route.fulfill({ json: { ssid: 'Home', address: 'kiosk.local' } })
+    );
+    const server = await fakePairing(page);
+    await fakeKioskOAuth(page);
+    const rest: { server?: Awaited<ReturnType<typeof fakeCountdownServer>> } = {};
+    const setup = await fakeSetup(page, rest);
+    await fakeSpotifyAccount(page);
+    const bluetooth = await fakePhonePairing(page);
+
+    // What their phone leaves for the kiosk. Its guided pages aren't there to open yet, so the test does their part.
+    const email = 'max.power@example.com';
+    const left = new Set<'email' | 'code'>();
+    const leave = (what: 'email' | 'code') => {
+      left.add(what);
+      setup.phone.leaves(what);
+    };
+    const spotifyWindow = await fakeWindow(page, {
+      left,
+      onSignedIn: () => {
+        setup.phone.comesBackFromSpotify({ code: 'the-code' });
+      },
+      onKey: () => {
+        setup.phone.savesKey();
+      }
+    });
+    const guide = await fakeGuide(
+      page,
+      [
+        [/- account: /, speaks('Scan that.', [], [['show_setup_code']])],
+        [/Done: account\n/, speaks('Where is this?', [], [['ask_phone', { kind: 'location' }]])],
+        // Much too early.
+        [/phone_answered\(location\)/, speaks('All done!', [], [['finish_setup']])],
+        [/^Said\.\nNot finished\..*\n- spotify/, speaks('How do you get about?', ['Tube', 'Bus'])],
+        [/my code is \[hidden\]/, speaks('Not to me. How do you get about?', ['Tube', 'Bus'])],
+        [/<person>\nTube/, speaks('Let me look.', [], [['list_stops']])],
+        [/The screen started again before this was done/, speaks('Where was I.', [], [['list_stops']])],
+        [/1: Kennington/, speaks('Kennington?', ['Kennington', 'Neither'])],
+        [
+          /<person>\nKennington/,
+          speaks('Is your Spotify email the one you signed in with?', ['Yes', 'No'], [['save_stops', { ids: ['1'] }]])
+        ],
+        [
+          /<person>\nYes/,
+          speaks(
+            'One moment.',
+            ['No email came'],
+            [['open_spotify_sign_in'], ['ask_phone', { kind: 'spotify_email_known' }]]
+          )
+        ],
+        [
+          /code_wanted/,
+          speaks('The code, on your phone.', ['No code came'], [['ask_phone', { kind: 'spotify_code' }]])
+        ],
+        [/signed_in\(Max\)/, speaks('Max. Of course.')],
+        [/key_saved/, speaks('Pick it in Spotify.', [], [['show_pick_in_spotify']])],
+        [/speaker_picked/, speaks('Open Bluetooth.', [], [['look_for_phone']])],
+        [/phones_heard\(1: Max’s iPhone\)/, speaks('Is Max’s iPhone yours?', ['Yes', 'No'])],
+        [/<person>\nYes/, speaks('Tap Pair.', [], [['pair_phone', { id: '1' }]])],
+        [/phone_paired/, speaks('Let me check.', [], [['finish_setup']])],
+        [/The setup is finished/, speaks('Off you go.')]
+      ],
+      () => spotifyWindow.read(email)
+    );
+
+    // The clock runs as usual, but for the waits between reads, which are skipped until what is waited for is so.
+    await page.clock.install();
+    const until = (check: () => Promise<void> | void) =>
+      expect(async () => {
+        await page.clock.fastForward(500);
+        await check();
+      }).toPass({ timeout: 15_000 });
+    const says = (words: string) => until(() => expect(page.getByRole('status')).toHaveText(words, { timeout: 100 }));
+    const asks = (kind: string) =>
+      until(() => {
+        expect(setup.status().phone_request?.kind).toBe(kind);
+      });
+    const tap = (name: string) => page.getByRole('button', { name, exact: true }).click();
+
+    await page.goto('/?kiosk=1');
+    await tap('Start');
+    await says('Scan that.');
+    await expect(page.getByRole('img', { name: CODE })).toBeVisible();
+    rest.server = await fakeCountdownServer(page, DEVICE_CONFIGS.owned, { hasAccount: true });
+    server.pair();
+    setup.phone.pair();
+
+    // The location comes before Spotify, and the phone is asked for it. Then she says that she is done, which she isn't.
+    await asks('location');
+    setup.phone.savesLocation({ notice_board: { postcode: 'SE17 2PU', country: 'GB', address: null } });
+    await says('How do you get about?');
+    expect(setup.step()).not.toBe('done');
+    expect(setup.reports.filter(({ finished }) => finished)).toEqual([]);
+
+    // What is typed to her and is none of her business, she never gets.
+    await page.getByRole('textbox').fill('my code is 492 057 and I am at SE17 2PU');
+    await page.getByRole('button', { name: 'Send' }).click();
+    await says('Not to me. How do you get about?');
+
+    // The page loads again while a tool of hers still runs: the conversation goes on, and she looks again.
+    let isHeld = false;
+    await page.route(
+      `${API}/api/devices/setup/stops`,
+      () => {
+        // Never answered: the page goes first.
+        isHeld = true;
+      },
+      { times: 1 }
+    );
+    await tap('Tube');
+    await says('Let me look.');
+    await expect.poll(() => isHeld).toBe(true);
+    await page.reload();
+    await says('Kennington?');
+    await tap('Kennington');
+    await says('Is your Spotify email the one you signed in with?');
+    await expect.poll(() => setup.savedStops).toEqual([['940GZZLUKNG']]);
+
+    // Spotify, in its window, with what their phone leaves for it. The sign-in loads the page again, and the key is read
+    // with nothing shown.
+    await tap('Yes');
+    await asks('spotify_email_known');
+    await until(() => {
+      expect(spotifyWindow.isOpen()).toBe(true);
+    });
+    leave('email');
+    await asks('spotify_code');
+    leave('code');
+    const soloist = await fakeSignedOutSoloist(page);
+    await says('Pick it in Spotify.');
+    await until(() => {
+      expect(spotifyWindow.isOpen()).toBe(false);
+    });
+    await expect(page.getByRole('img', { name: /How to pick/ })).toBeVisible();
+    soloist.signIn();
+
+    // Their phone: she asks whether the one she hears is theirs, and the number is on both.
+    await says('Open Bluetooth.');
+    bluetooth.report.pairing = { state: 'scanning', secondsLeft: 100, nearby: [PHONE] };
+    await says('Is Max’s iPhone yours?');
+    await tap('Yes');
+    await expect.poll(() => bluetooth.asked).toContain('/bluetooth/pair-phone/pick');
+    bluetooth.report.pairing = { state: 'pairing', name: PHONE.name, code: 287_389, isConfirmed: false };
+    await until(() => expect(page.getByRole('group', { name: '287389' })).toBeVisible({ timeout: 100 }));
+    bluetooth.report.pairing = { state: 'paired', phone: PHONE };
+    bluetooth.report.phones = [PHONE];
+
+    // Now it is done, and the server agrees.
+    await says('Off you go.');
+    expect(setup.step()).toBe('done');
+    expect(setup.status().done).toHaveLength(6);
+    await tap('Done');
+    await expect(page.getByRole('tabpanel', { name: 'Dashboard' })).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('maxmix.setupDone'))).toBe('1');
+
+    // Nothing of theirs reached her, in any turn, and a whole setup takes few of the 200 answers a kiosk has a day.
+    expect(guide.left()).toEqual([]);
+    expect(guide.conversation()).not.toMatch(/max\.power|492|2PU|the-code|1C:3C|51\.\d/);
+    expect(guide.turns.length).toBeLessThanOrEqual(25);
   });
 });

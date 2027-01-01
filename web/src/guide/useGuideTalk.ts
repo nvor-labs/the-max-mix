@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useEffectEvent, useReducer, useRef } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { ToolCall, ToolResult } from '../../../shared/src/guide';
 import { askGuide, follow, hasNews, isHerTurn, START } from './talk';
-import type { Talk } from './talk';
+import type { Happened, Talk } from './talk';
 
 /** How long things that happen wait for each other, so that she hears of them in one turn. */
 export const EVENTS_MS = 1000;
@@ -48,7 +48,13 @@ export interface GuideTalk {
  * was refused, and otherwise with whatever happens next, which saves an answer each time.
  */
 export function useGuideTalk(setup: Setup): GuideTalk {
-  const [talk, dispatch] = useReducer(follow, START);
+  const [talk, setTalk] = useState(START);
+  // Where it stands before the page is drawn again too: a turn takes all that has happened until then, and no more.
+  const talkRef = useRef(START);
+  const dispatch = useCallback((happened: Happened) => {
+    talkRef.current = follow(talkRef.current, happened);
+    setTalk(talkRef.current);
+  }, []);
   const isNewRef = useRef(setup.isNew);
   const isGoneRef = useRef(false);
   useEffect(() => {
@@ -62,9 +68,10 @@ export function useGuideTalk(setup: Setup): GuideTalk {
   const isGone = () => isGoneRef.current;
 
   // What a turn goes by is what is so as it is taken, not as it was set off.
-  const tellAll = useEffectEvent(() => ({ ...talk.news, state: setup.describe() }));
+  const tellAll = useEffectEvent(() => ({ ...talkRef.current.news, state: setup.describe() }));
   const run = useEffectEvent((call: ToolCall) => setup.run(call));
   const take = useEffectEvent(async () => {
+    if (!isHerTurn(talkRef.current)) return;
     const news = tellAll();
     dispatch({ type: 'asked' });
     const reply = await askGuide(news, isNewRef.current);
@@ -105,13 +112,13 @@ export function useGuideTalk(setup: Setup): GuideTalk {
     if (!isStalled) return;
     const timer = setTimeout(() => dispatch({ type: 'stalled', missing }), STALLED_MS);
     return () => clearTimeout(timer);
-  }, [isStalled, missing]);
+  }, [isStalled, missing, dispatch]);
 
-  const say = useCallback((words: string) => dispatch({ type: 'said', words }), []);
+  const say = useCallback((words: string) => dispatch({ type: 'said', words }), [dispatch]);
   const tell = useCallback(
     (event: string, { isTheirs = false } = {}) => dispatch({ type: 'event', event, isTheirs }),
-    []
+    [dispatch]
   );
-  const retry = useCallback(() => dispatch({ type: 'retry' }), []);
+  const retry = useCallback(() => dispatch({ type: 'retry' }), [dispatch]);
   return { talk, say, tell, retry };
 }

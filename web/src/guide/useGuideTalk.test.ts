@@ -111,6 +111,17 @@ describe('useGuideTalk', () => {
     expect(result.current.talk.isStuck).toBe(false);
   });
 
+  it('tells her of a thing that happens just as a turn is taken, before the page is drawn again', async () => {
+    const { result } = start();
+    await act(async () => {
+      result.current.tell('signed_in(Max)');
+      // The turn's timer fires first: the page is drawn again only as this ends.
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await wait(EVENTS_MS * 2);
+    expect(turns.flatMap(({ events }) => events)).toEqual(['signed_in(Max)']);
+  });
+
   it('loses nothing while she can’t be reached: what was said, what happened and what came of a tool', async () => {
     replies.push(reply('Look.', [tool('a')]), null, null);
     const { result } = start();
