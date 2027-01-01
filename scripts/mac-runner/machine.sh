@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The part of setup.sh that runs as root in the runner's virtual machine. Its second argument is who sends the jobs, github or
 # gitlab.
-# cspell:ignore nftables redir installdependencies oifname dport daddr sysinit mmin noheadings sshfs virtiofs
+# cspell:ignore nftables redir installdependencies oifname dport daddr sysinit mmin noheadings sshfs virtiofs cosign
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -123,7 +123,13 @@ idle() {
 }
 
 # From GitLab's own apt repository, whose key apt checks each package list against.
+# What GitLab's pipeline uses beyond the image build: cosign, with which a job signs as itself (scripts/ci/sign-wizard.sh).
+gitlab_tools() {
+  command -v cosign > /dev/null || DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends cosign
+}
+
 install_gitlab() {
+  gitlab_tools
   local codename key=/etc/apt/keyrings/gitlab-runner.asc
   codename=$(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release)
   curl --proto =https --proto-redir =https --fail --silent --show-error --location --retry 3 --output "$key" \
@@ -249,6 +255,7 @@ check() {
     expect 'there is a key that lets commits in' ssh-keygen -l -f "$here/allowed_keys.pub"
     expect 'a commit signed by someone else is refused' stranger_refused
     expect "a job's processes end with the job" job_scope
+    expect 'cosign is there, to sign with' cosign version
   fi
   if ((failed)); then
     echo 'Not ready: do not register this machine.' >&2
@@ -271,7 +278,11 @@ register_gitlab() {
 update() {
   disk_tmp
   idle_timer
-  [[ $kind != gitlab ]] || jobs_at_once
+  if [[ $kind == gitlab ]]; then
+    apt-get update -q
+    gitlab_tools
+    jobs_at_once
+  fi
 }
 
 start() {
