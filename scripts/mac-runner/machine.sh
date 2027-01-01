@@ -143,6 +143,11 @@ jobs_at_once() {
   [[ -f $config ]] || return 0
   sed -i "s/^concurrent = .*/concurrent = $JOBS_AT_ONCE/" "$config"
   grep -qx "concurrent = $JOBS_AT_ONCE" "$config"
+  # A runner registered before gitlab-job.sh had its config command, which gives each job a checkout of its own.
+  if ! grep -q '^ *config_exec = ' "$config"; then
+    sed -i "s|^\\( *\\)prepare_exec = .*|\\1config_exec = \"$here/gitlab-job.sh\"\\n\\1config_args = [\"config\"]\\n&|" "$config"
+    grep -q '^ *config_exec = ' "$config"
+  fi
   systemctl restart gitlab-runner
 }
 
@@ -255,6 +260,7 @@ check() {
 register_gitlab() {
   gitlab-runner register --url https://gitlab.com --name "$(hostname)" --executor custom \
     --builds-dir /var/lib/mac-runner/builds --cache-dir /var/lib/mac-runner/cache \
+    --custom-config-exec "$here/gitlab-job.sh" --custom-config-args config \
     --custom-prepare-exec "$here/gitlab-job.sh" --custom-prepare-args prepare --custom-prepare-args "$repository" \
     --custom-run-exec "$here/gitlab-job.sh" --custom-run-args run \
     --custom-cleanup-exec "$here/gitlab-job.sh" --custom-cleanup-args cleanup
