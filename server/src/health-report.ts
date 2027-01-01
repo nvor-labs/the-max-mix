@@ -43,7 +43,6 @@ const KIOSK_UNITS = [
   'kiosk-reset.service',
   'kiosk-restart.service',
   'kiosk-soloist-update.service',
-  'kiosk-ssh-keys.service',
   'kiosk-tailscale-join.service',
   'kiosk-update.service',
   'kiosk-update-nightly.service',

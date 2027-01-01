@@ -55,7 +55,7 @@ describe('checkPersistList', () => {
 describe('checkUnits', () => {
   const rootfs: RootfsUnit[] = [
     { name: 'kiosk.service', scope: 'system', hasInstall: true },
-    { name: 'kiosk-ssh-keys.service', scope: 'system', hasInstall: false },
+    { name: 'kiosk-reset.service', scope: 'system', hasInstall: false },
     { name: 'kiosk-server.service', scope: 'user', hasInstall: true }
   ];
 
@@ -71,14 +71,14 @@ describe('checkUnits', () => {
   it('flags a bad action or name, a repeat and the wrong scope', () => {
     expect(
       checkUnits(
-        'start kiosk.service\nenable kiosk.service\nenable kiosk-server.service\nenable kiosk-ssh-keys.service\nenable foo\n',
+        'start kiosk.service\nenable kiosk.service\nenable kiosk-server.service\nenable kiosk-reset.service\nenable foo\n',
         rootfs
       )
     ).toEqual([
       'line 1: the action is enable, enable-global, mask, not "start"',
       'line 2: kiosk.service is already on line 1',
       'line 3: kiosk-server.service is a user unit, so its action is enable-global',
-      'line 4: kiosk-ssh-keys.service has no [Install] section, so it cannot be enabled',
+      'line 4: kiosk-reset.service has no [Install] section, so it cannot be enabled',
       'line 5: "foo" is not a unit name'
     ]);
   });
