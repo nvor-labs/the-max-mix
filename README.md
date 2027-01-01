@@ -22,6 +22,7 @@ resolution, shape or way round, so long as it is tablet-sized; phone and desktop
 - [Spotify configuration](#spotify-configuration)
 - [Sonos](#sonos)
 - [Raspberry Pi kiosk](#raspberry-pi-kiosk)
+- [Map data](#map-data)
 
 ## What works
 
@@ -401,3 +402,9 @@ they reach the kiosk's journal. All polling and the controls hold off until it p
 References: [Raspberry Pi kiosk guide](https://www.raspberrypi.com/tutorials/how-to-use-a-raspberry-pi-in-kiosk-mode/),
 [Spotify redirect requirements](https://developer.spotify.com/documentation/web-api/concepts/redirect_uri),
 [Spotify Soloist](https://developer.spotify.com/documentation/soloist).
+
+## Map data
+
+The map of Oslo which the tests draw (`web/src/test/fixtures/oslo-0184.pmtiles`) is cut from
+[Protomaps](https://protomaps.com)' basemap. Its data is © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright),
+under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/), not this repository's MIT licence.
