@@ -2,6 +2,7 @@
 #
 #   prepare ─┬─ web ────┬─ bundle ─┬─ check-promoted
 #            ├─ base ───┘          ├─ cards
+#            │                     ├─ signed (a protected tag only)
 #            └─ wizard ────────────┴─ compare (a beta tag only)
 #
 # The bundle is built as soon as the web app and the base layer are there, without waiting for the wizard.
@@ -85,6 +86,30 @@ cards:
   needs: [bundle]
   variables:
     GIT_SUBMODULE_STRATEGY: none
+
+# The same bundle once more, signed with the real key as a release's is, and checked against the keyring the Pis
+# have. It stays in the pipeline's folder and goes with it. The key comes from OpenBao, which lets this job in on its
+# GitLab id token and only for a protected tag v* on a self-hosted runner (cloud-stack's openbao/roles.json), so no
+# other job has the token and GitLab holds no secret. After bundle, whose place on the disk it takes in turn.
+signed:
+  stage: check
+  needs: [web, bundle]
+  rules:
+    - if: $CI_COMMIT_TAG && $CI_COMMIT_REF_PROTECTED == "true"
+  resource_group: image
+  variables:
+    GIT_SUBMODULE_STRATEGY: none
+  id_tokens:
+    OPENBAO_ID_TOKEN:
+      aud: https://openbao.vorkinn.org
+  script:
+    - mkdir -p "$WORK/signed"
+    - |
+      key=$(scripts/ci/openbao-key.sh gitlab-the-max-mix)
+      unset OPENBAO_ID_TOKEN
+      PUBLISH=true RAUC_SIGNING_KEY_B64=$key scripts/ci/build-bundle.sh "$WORK/base/base.tar.zst" artefacts.tar.zst \
+        "$CI_COMMIT_TAG" "$WORK/signed"
+    - scripts/ci/check-signed.sh "$WORK/signed/out"
 
 # Waits for GitHub's release of the same tag and compares. It may fail without failing the pipeline: it is there to be
 # read.
