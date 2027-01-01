@@ -93,7 +93,7 @@ describe('hideSecrets', () => {
       'It says [hidden], or [hidden], or [hidden], or [hidden]!'
     );
     expect(hideSecrets('I live at se17 2pu or N1C4AG')).toBe('I live at se17 [hidden] or N1C [hidden]');
-    const fine = 'The 12, 148 and N68 from Stop K, 10 minutes to E1. ZIP 10036, postnummer 0184';
+    const fine = 'The 12, 148 and N68 from Stop K, 10 minutes to E1. ZIP 10036, code 0184';
     expect(hideSecrets(fine)).toBe(fine);
     expect(hideSecrets('max@example.com')).toBe('[hidden]');
   });

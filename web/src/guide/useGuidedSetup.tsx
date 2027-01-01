@@ -271,10 +271,10 @@ export function useGuidedSetup({
   }, [isObsolete]);
 
   // With its key the kiosk's player starts, and signs in once they have picked the kiosk in Spotify.
-  const isPickable = isSignedIn && hasKey && !isPicked;
+  const isWaitingForPick = isSignedIn && hasKey && !isPicked;
   useEffect(() => {
-    if (isPickable) void tellSoloistPerson();
-  }, [isPickable]);
+    if (isWaitingForPick) void tellSoloistPerson();
+  }, [isWaitingForPick]);
 
   // The place they gave, for the tablet to open with.
   useEffect(() => {
@@ -298,7 +298,7 @@ export function useGuidedSetup({
           }}
         />
       )}
-      {isPickable && (
+      {isWaitingForPick && (
         <SoloistRunner onSignedIn={() => void report({ soloist_device: BRAND_NAME, soloist_signed_in: true })} />
       )}
     </>

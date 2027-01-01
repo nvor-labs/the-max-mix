@@ -43,7 +43,7 @@ export function hideKeys(text: string): string {
 /** A code as people write one: six digits or more, whole, in two threes, or one by one. */
 const CODE = /(?<!\d)(?:\d{6,}|\d{3}[ -]\d{3}|(?:\d[ -]){5}\d)(?!\d)/g;
 /** A UK postcode: the half that says the area, which several thousand homes share, and the half that says the street. */
-const UK_POSTCODE = /\b([a-z]{1,2}\d[a-z\d]?) ?\d[abd-hjlnp-uw-z]{2}\b/gi;
+const UK_POSTCODE = /\b([a-z]{1,2}\d[a-z\d]?) ?\d[a-z]{2}\b/gi;
 
 /** Hides what hideKeys does, and any code and the street half of a UK postcode: for all that Claude is told. */
 export const hideSecrets = (text: string): string =>

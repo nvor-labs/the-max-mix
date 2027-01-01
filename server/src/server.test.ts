@@ -722,7 +722,7 @@ describe('POST /claude/turn', () => {
   it('passes on what the app tells her, and answers what she says and wants done', async () => {
     const { deps, claudeTurns } = fakes();
     const base = await start(deps);
-    const results = [{ id: 'toolu_1', text: 'It is open.', isRefused: false }];
+    const results = [{ id: 'call_1', text: 'It is open.', isRefused: false }];
     const news = { said: ' Hi ', events: ['key_saved'], check: 'location', results, state: 'done: account' };
     const response = await post(base, '/claude/turn', { body: { ...device, start: true, ...news } });
     expect(response.status).toBe(200);
@@ -751,7 +751,7 @@ describe('POST /claude/turn', () => {
       { state: undefined },
       { events: 'key_saved' },
       { events: [5] },
-      { results: [{ id: 'toolu_1' }] },
+      { results: [{ id: 'call_1' }] },
       { results: [null] },
       { start: 'yes' },
       { server: 'https://evil.example' },

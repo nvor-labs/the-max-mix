@@ -10,7 +10,7 @@ export type Wanted = { [Name in keyof GuideTools]: [name: Name, input?: GuideToo
 
 const call = (name: string, input: object): ContentBlock => ({
   type: 'tool_use',
-  id: `toolu_${crypto.randomUUID()}`,
+  id: `call_${crypto.randomUUID()}`,
   name,
   input,
   caller: { type: 'direct' }
