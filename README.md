@@ -317,6 +317,7 @@ start, and the kiosk's settings can rotate or scale it. With no connection, the 
 list at `https://github.com/nvor-labs/the-max-mix/releases/download/flash-image/the-max-mix.rpi-imager-manifest` and power
 on. Imager's device list there names each Pi with each screen it goes with; choosing the screen gives the card that
 screen's own boot settings ([image/README.md](image/README.md#the-pis-own-settings)). A card flashed again starts as a new kiosk: its first boot formats the data partition, which Imager leaves as it was.
+To sign in to the Pi over SSH, give Imager your public key: it goes to the `nikolai` account, whatever user name you type there, and the image has no key of its own.
 
 **The whole OS is one image**, built from [`image/`](image/README.md): the packages, the files over the root file
 system, the systemd units, the accounts, the boot settings, the web app and the kiosk server. The root file system

@@ -38,10 +38,9 @@ enable systemd-timesyncd.service
 mask systemd-rfkill.service
 mask systemd-rfkill.socket
 
-# Maintenance over SSH (KIOSK_SSH and KIOSK_TAILSCALE in kiosk.env turn them off), and nikolai's keys from GitHub
+# Maintenance over SSH (KIOSK_SSH and KIOSK_TAILSCALE in kiosk.env turn them off)
 enable ssh.service
 enable tailscaled.service
-enable kiosk-ssh-keys.timer
 
 # wayvnc's package enables a VNC server of its own, which listens on every network and signs in with an account's
 # password. The kiosk has neither use for it nor a password: wayvnc runs for as long as an SSH session wants it
