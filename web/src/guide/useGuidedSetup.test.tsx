@@ -481,7 +481,7 @@ describe('what she is told', () => {
     await wait(100);
     const [refusal, list] = turns[1]?.results ?? [];
     expect(refusal).toMatchObject({ isRefused: true });
-    expect(list?.text).toBe('Near Southwark (SE17):\n1: Kennington, Underground • Northern, 1062 m away');
+    expect(list?.text).toBe('Near Southwark (SE17):\n1: Kennington, Underground • Northern, about 1100 m away');
     expect(saveStops).toHaveBeenCalledExactlyOnceWith([value]);
   });
 

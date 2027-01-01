@@ -55,9 +55,6 @@ export async function fakeGuide(page: Page, script: Cue[], readWindow: () => Pag
   };
 }
 
-/** What Spotify's page in the window waits for, `in` once it has signed them in. */
-type Login = 'email' | 'code' | 'in';
-
 /**
  * The window over the page (server/src/popup.ts) on Spotify's sign-in. The Pi types what their phone has left
  * (`left`) as soon as the page has a box for it, and the last of that signs them in (`onSignedIn`). The Soloist key is
@@ -65,10 +62,11 @@ type Login = 'email' | 'code' | 'in';
  */
 export async function fakeWindow(
   page: Page,
-  { left, onSignedIn, onKey }: { left: ReadonlySet<Login>; onSignedIn: () => void; onKey: () => void }
+  { left, onSignedIn, onKey }: { left: ReadonlySet<string>; onSignedIn: () => void; onKey: () => void }
 ) {
   let isOpen = false;
-  let login: Login = 'email';
+  // What Spotify's page waits for, `in` once it has signed them in.
+  let login: 'email' | 'code' | 'in' = 'email';
   await page.route(`${PI}/popup**`, route => route.fulfill({ status: 404 }));
   await page.route(`${PI}/popup/**`, route => {
     const { pathname } = new URL(route.request().url());

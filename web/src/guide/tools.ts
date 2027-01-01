@@ -128,6 +128,9 @@ function showPick({ done, show }: Desk): Outcome {
   };
 }
 
+/** Roughly, as how far it is from several stops to the metre would say where they live. */
+const roughly = (metres: number) => `about ${Math.max(Math.round(metres / 100), 1) * 100} m away`;
+
 async function listStops({ done, stops }: Desk): Promise<Outcome> {
   if (!done.includes('location')) return refused('The tablet does not know where it is yet (ask_phone, location).');
   const near = await stopsNearby();
@@ -137,7 +140,7 @@ async function listStops({ done, stops }: Desk): Promise<Outcome> {
   for (const [index, { value }] of found.entries()) stops.set(String(index + 1), value);
   const place = near.area === null ? near.postcode_area : `${near.area} (${near.postcode_area})`;
   const lines = found.map(
-    ({ name, subtitle, distance }, index) => `${index + 1}: ${name}, ${subtitle}, ${distance} m away`
+    ({ name, subtitle, distance }, index) => `${index + 1}: ${name}, ${subtitle}, ${roughly(distance)}`
   );
   return news(lines.length > 0 ? [`Near ${place}:`, ...lines].join('\n') : `There are no stops near ${place}.`);
 }

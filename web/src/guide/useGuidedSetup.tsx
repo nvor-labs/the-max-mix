@@ -21,7 +21,7 @@ import { useGuideTalk } from './useGuideTalk';
 import type { GuideTalk } from './useGuideTalk';
 
 /** How long the server has to say where the setup stands before Claude is asked all the same, and so found missing. */
-export const STATUS_WAIT_MS = 15_000;
+const STATUS_WAIT_MS = 15_000;
 
 const activePerson = () => peopleOnKiosk().find(person => person.active);
 

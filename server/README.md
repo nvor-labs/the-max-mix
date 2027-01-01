@@ -193,17 +193,23 @@ With **Keep my setup for testing** ticked in the debug console, the Pi keeps a c
 
 On a kiosk whose debug console has **Set up with Claude** ticked, Claude runs the setup once the kiosk is on a network, in
 a wizard of its own (`web/src/components/setup/GuidedWizard.tsx`): a character with a speech bubble, up to three answers
-to tap, a box to type in, and the one thing that is open, such as the QR code. The Pi's side is in `src/claude/`, and what
-Claude is told to do and how it talks is in [brief.md](src/claude/brief.md). When Claude can't be reached the screen says
-so and offers to try again. The character is a plain shape for now (`GuidedCharacter.tsx`).
+to tap, a box to type in, and the one thing that is open, such as the QR code. There are no steps: Claude is told what has
+to be true at the end and what depends on what ([job.md](src/claude/job.md)), and who she is, which can be changed apart
+from it ([character.md](src/claude/character.md)). When she can't be reached the screen says so and offers to try again. The character is a plain shape for now (`GuidedCharacter.tsx`).
 
-- **The screen** (`page.ts`). Chromium's DevTools port (9222, on 127.0.0.1) gives the open page's accessibility tree,
-  which becomes a few lines of text. What is typed into a box, the query of the page's address, email addresses,
-  anything set as code and anything that looks like a key are left out.
+- **The tools** (`tools.ts`, and `web/src/guide/`). Claude has a tool for each thing the kiosk can do, such as opening
+  Spotify's sign-in or asking the owner's phone for something. The app runs them, and refuses one whose turn hasn't come,
+  saying what has to come first. Each answers with what is true now; what takes a person's time comes later as an event.
+- **The check.** The setup finishes only when countdown-server and the kiosk, both asked again, agree that every part is
+  done. Otherwise Claude is told what is missing and goes on. She is told so too when she leaves it with something missing
+  and nothing under way, twice at most before the person does something; after that the screen says it.
+- **What she never gets** (`page.ts`). She reads the window below as text, from its page's accessibility tree, and what
+  the person types. What is typed into a box there, the query of the page's address, email addresses, the
+  street half of a UK postcode, positions, codes and anything that looks like a key are left out of all she is told.
 - **The window** (`popup.ts`). Spotify's pages will not open inside another page, so on the Spotify chapter the app has
   the Pi open its sign-in in a window over the setup: a second Chromium, with no tabs or menu, a DevTools port of its own (9223)
   and a profile that is deleted when it closes, so nobody's sign-in stays on the kiosk. It opens the page a phone is
-  handed otherwise, then, still signed in, Spotify's page for the Soloist key, and nothing else. Claude is shown what is in it beside the screen, each time its page changes. labwc
+  handed otherwise, then, still signed in, Spotify's page for the Soloist key, and nothing else. labwc
   gives it its place, a title bar and a cross ([rc.xml](../image/rootfs/etc/the-max-mix/labwc/rc.xml)), and squeekboard, a
   keyboard for any window, runs while it is open. Its pages keep the screen on, as the app does. It closes once the kiosk
   has its Soloist key, at the cross, or half a minute after the app last asked after it.
@@ -216,9 +222,11 @@ so and offers to try again. The character is a plain shape for now (`GuidedChara
   key there, in the page's "Your API key" section or as copied by its own Copy button, and save it on countdown-server
   as the kiosk. Spotify names no format for a key, so any whole one is taken; one shown in part is not, which the journal
   says once. The clipboard is never read. The key is not answered to the app, logged or shown to Claude.
-- **The conversation** (`guide.ts`). Each `POST /claude/turn` sends the brief, the conversation so far, the screen as it
-  is now and what the person tapped or typed to the Claude API, and answers what Claude says and up to three answers to tap. `"start": true` begins a new one; it
-  is kept in memory only.
+- **The conversation** (`guide.ts`). Each `POST /claude/turn` sends the Claude API the brief, the tools, the conversation
+  so far and the news: how the setup stands, what the person tapped or typed, what happened, and what came of the tools
+  she wanted last. It answers what she says, up to three answers to tap, and the tools the app is to run. It is kept in
+  memory only, and goes on across the page's reloads; `"start": true` begins a new one. A whole setup takes about 20 of
+  the 200 answers countdown-server gives a kiosk a day.
 - **The key.** No kiosk has one. The call goes to countdown-server (`/api/devices/claude`) with the kiosk's own token or
   device secret, which the app passes along, and countdown-server passes it on to Claude with its key. The request
   answers 409 while countdown-server does not know the kiosk yet, and the app asks again.
@@ -395,7 +403,7 @@ with what Spotify, a lyrics source or a URL says.
 | `POST /test-setup/save`                | Keeps the app's part, `{"people", "devices"}`, and collects the Pi's                                          |
 | `POST /test-setup/restore`             | Puts back the Pi's part (404: nothing kept)                                                                   |
 | `POST /test-setup/done`                | The app has everything: the restore is over                                                                   |
-| `POST /claude/turn`                    | What Claude says next in the setup: `{"say", "chips"}` ([The setup's guide](#the-setups-guide))               |
+| `POST /claude/turn`                    | What Claude says next in the setup: `{"say", "chips", "tools"}` ([The setup's guide](#the-setups-guide))      |
 | `POST /popup/open`                     | Opens a Spotify sign-in or the Soloist key's page, `{"url"}`, in a window over the app (400: any other page)  |
 | `POST /popup/close`                    | Closes that window                                                                                            |
 | `POST /popup/soloist-key`              | Saves the Soloist key it shows on countdown-server: `{"key"}` is `"saved"`, `"none"` or `"failed"`            |

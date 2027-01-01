@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Locator, Page } from '@playwright/test';
+import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { speaks } from '../server/src/claude/fixtures.ts';
 import { DEVICE_CONFIGS, fakeCountdownServer, fakeOAuthClient, fakeSetup, SPOTIFY_REDIRECT } from './fake-countdown.ts';
 import { fakeGuide, fakeWindow } from './fake-guide.ts';
@@ -182,6 +182,22 @@ async function pairPhone(
 
 type Shot = (name: string) => Promise<void>;
 
+/**
+ * The owner's phone, which goes through its half of the setup (web/src/wizard) beside the kiosk: a page of a phone's size
+ * on the settings site. It can say where it is, and stays open at the end, where the wizard closes a page the browser
+ * lets it close.
+ */
+async function newPhone(context: BrowserContext): Promise<Page> {
+  const phone = await context.newPage();
+  await phone.setViewportSize({ width: 390, height: 844 });
+  await phone.addInitScript(() => {
+    Object.defineProperty(globalThis, 'close', { value: () => 'stays open' });
+  });
+  await context.grantPermissions(['geolocation'], { origin: SETTINGS_SITE });
+  await context.setGeolocation(WALWORTH);
+  return phone;
+}
+
 test.describe('A new kiosk’s first-time setup', { tag: '@registration' }, () => {
   // A kiosk that has never registered (the other tests start set up: see playwright.config.ts).
   test.use({ storageState: { cookies: [], origins: [] } });
@@ -212,16 +228,7 @@ test.describe('A new kiosk’s first-time setup', { tag: '@registration' }, () =
         contentType: 'image/png'
       });
     };
-    // The owner's phone, which goes through its half of the setup (web/src/wizard) beside the kiosk: a page of a
-    // phone's size on the settings site. It can say where it is, and stays open at the end, where the wizard closes
-    // a page the browser lets it close.
-    const phone = await context.newPage();
-    await phone.setViewportSize({ width: 390, height: 844 });
-    await phone.addInitScript(() => {
-      Object.defineProperty(globalThis, 'close', { value: () => 'stays open' });
-    });
-    await context.grantPermissions(['geolocation'], { origin: SETTINGS_SITE });
-    await context.setGeolocation(WALWORTH);
+    const phone = await newPhone(context);
     const phoneShot: Shot = async name => {
       await testInfo.attach(`setup-phone-${name}`, { body: await phone.screenshot(), contentType: 'image/png' });
     };
@@ -418,9 +425,11 @@ test.describe('A new kiosk’s first-time setup', { tag: '@registration' }, () =
   });
 
   test('is run by Claude in an order of her own, across every reload, and ends only once all of it is done', async ({
-    page
+    page,
+    context
   }) => {
     await page.setViewportSize(size);
+    const phone = await newPhone(context);
     await page.route('http://127.0.0.1:7341/wifi/status', route =>
       route.fulfill({ json: { ssid: 'Home', address: 'kiosk.local' } })
     );
@@ -431,15 +440,9 @@ test.describe('A new kiosk’s first-time setup', { tag: '@registration' }, () =
     await fakeSpotifyAccount(page);
     const bluetooth = await fakePhonePairing(page);
 
-    // What their phone leaves for the kiosk. Its guided pages aren't there to open yet, so the test does their part.
     const email = 'max.power@example.com';
-    const left = new Set<'email' | 'code'>();
-    const leave = (what: 'email' | 'code') => {
-      left.add(what);
-      setup.phone.leaves(what);
-    };
     const spotifyWindow = await fakeWindow(page, {
-      left,
+      left: setup.left,
       onSignedIn: () => {
         setup.phone.comesBackFromSpotify({ code: 'the-code' });
       },
@@ -494,10 +497,6 @@ test.describe('A new kiosk’s first-time setup', { tag: '@registration' }, () =
         await check();
       }).toPass({ timeout: 15_000 });
     const says = (words: string) => until(() => expect(page.getByRole('status')).toHaveText(words, { timeout: 100 }));
-    const asks = (kind: string) =>
-      until(() => {
-        expect(setup.status().phone_request?.kind).toBe(kind);
-      });
     const tap = (name: string) => page.getByRole('button', { name, exact: true }).click();
 
     await page.goto('/?kiosk=1');
@@ -507,10 +506,12 @@ test.describe('A new kiosk’s first-time setup', { tag: '@registration' }, () =
     rest.server = await fakeCountdownServer(page, DEVICE_CONFIGS.owned, { hasAccount: true });
     server.pair();
     setup.phone.pair();
+    const asked = await openPhoneWizard(phone, setup);
 
     // The location comes before Spotify, and the phone is asked for it. Then she says that she is done, which she isn't.
-    await asks('location');
-    setup.phone.savesLocation({ notice_board: { postcode: 'SE17 2PU', country: 'GB', address: null } });
+    await says('Where is this?');
+    await phone.getByRole('button', { name: 'Share my location' }).click();
+    await expect(phone.getByRole('status')).toHaveText('Location saved');
     await says('How do you get about?');
     expect(setup.step()).not.toBe('done');
     expect(setup.reports.filter(({ finished }) => finished)).toEqual([]);
@@ -539,17 +540,18 @@ test.describe('A new kiosk’s first-time setup', { tag: '@registration' }, () =
     await says('Is your Spotify email the one you signed in with?');
     await expect.poll(() => setup.savedStops).toEqual([['940GZZLUKNG']]);
 
-    // Spotify, in its window, with what their phone leaves for it. The sign-in loads the page again, and the key is read
-    // with nothing shown.
+    // Spotify, in its window, with what their phone leaves for it: the email by itself, and the code they type. The
+    // sign-in loads the page again, and the key is read with nothing shown.
+    await expect(phone.getByRole('status')).toHaveText('Look at the touchscreen');
     await tap('Yes');
-    await asks('spotify_email_known');
     await until(() => {
       expect(spotifyWindow.isOpen()).toBe(true);
     });
-    leave('email');
-    await asks('spotify_code');
-    leave('code');
+    await says('The code, on your phone.');
+    expect(asked).toContain('/spotify/login-email');
     const soloist = await fakeSignedOutSoloist(page);
+    await phone.getByLabel('Code').fill('604318');
+    await expect(phone.getByRole('status')).toHaveText('Got the code');
     await says('Pick it in Spotify.');
     await until(() => {
       expect(spotifyWindow.isOpen()).toBe(false);
@@ -572,13 +574,14 @@ test.describe('A new kiosk’s first-time setup', { tag: '@registration' }, () =
     await says('Off you go.');
     expect(setup.step()).toBe('done');
     expect(setup.status().done).toHaveLength(6);
+    await expect(phone.getByRole('heading', { name: 'All set' })).toBeVisible();
     await tap('Done');
     await expect(page.getByRole('tabpanel', { name: 'Dashboard' })).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem('maxmix.setupDone'))).toBe('1');
 
     // Nothing of theirs reached her, in any turn, and a whole setup takes few of the 200 answers a kiosk has a day.
     expect(guide.left()).toEqual([]);
-    expect(guide.conversation()).not.toMatch(/max\.power|492|2PU|the-code|1C:3C|51\.\d/);
+    expect(guide.conversation()).not.toMatch(/max\.power|ada@|492|604318|2PU|the-code|1C:3C|51\.\d/);
     expect(guide.turns.length).toBeLessThanOrEqual(25);
   });
 });

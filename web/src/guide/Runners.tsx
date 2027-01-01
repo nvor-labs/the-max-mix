@@ -10,9 +10,9 @@ import type { WindowPage } from '../utils/kioskWindow';
 import type { GuideTalk } from './useGuideTalk';
 
 /** How long a page in Spotify's window has to stay before it counts as one they were taken to. */
-export const PAGE_SETTLES_MS = 3000;
+const PAGE_SETTLES_MS = 3000;
 /** How long phones are listened for before she hears of those found, so that she hears of them together. */
-export const PHONES_SETTLE_MS = 3000;
+const PHONES_SETTLE_MS = 3000;
 
 type Tell = GuideTalk['tell'];
 /** What happened because the person did something. */

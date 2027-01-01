@@ -12,10 +12,10 @@ import { KIOSK_SERVICE } from '../utils/kioskService';
  */
 export const MAX_TURNS_ALONE = 6;
 /** How often in a row she is told that something is still missing, before the screen says it itself. */
-export const MAX_CHECKS = 2;
+const MAX_CHECKS = 2;
 
 /** What she is told in a turn, but for how things stand, which is read as it is taken. */
-export type News = Omit<GuideNews, 'state'>;
+type News = Omit<GuideNews, 'state'>;
 
 const NOTHING: News = { said: null, events: [], check: null, results: [] };
 

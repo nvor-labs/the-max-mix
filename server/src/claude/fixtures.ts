@@ -8,9 +8,10 @@ type Answer = Pick<Message, 'content' | 'stop_reason'>;
 /** A tool she wants, by its name and what she gives it. */
 export type Wanted = { [Name in keyof GuideTools]: [name: Name, input?: GuideTools[Name]] }[keyof GuideTools];
 
+/** Its id has no digits, so that it can't look like a code, which the tests make sure she never gets. */
 const call = (name: string, input: object): ContentBlock => ({
   type: 'tool_use',
-  id: `call_${crypto.randomUUID()}`,
+  id: `call_${crypto.randomUUID().replaceAll(/\d/g, '')}`,
   name,
   input,
   caller: { type: 'direct' }
