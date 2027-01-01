@@ -2,7 +2,6 @@ node_modules
 .eslintcache
 dist
 dist-wizard
-.env
 .DS_Store
 *.log
 .idea/
@@ -11,3 +10,10 @@ playwright-report
 test-results
 # The visual tests' failed and new screenshots (vitest.config.ts).
 .vitest
+# Secrets: settings with tokens in them, and private keys. The keyring is the public certificate the Pis check updates
+# against.
+.env
+.env.*
+*.pem
+*.key
+!image/rootfs/etc/rauc/keyring.pem
