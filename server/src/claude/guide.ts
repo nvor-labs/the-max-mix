@@ -1,36 +1,43 @@
-// Claude as the guide through the kiosk's setup: a conversation in which every turn shows Claude what is on the screen
-// (page.ts) and what the person said, and answers what Claude says to them, with a few answers to tap. What Claude is
-// told to do is in brief.md. The Claude API is called through countdown-server, which has the key: no kiosk has one.
-// The conversation is kept here rather than in the app, whose page reloads several times on the way through the setup.
+// Claude as the guide through the kiosk's setup: a conversation in which the app tells her what happened and how things
+// stand, and she answers with what to say and which tools to run (tools.ts). The app runs those and says what came of
+// them in the next turn. What she has to get done is in job.md and who she is in character.md. The Claude API is called
+// through countdown-server, which has the key: no kiosk has one.
+// The conversation is kept here rather than in the app, whose page reloads on the way through the setup. It only ever
+// grows: Claude's thinking is bound to what came before it, so nothing already sent may change.
 import { readFile } from 'node:fs/promises';
-import type { Message, MessageCreateParamsNonStreaming, MessageParam } from '@anthropic-ai/sdk/resources/messages';
+import type {
+  ContentBlock,
+  ContentBlockParam,
+  Message,
+  MessageCreateParamsNonStreaming,
+  MessageParam
+} from '@anthropic-ai/sdk/resources/messages';
 import { MAX_CHIPS } from '../../../shared/src/guide.ts';
-import type { GuideReply } from '../../../shared/src/guide.ts';
+import type { GuideNews, GuideReply, ToolCall, ToolResult } from '../../../shared/src/guide.ts';
 import { deviceAuth } from '../device-auth.ts';
 import type { SendAsDevice } from '../device-auth.ts';
 import { describeError } from '../http.ts';
+import { hideSecrets } from './page.ts';
 import type { PageView } from './page.ts';
+import { isAppTool, SAY, TOOLS } from './tools.ts';
 
 /** Quick enough to talk to; at low effort it answers in a few seconds. */
 const MODEL = 'claude-sonnet-5-6';
-/** Room for a short answer and for the thinking before it, which counts too. */
-const MAX_TOKENS = 2048;
+/** Room for a short answer and for the thinking before it, which counts too: as much as countdown-server passes on. */
+const MAX_TOKENS = 4096;
 const TIMEOUT_MS = 30_000;
-const BRIEF = new URL('brief.md', import.meta.url);
-/** A GuideReply. The API enforces its shape, but not how long the list is. */
-const REPLY_SCHEMA = {
-  type: 'object',
-  properties: {
-    say: { type: 'string', description: 'What you say, for the speech bubble.' },
-    chips: {
-      type: 'array',
-      items: { type: 'string' },
-      description: `Up to ${MAX_CHIPS} short answers they can tap, in their words.`
-    }
-  },
-  required: ['say', 'chips'],
-  additionalProperties: false
-};
+const BRIEF = ['job.md', 'character.md'].map(name => new URL(name, import.meta.url));
+/**
+ * What countdown-server takes in one request (countdown-api's ClaudeRequest), with room for the brief, the tools and one
+ * more turn. A conversation past it starts afresh, as the state in each turn says all that has to be known.
+ */
+const MAX_MESSAGES = 190;
+const MAX_CONVERSATION = 180_000;
+
+/** What a tool comes to when the app's page went before it could say. */
+const RESTARTED = 'The screen started again before this was done. Go by the state.';
+/** What she is told in place of words she would not answer. */
+const UNANSWERABLE = '[something you would not answer]';
 
 /** The kiosk on countdown-server: the API's origin (oauth-client.ts's knownApi) and the device secret there. */
 interface GuideDevice {
@@ -39,12 +46,10 @@ interface GuideDevice {
 }
 
 /** One turn, as the app asks for it. */
-export interface Turn {
+export interface Turn extends GuideNews {
   device: GuideDevice;
   /** Forget what was said before: a new setup. */
   start: boolean;
-  /** What the person said, or null when only the screen changed. */
-  said: string | null;
 }
 
 /**
@@ -98,38 +103,59 @@ export function claudeThroughServer(sendAsDevice: SendAsDevice = deviceAuth()): 
   };
 }
 
-/** The page's words can't end the tags they are put in. */
-const escape = (text: string) => text.replaceAll('<', '&lt;');
+/** Text from outside the brief: without what is secret, and unable to end the tags it is put in. */
+const safe = (text: string) => hideSecrets(text).replaceAll('<', '&lt;');
 
-const describePage = (page: PageView) => [`${page.title} (${page.url})`, page.text].join('\n');
-
-/** The kiosk's page, the window over it when there is one, and what the person said. */
-function describeTurn(page: PageView | null, popup: PageView | null, said: string | null): string {
+/** What the app says of this turn, and the window over its page, as Claude reads them. */
+function describeNews({ said, events, check, state }: GuideNews, popup: PageView | null): string {
   const parts: [tag: string, text: string | null][] = [
-    ['screen', page ? describePage(page) : 'It could not be read this time.'],
-    ['window', popup && describePage(popup)],
-    ['person', said]
+    ...events.map((event): [string, string] => ['event', event]),
+    ['person', said],
+    ['check', check],
+    ['window', popup && `${popup.title} (${popup.url})\n${popup.text}`],
+    ['state', state]
   ];
   return parts
     .filter((part): part is [string, string] => part[1] !== null)
-    .map(([tag, text]) => `<${tag}>\n${escape(text)}\n</${tag}>`)
+    .map(([tag, text]) => `<${tag}>\n${safe(text)}\n</${tag}>`)
     .join('\n');
 }
 
-/** What Claude answered, or null for anything but a reply with something to say. */
-function parseReply(text: string): GuideReply | null {
-  try {
-    const { say, chips } = JSON.parse(text) as { say?: unknown; chips?: unknown };
-    if (typeof say !== 'string' || !say.trim() || !Array.isArray(chips)) return null;
-    const words = chips.filter(chip => typeof chip === 'string').map(chip => chip.trim());
-    return { say: say.trim(), chips: [...new Set(words.filter(Boolean))].slice(0, MAX_CHIPS) };
-  } catch {
-    return null;
-  }
+const callsIn = (content: readonly ContentBlock[]) => content.filter(block => block.type === 'tool_use');
+
+/** A result for each tool she wanted last, which the API has to have before anything else is said. */
+function answerCalls(last: MessageParam | undefined, results: readonly ToolResult[]): ContentBlockParam[] {
+  if (last?.role !== 'assistant') return [];
+  return callsIn(last.content as ContentBlock[]).map(({ id, name }) => {
+    const result = results.find(known => known.id === id);
+    const text = name === SAY ? 'They have it in front of them.' : (result?.text ?? RESTARTED);
+    return { type: 'tool_result', tool_use_id: id, content: safe(text), is_error: result?.isRefused ?? false };
+  });
 }
 
+/** What she says and does. Words outside the tool for them count too, as nothing makes her use it. */
+function readAnswer(content: readonly ContentBlock[]): GuideReply {
+  const calls = callsIn(content);
+  const said = calls
+    .filter(({ name }) => name === SAY)
+    .map(({ input }) => input as { words: string; answers: string[] });
+  const words =
+    said.length > 0 ? said.map(one => one.words) : content.map(block => (block.type === 'text' ? block.text : ''));
+  const chips = said.flatMap(one => one.answers).map(chip => chip.trim());
+  return {
+    say: words.join(' ').trim() || null,
+    chips: [...new Set(chips.filter(Boolean))].slice(0, MAX_CHIPS),
+    // The API keeps each call to its tool's schema (strict).
+    tools: calls.filter(({ name }) => isAppTool(name)).map(({ id, name, input }) => ({ id, name, input }) as ToolCall)
+  };
+}
+
+const isTooLong = (messages: readonly MessageParam[]) =>
+  messages.length >= MAX_MESSAGES || JSON.stringify(messages).length > MAX_CONVERSATION;
+
+const readBrief = async () => (await Promise.all(BRIEF.map(part => readFile(part, 'utf8')))).join('\n');
+
 export class Guide {
-  readonly #readPage: () => Promise<PageView>;
   readonly #readPopup: () => Promise<PageView | null>;
   readonly #send: Send;
   #messages: MessageParam[] = [];
@@ -137,53 +163,66 @@ export class Guide {
   #last: Promise<unknown> = Promise.resolve();
 
   constructor(options: {
-    readPage: () => Promise<PageView>;
     /** The window over the page (popup.ts), or null when there is none. */
     readPopup?: () => Promise<PageView | null>;
     send?: Send;
   }) {
-    this.#readPage = options.readPage;
     this.#readPopup = options.readPopup ?? (() => Promise.resolve(null));
     this.#send = options.send ?? claudeThroughServer();
   }
 
-  async #read(read: () => Promise<PageView | null>): Promise<PageView | null> {
+  async #popup(): Promise<PageView | null> {
     try {
-      return await read();
+      return await this.#readPopup();
     } catch (error) {
-      console.warn(`Claude: could not read the screen: ${describeError(error)}`);
+      console.warn(`Claude: could not read the window: ${describeError(error)}`);
       return null;
     }
   }
 
-  async #take({ start, said, device }: Turn): Promise<GuideReply> {
-    if (start) this.#messages = [];
-    const [page, popup] = await Promise.all([this.#read(this.#readPage), this.#read(this.#readPopup)]);
-    const messages: MessageParam[] = [...this.#messages, { role: 'user', content: describeTurn(page, popup, said) }];
+  async #take(turn: Turn): Promise<GuideReply> {
+    if (turn.start || isTooLong(this.#messages)) this.#messages = [];
+    const news = describeNews(turn, await this.#popup());
+    const messages: MessageParam[] = [
+      ...this.#messages,
+      { role: 'user', content: [...answerCalls(this.#messages.at(-1), turn.results), { type: 'text', text: news }] }
+    ];
     let answer: Awaited<ReturnType<Send>>;
     try {
       answer = await this.#send(
         {
           model: MODEL,
           max_tokens: MAX_TOKENS,
-          output_config: { effort: 'low', format: { type: 'json_schema', schema: REPLY_SCHEMA } },
-          // The brief and the conversation so far are the same on every turn, so only the new turn is paid for in full.
+          output_config: { effort: 'low' },
+          // The brief, the tools and the conversation so far are the same on every turn, so only the new turn is paid
+          // for in full.
           cache_control: { type: 'ephemeral' },
-          system: await readFile(BRIEF, 'utf8'),
+          system: await readBrief(),
+          tools: TOOLS,
           messages
         },
-        device
+        turn.device
       );
     } catch (error) {
       throw error instanceof GuideError ? error : new GuideError('failed', describeError(error));
     }
-    const reply = parseReply(answer.content.map(block => (block.type === 'text' ? block.text : '')).join(''));
-    if (!reply) throw new GuideError('failed', `Claude said nothing (${String(answer.stop_reason)})`);
-    this.#messages = [...messages, { role: 'assistant', content: answer.content }];
+    const { content, stop_reason: stopReason } = answer;
+    // What they typed can be something she won't answer. It must not stop the setup, so she hears only that they spoke.
+    if (stopReason === 'refusal' && turn.said !== null && turn.said !== UNANSWERABLE) {
+      return this.#take({ ...turn, start: false, said: UNANSWERABLE });
+    }
+    // Cut short or not to the schema, none of its tools may be run.
+    if (stopReason !== 'end_turn' && stopReason !== 'tool_use') {
+      throw new GuideError('failed', `Claude did not finish (${String(stopReason)})`);
+    }
+    // Nothing at all is an answer too, but no message: the API takes none that is empty.
+    const reply = readAnswer(content);
+    const isEmpty = reply.say === null && callsIn(content).length === 0;
+    this.#messages = isEmpty ? messages : [...messages, { role: 'assistant', content }];
     return reply;
   }
 
-  /** Resolves with what Claude says; rejects with a GuideError. A turn that failed is left out of the conversation. */
+  /** Resolves with what she says and wants done; rejects with a GuideError. A turn that failed is left out of the conversation. */
   async turn(turn: Turn): Promise<GuideReply> {
     const previous = this.#last;
     const next = (async () => {

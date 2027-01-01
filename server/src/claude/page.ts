@@ -1,16 +1,14 @@
-// What is on the kiosk's screen, as text for Claude: Chromium's DevTools port (kiosk-session opens it on 127.0.0.1)
-// answers the open page's accessibility tree, which is what a screen reader would say of it.
+// What is in the window over the kiosk's page (popup.ts), as text for Claude: its DevTools port answers the open page's
+// accessibility tree, which is what a screen reader would say of it.
 // It leaves the Pi, so nothing secret may be in it: what is typed into a box is never read, only that the box is filled
 // in; the address goes without its query, where a sign-in puts its codes; and email addresses, anything set as code (as
 // Spotify's page sets the Soloist key) and anything that looks like a key are hidden.
-import { GUIDE_NAME } from '../../../shared/src/guide.ts';
 import { connect, openPage, plainAddress } from '../devtools.ts';
 
-const DEVTOOLS = 'http://127.0.0.1:9222';
-/** Longer than any page of the wizard; a page that goes on for ever is cut here. */
+/** Longer than any page of a sign-in; a page that goes on for ever is cut here. */
 const MAX_TEXT = 8000;
 
-/** What the screen shows. */
+/** What a page shows. */
 export interface PageView {
   /** The page's address, without its query and fragment. */
   url: string;
@@ -42,6 +40,15 @@ export function hideKeys(text: string): string {
     .replaceAll(/[\w-]{20,}/g, word => (/\d/.test(word) && /[a-z]/i.test(word) ? '[hidden]' : word));
 }
 
+/** A code as people write one: six digits or more, whole, in two threes, or one by one. */
+const CODE = /(?<!\d)(?:\d{6,}|\d{3}[ -]\d{3}|(?:\d[ -]){5}\d)(?!\d)/g;
+/** A UK postcode: the half that says the area, which several thousand homes share, and the half that says the street. */
+const UK_POSTCODE = /\b([a-z]{1,2}\d[a-z\d]?) ?\d[abd-hjlnp-uw-z]{2}\b/gi;
+
+/** Hides what hideKeys does, and any code and the street half of a UK postcode: for all that Claude is told. */
+export const hideSecrets = (text: string): string =>
+  hideKeys(text).replaceAll(CODE, '[hidden]').replaceAll(UK_POSTCODE, '$1 [hidden]');
+
 const textOf = (field: { value?: unknown } | undefined) => (typeof field?.value === 'string' ? field.value.trim() : '');
 
 /** The line for a node whose contents are never read, as they may be secret; null for any other. */
@@ -61,8 +68,6 @@ export function describeTree(nodes: readonly AxNode[]): string {
     if (!node) return;
     const role = textOf(node.role);
     const name = textOf(node.name);
-    // Claude's own bubble: he knows what he said.
-    if (role === 'complementary' && name === GUIDE_NAME) return;
     const closed = describeClosed(node);
     if (closed !== null) {
       lines.push(closed);
@@ -80,8 +85,8 @@ export function describeTree(nodes: readonly AxNode[]): string {
   return hideKeys(lines.join('\n')).slice(0, MAX_TEXT);
 }
 
-/** Reads the page a browser on the Pi shows, the kiosk's unless told; rejects when Chromium does not answer. */
-export async function readPage(devtools = DEVTOOLS): Promise<PageView> {
+/** Reads the page the browser on this DevTools port shows; rejects when it does not answer. */
+export async function readPage(devtools: string): Promise<PageView> {
   const page = await openPage(devtools);
   if (!page) throw new Error('Chromium has no page open');
   const connection = await connect(page.address);

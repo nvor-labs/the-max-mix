@@ -336,7 +336,7 @@ function fakes(overrides: Partial<Deps> = {}, hotspotError?: Error, isPairingFai
         claudeTurns.push(turn);
         if (turn.said === 'too soon') return Promise.reject(new GuideError('unregistered', 'not yet'));
         if (turn.said === 'offline') return Promise.reject(new GuideError('failed', 'unreachable'));
-        return Promise.resolve({ say: 'Scan the code.', chips: ['Done'] });
+        return Promise.resolve({ say: 'Scan the code.', chips: ['Done'], tools: [] });
       }
     },
     popup: {
@@ -719,35 +719,47 @@ describe('POST /soloist/person', () => {
 describe('POST /claude/turn', () => {
   const device = { server: 'https://api.countdown.run', secret: 'ab'.repeat(32) };
 
-  it('passes on what the person said, and answers what Claude says', async () => {
+  it('passes on what the app tells her, and answers what she says and wants done', async () => {
     const { deps, claudeTurns } = fakes();
     const base = await start(deps);
-    const response = await post(base, '/claude/turn', { body: { ...device, start: true, said: ' Hi ' } });
+    const results = [{ id: 'toolu_1', text: 'It is open.', isRefused: false }];
+    const news = { said: ' Hi ', events: ['key_saved'], check: 'location', results, state: 'done: account' };
+    const response = await post(base, '/claude/turn', { body: { ...device, start: true, ...news } });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ say: 'Scan the code.', chips: ['Done'] });
-    expect((await post(base, '/claude/turn', { body: device })).status).toBe(200);
+    expect(await response.json()).toEqual({ say: 'Scan the code.', chips: ['Done'], tools: [] });
+    expect((await post(base, '/claude/turn', { body: { ...device, state: 'x'.repeat(10_000) } })).status).toBe(200);
     expect(claudeTurns).toEqual([
-      { device, start: true, said: 'Hi' },
-      { device, start: false, said: null }
+      { device, start: true, ...news, said: 'Hi' },
+      { device, start: false, said: null, events: [], check: null, results: [], state: 'x'.repeat(10_000) }
     ]);
   });
 
   it('says when countdown-server does not know the kiosk yet and when Claude could not be reached', async () => {
     silence('warn');
     const base = await start(fakes().deps);
-    expect((await post(base, '/claude/turn', { body: { ...device, said: 'too soon' } })).status).toBe(409);
-    expect((await post(base, '/claude/turn', { body: { ...device, said: 'offline' } })).status).toBe(502);
+    const turn = { ...device, state: '' };
+    expect((await post(base, '/claude/turn', { body: { ...turn, said: 'too soon' } })).status).toBe(409);
+    expect((await post(base, '/claude/turn', { body: { ...turn, said: 'offline' } })).status).toBe(502);
   });
 
   it('refuses a bad body, a server the secret must not go to, and another origin', async () => {
     const { deps, claudeTurns } = fakes();
     const base = await start(deps);
-    const bad = [{ said: 5 }, { server: 'https://evil.example' }, { secret: 'short' }];
-    const answers = await Promise.all(
-      bad.map(change => post(base, '/claude/turn', { body: { ...device, ...change } }))
-    );
-    expect(answers.map(answer => answer.status)).toEqual([400, 400, 400]);
-    const elsewhere = await post(base, '/claude/turn', { origin: 'https://evil.example', body: device });
+    const turn = { ...device, state: '' };
+    const bad = [
+      { said: 5 },
+      { state: undefined },
+      { events: 'key_saved' },
+      { events: [5] },
+      { results: [{ id: 'toolu_1' }] },
+      { results: [null] },
+      { start: 'yes' },
+      { server: 'https://evil.example' },
+      { secret: 'short' }
+    ];
+    const answers = await Promise.all(bad.map(change => post(base, '/claude/turn', { body: { ...turn, ...change } })));
+    expect(new Set(answers.map(answer => answer.status))).toEqual(new Set([400]));
+    const elsewhere = await post(base, '/claude/turn', { origin: 'https://evil.example', body: turn });
     expect(elsewhere.status).toBe(403);
     expect(claudeTurns).toEqual([]);
   });

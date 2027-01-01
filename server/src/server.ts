@@ -215,7 +215,6 @@ export function serveSpeakers(
   });
   const popup = new Popup();
   const claude = new Guide({
-    readPage: () => readPage(),
     readPopup: () => (popup.devtools === null ? Promise.resolve(null) : readPage(popup.devtools)),
     send: claudeThroughServer(claudeAuth)
   });

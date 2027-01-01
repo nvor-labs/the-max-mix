@@ -4,7 +4,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocketServer } from 'ws';
-import { describeTree, hideKeys, readPage } from './page.ts';
+import { describeTree, hideKeys, hideSecrets, readPage } from './page.ts';
 import type { AxNode } from './page.ts';
 
 const node = (nodeId: string, role: string, name: string, childIds: string[] = [], value = ''): AxNode => ({
@@ -76,18 +76,6 @@ describe('describeTree', () => {
     ];
     expect(describeTree(page)).toBe('Your API key\n[hidden]\nbutton "Copy"');
   });
-
-  it("leaves out Claude's own bubble", () => {
-    const bubble = node('8', 'complementary', 'Claude', ['9']);
-    expect(
-      describeTree([
-        { ...TREE[0], childIds: ['8', '4'] } as AxNode,
-        bubble,
-        node('9', 'StaticText', 'Hi'),
-        ...TREE.slice(1)
-      ])
-    ).toBe('Scan to proceed.');
-  });
 });
 
 describe('hideKeys', () => {
@@ -96,6 +84,18 @@ describe('hideKeys', () => {
     expect(hideKeys('We sent a code to max@example.com, to log in')).toBe('We sent a code to [hidden] to log in');
     expect(hideKeys('Soloist: spak_AbCd (copied)')).toBe('Soloist: [hidden] (copied)');
     expect(hideKeys('The internationalisation of The Max Mix 4')).toBe('The internationalisation of The Max Mix 4');
+  });
+});
+
+describe('hideSecrets', () => {
+  it('hides a code however it is written, and the street half of a UK postcode, and leaves buses and stops alone', () => {
+    expect(hideSecrets('It says 492057, or 492 057, or 492-057, or 4 9 2 0 5 7!')).toBe(
+      'It says [hidden], or [hidden], or [hidden], or [hidden]!'
+    );
+    expect(hideSecrets('I live at se17 2pu or N1C4AG')).toBe('I live at se17 [hidden] or N1C [hidden]');
+    const fine = 'The 12, 148 and N68 from Stop K, 10 minutes to E1. ZIP 10036, postnummer 0184';
+    expect(hideSecrets(fine)).toBe(fine);
+    expect(hideSecrets('max@example.com')).toBe('[hidden]');
   });
 });
 
