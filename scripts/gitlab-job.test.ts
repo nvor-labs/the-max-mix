@@ -28,7 +28,6 @@ function stub(name: string, script: string) {
 interface Job {
   id: number;
   commit: string;
-  checkout?: string;
 }
 
 /** Runs one of the script's commands for a job, as GitLab Runner would. */
@@ -43,8 +42,7 @@ function gitlabJob(job: Job, ...args: string[]) {
       JOB_RESPONSE_FILE: response,
       BUILD_FAILURE_EXIT_CODE: String(BUILD_FAILURE),
       SYSTEM_FAILURE_EXIT_CODE: String(SYSTEM_FAILURE),
-      KILLED: killed,
-      ...(job.checkout !== undefined && { CUSTOM_ENV_CI_PROJECT_DIR: job.checkout })
+      KILLED: killed
     }
   });
   return { status, stdout: stdout.trim() };
@@ -57,9 +55,11 @@ function runScript(job: Job) {
   return gitlabJob(job, 'run', script, 'step_script');
 }
 
-/** A checkout with a file in it, where GitLab Runner puts the one of the job in that slot. */
-function checkout(slot: number): string {
-  const at = path.join(builds, 'token', String(slot), 'nvor-labs/the-max-mix');
+/** The job's checkout, where the script's config command tells GitLab Runner to put it, with a file in it. */
+function checkout(job: Job): string {
+  const config = JSON.parse(gitlabJob(job, 'config').stdout) as { builds_dir: string; builds_dir_is_shared: boolean };
+  expect(config.builds_dir_is_shared).toBe(false);
+  const at = path.join(config.builds_dir, 'nvor-labs/the-max-mix');
   mkdirSync(at, { recursive: true });
   writeFileSync(path.join(at, 'file'), '');
   return at;
@@ -106,38 +106,33 @@ describe('gitlab-job', () => {
     gitlabJob(approved, 'cleanup');
   });
 
+  it('gives each job a checkout of its own, inside the builds folder', () => {
+    const first = checkout({ id: 10, commit: SIGNED });
+    const second = checkout({ id: 11, commit: SIGNED });
+    expect(first).not.toBe(second);
+    expect(first.startsWith(`${builds}/`)).toBe(true);
+    expect(second.startsWith(`${builds}/`)).toBe(true);
+  });
+
   it('leaves a job that runs beside it alone when it cleans up: its approval, its checkout and its processes', () => {
-    const first = { id: 5, commit: SIGNED, checkout: checkout(0) };
-    const second = { id: 6, commit: SIGNED, checkout: checkout(1) };
+    const first = { id: 5, commit: SIGNED };
+    const second = { id: 6, commit: SIGNED };
     gitlabJob(first, 'prepare', 'repository');
     gitlabJob(second, 'prepare', 'repository');
+    const firstCheckout = checkout(first);
+    const secondCheckout = checkout(second);
 
     expect(gitlabJob(first, 'cleanup').status).toBe(0);
 
-    expect(existsSync(path.join(first.checkout, 'file'))).toBe(false);
-    expect(existsSync(path.join(second.checkout, 'file'))).toBe(true);
+    expect(existsSync(firstCheckout)).toBe(false);
+    expect(existsSync(path.join(secondCheckout, 'file'))).toBe(true);
     expect(runScript(second)).toEqual({ status: 0, stdout: 'hello' });
     expect(readFileSync(killed, 'utf8').trim().split('\n').at(-1)).toBe('kill --signal=KILL mac-runner-job-5-*.scope');
     gitlabJob(second, 'cleanup');
   });
 
-  it('empties no folder outside the builds folder, whatever the job calls its checkout', () => {
-    const outside = path.join(folder, 'outside');
-    mkdirSync(outside);
-    writeFileSync(path.join(outside, 'file'), '');
-    const other = { id: 7, commit: SIGNED };
-    gitlabJob(other, 'prepare', 'repository');
-    const job = { id: 8, commit: SIGNED, checkout: outside };
-    gitlabJob(job, 'prepare', 'repository');
-
-    expect(gitlabJob(job, 'cleanup').status).toBe(0);
-
-    expect(existsSync(path.join(outside, 'file'))).toBe(true);
-    gitlabJob(other, 'cleanup');
-  });
-
   it('empties the whole builds folder once no job is under way', () => {
-    const left = checkout(2);
+    const left = checkout({ id: 12, commit: SIGNED });
     const job = { id: 9, commit: SIGNED };
     gitlabJob(job, 'prepare', 'repository');
 
