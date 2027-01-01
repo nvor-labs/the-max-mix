@@ -22,6 +22,8 @@ interface Run {
   login?: { status: number; body: string };
   secret?: { status: number; body: string };
   idToken?: string | undefined;
+  /** A secret to read in place of the signing key, as path#key. */
+  named?: string;
 }
 
 function openbaoKey(run: Run = {}) {
@@ -31,19 +33,23 @@ function openbaoKey(run: Run = {}) {
     status: 0,
     body: JSON.stringify({ data: { data: { signing_key_base64: KEY } } })
   };
-  const { status, stdout, stderr } = spawnSync('/bin/bash', ['scripts/ci/openbao-key.sh', 'gitlab-the-max-mix'], {
-    cwd: repository,
-    encoding: 'utf8',
-    env: {
-      PATH: `${bin}:${process.env['PATH'] ?? ''}`,
-      ASKED: asked,
-      LOGIN_STATUS: String(login.status),
-      LOGIN_BODY: login.body,
-      SECRET_STATUS: String(secret.status),
-      SECRET_BODY: secret.body,
-      ...(idToken !== undefined && { OPENBAO_ID_TOKEN: idToken })
+  const { status, stdout, stderr } = spawnSync(
+    '/bin/bash',
+    ['scripts/ci/openbao-key.sh', 'gitlab-the-max-mix', ...(run.named === undefined ? [] : [run.named])],
+    {
+      cwd: repository,
+      encoding: 'utf8',
+      env: {
+        PATH: `${bin}:${process.env['PATH'] ?? ''}`,
+        ASKED: asked,
+        LOGIN_STATUS: String(login.status),
+        LOGIN_BODY: login.body,
+        SECRET_STATUS: String(secret.status),
+        SECRET_BODY: secret.body,
+        ...(idToken !== undefined && { OPENBAO_ID_TOKEN: idToken })
+      }
     }
-  });
+  );
   return { status, stdout: stdout.trim(), stderr };
 }
 
@@ -78,6 +84,23 @@ describe('openbao-key', () => {
   it('prints the key and nothing else, read from the path the secrets map names', () => {
     expect(openbaoKey()).toEqual({ status: 0, stdout: KEY, stderr: '' });
     expect(requests()).toMatch(/^args: .* https:\/\/[a-z.]+\/v1\/secret\/data\/the-max-mix\/rauc$/m);
+  });
+
+  it('reads the secret it is given by name, in place of the signing key', () => {
+    const secret = { status: 0, body: JSON.stringify({ data: { data: { token: 'a-token' } } }) };
+    expect(openbaoKey({ named: 'the-max-mix/github-release#token', secret })).toEqual({
+      status: 0,
+      stdout: 'a-token',
+      stderr: ''
+    });
+    expect(requests()).toMatch(/^args: .* https:\/\/[a-z.]+\/v1\/secret\/data\/the-max-mix\/github-release$/m);
+  });
+
+  it('asks for nothing when the name is not a path and a key', () => {
+    const { status, stderr } = openbaoKey({ named: 'the-max-mix' });
+    expect(status).toBe(1);
+    expect(stderr).toContain('Usage:');
+    expect(requests()).toBe('');
   });
 
   it("logs in as the role with the job's id token, and gives its OpenBao token back afterwards", () => {

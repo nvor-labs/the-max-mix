@@ -143,6 +143,14 @@ jobs:
           gh release download "$BETA" --pattern "wizard-$BETA.tar.gz" --output "$RUNNER_TEMP/wizard/wizard-$STABLE.tar.gz"
           gh attestation verify "$RUNNER_TEMP/wizard/wizard-$STABLE.tar.gz" --repo "$GH_REPO" \
             --signer-workflow "$GH_REPO/.github/workflows/release.yml"
+          # cspell:ignore sigstore
+          # The signature GitLab's pipeline made of the same bytes (scripts/ci/publish-signature.sh), where the beta
+          # has one: it names the archive by its digest too, so it goes along under the stable tag's name.
+          names=$(gh release view "$BETA" --json assets --jq '.assets[].name')
+          if grep -qx "wizard-$BETA.tar.gz.sigstore.json" <<< "$names"; then
+            gh release download "$BETA" --pattern "wizard-$BETA.tar.gz.sigstore.json" \
+              --output "$RUNNER_TEMP/wizard/wizard-$STABLE.tar.gz.sigstore.json"
+          fi
       # The same key and secrets map as bundle.yml's.
       - name: Fetch the signing key from OpenBao
         uses: nvorkinn/.github/actions/openbao-secrets@0f7e38983e43f7726c96bee7d04065eb5fa666d9 # v1.14.0
@@ -187,7 +195,7 @@ jobs:
               ${previous:+--notes-start-tag "$previous"}
           fi
           if [[ -f $RUNNER_TEMP/wizard/wizard-$STABLE.tar.gz ]]; then
-            gh release upload "$STABLE" "$RUNNER_TEMP/wizard/wizard-$STABLE.tar.gz" --clobber
+            gh release upload "$STABLE" "$RUNNER_TEMP/wizard/wizard-$STABLE.tar.gz"* --clobber
           fi
           stem="the-max-mix-$STABLE"
           scripts/upload-release-assets.sh "$STABLE" "$RUNNER_TEMP/out/$stem".*

@@ -1,9 +1,10 @@
-# The release build, as GitHub's release.yml and bundle.yml do it, published nowhere (see .gitlab-ci.yml):
+# The release build, as GitHub's release.yml and bundle.yml do it, of which only the wizard's signature is published
+# (see .gitlab-ci.yml):
 #
 #   prepare ─┬─ web ────┬─ bundle ─┬─ check-promoted
 #            ├─ base ───┘          ├─ cards
 #            │                     ├─ signed (a protected tag only)
-#            └─ wizard ────────────┴─ compare (a beta tag only)
+#            └─ wizard ────────────┴─ compare, publish-signature (a beta tag only)
 #
 # The bundle is built as soon as the web app and the base layer are there, without waiting for the wizard.
 
@@ -40,7 +41,8 @@ web:
 # cspell:ignore cosign sigstore
 # The phone's half of the setup wizard, packed as release.yml packs it, so that the same commit gives the same bytes.
 # On a protected tag the job also signs the archive as itself, with Sigstore and no key (scripts/ci/sign-wizard.sh), in
-# the job that built it. Nothing reads that signature yet: countdown-server takes GitHub's attestation of the wizard.
+# the job that built it. publish-signature puts it on GitHub's release, where countdown-server looks for it when
+# GitHub's attestation of the wizard does not hold up.
 wizard:
   extends: .node
   stage: build
@@ -134,3 +136,27 @@ compare:
     GIT_SUBMODULE_STRATEGY: none
   script:
     - scripts/ci/compare-release.sh "$CI_COMMIT_TAG" "$CI_COMMIT_SHA" "$WORK" wizard.tar.gz
+
+# Puts the wizard's signature on GitHub's release of the same tag, once that release is complete and has the very
+# wizard that was signed here. The one thing this pipeline publishes: a small file beside GitHub's own, which changes
+# nothing for a release whose attestation holds up. The token that may write to the repository comes from OpenBao
+# only after the wait. It may fail without failing the pipeline: GitHub's release does not depend on it.
+publish-signature:
+  stage: compare
+  needs: [wizard]
+  rules:
+    - if: $CI_COMMIT_TAG && $CI_COMMIT_REF_PROTECTED == "true"
+  allow_failure: true
+  timeout: 90 minutes
+  variables:
+    GIT_SUBMODULE_STRATEGY: none
+  id_tokens:
+    OPENBAO_ID_TOKEN:
+      aud: https://openbao.vorkinn.org
+  script:
+    - scripts/ci/publish-signature.sh wait "$CI_COMMIT_TAG" wizard.tar.gz
+    - |
+      GITHUB_RELEASE_TOKEN=$(scripts/ci/openbao-key.sh gitlab-the-max-mix the-max-mix/github-release#token)
+      unset OPENBAO_ID_TOKEN
+      export GITHUB_RELEASE_TOKEN
+      scripts/ci/publish-signature.sh upload "$CI_COMMIT_TAG" wizard.tar.gz.sigstore.json

@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
-# Prints the bundle's signing key from OpenBao, as base64 on one line, for a GitLab job:
+# Prints a secret from OpenBao for a GitLab job: the bundle's signing key, as base64 on one line, or the one named
+# as <path>#<key>:
 #
-#   scripts/ci/openbao-key.sh <role>
+#   scripts/ci/openbao-key.sh <role> [<path>#<key>]
 #
 # The job logs in with its GitLab id token in $OPENBAO_ID_TOKEN (id_tokens: in the job, with OpenBao's address as its
 # audience) as <role>, which cloud-stack's openbao/roles.json binds to this project, a protected tag v* and a
-# self-hosted runner. It gets a token for ten minutes that reads the one path image/secrets-map.json names, and gives
-# it back when it has read it. Neither token is in a command line, and only the key goes to stdout. GitHub's jobs use
+# self-hosted runner. It gets a token for ten minutes that reads the paths cloud-stack's openbao/mapping.tsv gives the
+# role, and gives it back when it has read one. Neither token is in a command line, and only the secret goes to stdout. GitHub's jobs use
 # the action nvorkinn/.github/actions/openbao-secrets with the same map.
 # Run it at the top of the repository.
 set -euo pipefail
 
-if [[ $# -ne 1 ]]; then
-  echo "Usage: $0 <role>" >&2
+if [[ $# -lt 1 || $# -gt 2 || (-n ${2:-} && $2 != ?*/?*#?*) ]]; then
+  echo "Usage: $0 <role> [<path>#<key>]" >&2
   exit 1
 fi
 role=$1
@@ -22,8 +23,8 @@ if [[ -z ${OPENBAO_ID_TOKEN:-} ]]; then
   exit 1
 fi
 
-# path#key, as in the map that GitHub's action reads.
-secret=$(jq --exit-status --raw-output '.bundle["signing.env"].RAUC_SIGNING_KEY_B64' image/secrets-map.json)
+# path#key, as in the map that GitHub's action reads, which names the signing key.
+secret=${2:-$(jq --exit-status --raw-output '.bundle["signing.env"].RAUC_SIGNING_KEY_B64' image/secrets-map.json)}
 path=${secret%%#*}
 key=${secret#*#}
 

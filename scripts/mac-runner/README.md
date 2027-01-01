@@ -133,7 +133,14 @@ secret. OpenBao does not see whether the commit was signed: that is this runner'
 On such a tag the `wizard` job also signs the phone's wizard as itself, with [Sigstore](https://www.sigstore.dev/) and
 no key (`scripts/ci/sign-wizard.sh`): the signature says that this project's pipeline built those bytes for that tag.
 Sigstore's log is public and permanent, and each signature adds the project's path, the tag, the commit and the job's
-address to it. Nothing reads these signatures yet.
+address to it.
+
+The `publish-signature` job then puts that signature on GitHub's release of the tag, as
+`wizard-<tag>.tar.gz.sigstore.json`, once the release is complete and its wizard is byte for byte the one signed here.
+countdown-server looks for it when GitHub's attestation of a wizard does not hold up. The job reads a GitHub token from
+OpenBao (`the-max-mix/github-release`, key `token`), which the same role may read: a fine-grained token for this
+repository alone, with read and write access to its contents. Such a token could also delete a release or replace its
+files, though not make a bundle the Pis would install, which takes the signing key.
 
 The runner takes three jobs at once, so a release's web app, wizard and base layer build side by side. Each job's
 processes are in a systemd scope of their own, which ends with the job, and each has its own checkout. What the jobs keep
