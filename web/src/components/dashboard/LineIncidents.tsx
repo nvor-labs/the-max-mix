@@ -1,4 +1,3 @@
-import ruter from '../../assets/dashboard/ruter-mark.svg';
 import type { LineIncidentsProps } from '../../dashboard/props';
 import { useT } from '../../i18n/translate';
 
@@ -15,7 +14,6 @@ export default function LineIncidents({ incidents }: Readonly<LineIncidentsProps
   return (
     <section className="dashboard-notices dashboard-line-incidents" aria-labelledby="dashboard-incidents-title">
       <h2 className="dashboard-eyebrow" id="dashboard-incidents-title">
-        <img className="dashboard-eyebrow-ruter" src={ruter} alt="" />
         {t('dashboard.disruptions')}
       </h2>
       <ul className="dashboard-incident-list">
