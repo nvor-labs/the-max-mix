@@ -233,14 +233,20 @@ describe('GuidedWizard', () => {
     expect(useSignInWindow).toHaveBeenCalled();
   });
 
-  it('tells the server that it signs in to Spotify here, before anyone pairs it, and only when that is news', () => {
+  it('tells the server that Claude runs the setup and Spotify is here, before anyone pairs it, only when that is news', () => {
     nobodyOwnsIt();
     onServer({ step: 'account' });
     const { rerender } = render(<GuidedWizard />);
-    expect(report).toHaveBeenCalledExactlyOnceWith({ spotify_on_screen: true });
-    onServer({ step: 'account', spotify_on_screen: true });
+    expect(report).toHaveBeenCalledExactlyOnceWith({ spotify_on_screen: true, guided: true });
+    onServer({ step: 'account', spotify_on_screen: true, guided: true, done: [] });
     rerender(<GuidedWizard />);
     expect(report).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes over a setup that was turned on for Claude half-way, leaving what the phone is asked for', () => {
+    onServer({ step: 'location' });
+    render(<GuidedWizard />);
+    expect(report).toHaveBeenCalledWith({ spotify_on_screen: true, guided: true });
   });
 
   it('has the Soloist key made in the same window, which closes once the setup is past it', async () => {

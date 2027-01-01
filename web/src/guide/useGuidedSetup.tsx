@@ -258,12 +258,6 @@ export function useGuidedSetup({
   useProgress({ status, done, person, asked, tell, onAnswered });
   useKioskFacts(setup, isOwned, person?.signedIn ?? false, Boolean(person?.phoneAddress));
 
-  // The phone follows what she asks for, and not the steps, once the server has heard that she runs the setup.
-  const isUnsaid = status !== undefined && status.guided !== true;
-  useEffect(() => {
-    if (isUnsaid) void report({ guided: true });
-  }, [isUnsaid, report]);
-
   // An email or a code is no use any more once they are in.
   const isObsolete = isSignedIn && (status?.phone_request?.kind.startsWith('spotify') ?? false);
   useEffect(() => {

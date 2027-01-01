@@ -141,17 +141,17 @@ function useRestore(isOnWifi: boolean, onRestored: () => void) {
 
 /**
  * A new kiosk's first-time setup, without a word of how it looks: where it stands, and what moves it on. SetupWizard and
- * GuidedWizard each draw it their own way, and `isSpotifyOnScreen` is whether the first person signs in to Spotify on the
- * kiosk, as in the guided one.
+ * GuidedWizard each draw it their own way, and `isGuided` is whether Claude runs it, in which the first person signs in
+ * to Spotify on the kiosk.
  */
 export function useFirstSetup({
   onFinished,
   onRestored,
-  isSpotifyOnScreen = false
+  isGuided = false
 }: {
   onFinished: () => void;
   onRestored: () => void;
-  isSpotifyOnScreen?: boolean;
+  isGuided?: boolean;
 }) {
   // The screen stays on throughout: the Pi turns it off seconds after the last touch otherwise, mid-scan.
   useScreenSleep({
@@ -317,10 +317,17 @@ export function useFirstSetup({
 
   // Whether the first person signs in to Spotify here: their phone, which goes to Spotify itself otherwise, then asks for
   // their email and code for it (useSignInWindow). Said before they pair, as the phone reads it right after.
-  const isModeUnsaid = status !== undefined && (status.spotify_on_screen ?? false) !== isSpotifyOnScreen;
+  const isSignInUnsaid = status !== undefined && (status.spotify_on_screen ?? false) !== isGuided;
+  // Whether Claude runs the setup, which the server remembers and the phone goes by. Turned off half-way, whatever the
+  // phone was asked for is withdrawn.
+  const isGuideUnsaid = status !== undefined && (status.guided ?? false) !== isGuided;
   useEffect(() => {
-    if (isModeUnsaid) void report({ spotify_on_screen: isSpotifyOnScreen });
-  }, [isModeUnsaid, isSpotifyOnScreen, report]);
+    if (!isSignInUnsaid && !isGuideUnsaid) return;
+    void report({
+      ...(isSignInUnsaid && { spotify_on_screen: isGuided }),
+      ...(isGuideUnsaid && { guided: isGuided, ...(!isGuided && { phone_request: null }) })
+    });
+  }, [isSignInUnsaid, isGuideUnsaid, isGuided, report]);
 
   // Location was saved, or skipped, on the phone: the kiosk gets its config again, so the app opens with the postcode,
   // the weather's place and the stops that were chosen.
@@ -347,14 +354,15 @@ export function useFirstSetup({
   const isFinishingFromProduction = fromProduction && !isRestoring && current === 'location';
   const hasAutoFinishedRef = useRef(false);
   useEffect(() => {
-    if (!isFinishingFromProduction || isSeeding || hasAutoFinishedRef.current) return;
+    // The server finishes a setup it takes for Claude's only with every part done, so it hears first that this isn't one.
+    if (!isFinishingFromProduction || isSeeding || isGuideUnsaid || hasAutoFinishedRef.current) return;
     hasAutoFinishedRef.current = true;
     void finish();
-  }, [isFinishingFromProduction, isSeeding, finish]);
+  }, [isFinishingFromProduction, isSeeding, isGuideUnsaid, finish]);
 
   // A kept setup is put back, and this kiosk is linked with someone signed in: the kept config is saved to its device,
   // over all but a place this run has set, and the setup ends there, whatever was left of it.
-  const isEndingRestore = isRestoring && !wasDone && firstStep !== undefined && person !== undefined;
+  const isEndingRestore = isRestoring && !wasDone && !isGuideUnsaid && firstStep !== undefined && person !== undefined;
   useEffect(() => {
     if (!isEndingRestore || hasAutoFinishedRef.current) return;
     let isCurrent = true;
