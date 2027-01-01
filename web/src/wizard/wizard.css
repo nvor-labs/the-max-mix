@@ -123,6 +123,11 @@ a {
   height: 64px;
 }
 
+/* The touchscreen lies on its side, and the icon of a tablet stands up. */
+.mark.is-touchscreen svg {
+  transform: rotate(-90deg);
+}
+
 /* A wait on the touchscreen. */
 .spinner {
   width: 56px;

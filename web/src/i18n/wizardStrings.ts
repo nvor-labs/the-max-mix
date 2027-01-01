@@ -193,8 +193,8 @@ export const STRINGS = {
   },
   'wizard.guided_email_arrived': { en: 'Got your email', nb: 'E-postadressen er mottatt' },
   'wizard.guided_code_note': {
-    en: 'Spotify has emailed it to you. It is six digits.',
-    nb: 'Spotify har sendt den til deg på e-post. Den er på seks sifre.'
+    en: 'Spotify has emailed it to you. It has six digits.',
+    nb: 'Spotify har sendt den til deg på e-post. Den har seks sifre.'
   },
   'wizard.guided_code_arrived': { en: 'Got the code', nb: 'Koden er mottatt' },
   'wizard.guided_share': { en: 'Share my location', nb: 'Del posisjonen min' }

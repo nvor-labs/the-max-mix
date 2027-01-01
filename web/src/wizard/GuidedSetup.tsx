@@ -76,7 +76,7 @@ function LookAtTouchscreen() {
   const t = useT();
   return (
     <>
-      <div className="mark" aria-hidden="true">
+      <div className="mark is-touchscreen" aria-hidden="true">
         <Tablet strokeWidth={1.75} />
       </div>
       <h2 className="lead" role="status">

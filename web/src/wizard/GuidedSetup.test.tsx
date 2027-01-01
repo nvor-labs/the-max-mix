@@ -1,3 +1,4 @@
+// cspell:ignore posisjonen berøringsskjermen
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SetupPhoneRequest, SetupStatus } from 'countdown-api';
