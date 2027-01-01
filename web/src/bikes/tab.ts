@@ -3,12 +3,11 @@
 import type { StoredBikes } from 'countdown-api';
 import type { BikesTabProps } from '../dashboard/props';
 import { BIKES_STALE_MS } from './board';
-import { brandLogo } from './brands';
 import { parkedBrands, rentableCount, stationLevel, vehicleDot } from './nearby';
 
 /** The Bikes tab at `now`. */
 export function bikesTab(bikes: StoredBikes, now: Date): BikesTabProps {
-  // The companies with vehicles parked here, each in its brand's colours, for the pins and the legend, and with its logo.
+  // The companies with vehicles parked here, each in its brand's colours, for the pins and the legend.
   const { parking, coloursOf } = parkedBrands(bikes);
   return {
     home: bikes.position,
@@ -23,7 +22,7 @@ export function bikesTab(bikes: StoredBikes, now: Date): BikesTabProps {
     })),
     vehicles: bikes.vehicles.map(vehicle => vehicleDot(vehicle, coloursOf)),
     brands: parking
-      .map(system => ({ id: system.id, name: system.name, ...coloursOf(system.id), logo: brandLogo(system.name) }))
+      .map(system => ({ id: system.id, name: system.name, ...coloursOf(system.id) }))
       .toSorted((a, b) => a.name.localeCompare(b.name)),
     credits: bikes.systems.map(system => system.attribution ?? system.name),
     closed: bikes.stations.find(station => stationLevel(station) === 'closed')?.name ?? null,
