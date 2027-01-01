@@ -180,5 +180,22 @@ export const STRINGS = {
   'wizard.location_refused': {
     en: "The touchscreen's location can't be changed right now. Try Set location in its settings again later.",
     nb: 'Stedet til berøringsskjermen kan ikke endres akkurat nå. Prøv Angi sted i innstillingene igjen senere.'
-  }
+  },
+  // The setup that Claude runs (wizard/GuidedSetup.tsx), which asks for one thing at a time.
+  'wizard.guided_look': { en: 'Look at the touchscreen', nb: 'Se på berøringsskjermen' },
+  'wizard.guided_look_note': {
+    en: 'Keep this page open. When you need to do something here, it shows up by itself.',
+    nb: 'La denne siden være åpen. Når du skal gjøre noe her, dukker det opp av seg selv.'
+  },
+  'wizard.guided_email_sending': {
+    en: 'Sending your email to the touchscreen…',
+    nb: 'Sender e-postadressen din til berøringsskjermen …'
+  },
+  'wizard.guided_email_arrived': { en: 'Got your email', nb: 'E-postadressen er mottatt' },
+  'wizard.guided_code_note': {
+    en: 'Spotify has emailed it to you. It is six digits.',
+    nb: 'Spotify har sendt den til deg på e-post. Den er på seks sifre.'
+  },
+  'wizard.guided_code_arrived': { en: 'Got the code', nb: 'Koden er mottatt' },
+  'wizard.guided_share': { en: 'Share my location', nb: 'Del posisjonen min' }
 } as const satisfies Record<string, Readonly<Record<Language, string>>>;
