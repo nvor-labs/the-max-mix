@@ -9,7 +9,10 @@
 #   setup.sh register KIND           checks it, then registers it with GitHub or GitLab, which asks for the token, and
 #                                    starts it
 #   setup.sh update KIND             copies these scripts to the machine again, after a change to them, restarts it
-#                                    and checks it; the key that lets commits in stays as it is
+#                                    and checks it; the keys that let commits in stay as they are
+#   setup.sh trust gitlab KEY.pub [KEY.pub...]
+#                                    replaces the keys that let commits in with these, SSH keys or passkeys, and
+#                                    checks the machine; it names them all, as those left out are no longer trusted
 set -euo pipefail
 # cspell:ignore copyfile runnergroup limactl
 
@@ -41,6 +44,26 @@ copy() {
     | in_machine sh -c 'mkdir -p /opt/mac-runner && tar --no-same-owner -xf - -C /opt/mac-runner'
 }
 
+# awk gives each file a newline at its end, so that two keys never share a line.
+send_keys() {
+  awk 1 "$@" | in_machine /opt/mac-runner/machine.sh trust gitlab
+}
+
+# Takes effect with the next job, without a restart.
+trust() {
+  local key
+  [[ $kind == gitlab && $# -gt 0 ]] || usage
+  for key; do
+    [[ $key == *.pub ]] || usage
+    if [[ ! -r $key ]]; then
+      echo "No such file: $key" >&2
+      exit 1
+    fi
+  done
+  send_keys "$@"
+  check
+}
+
 create() {
   local key=${1:-}
   if [[ $kind == gitlab ]]; then
@@ -55,11 +78,9 @@ create() {
   limactl start --tty=false "$machine"
   limactl autostart enable "$machine"
   copy
-  if [[ $kind == gitlab ]]; then
-    in_machine sh -c 'cat > /opt/mac-runner/allowed_keys.pub' < "$key"
-    in_machine sh -c 'cd /opt/mac-runner && sed "s/^/me namespaces=\"git\" /" allowed_keys.pub > allowed_signers'
-  fi
   in_machine /opt/mac-runner/machine.sh setup "$kind"
+  # After the setup, which is what installs ssh-keygen if the image came without it.
+  [[ $kind != gitlab ]] || send_keys "$key"
   restart
   check
 }
@@ -95,6 +116,6 @@ case $kind in
   *) usage ;;
 esac
 case $1 in
-  create | check | register | update) "$1" "${@:3}" ;;
+  create | check | register | update | trust) "$1" "${@:3}" ;;
   *) usage ;;
 esac
