@@ -6,7 +6,9 @@ import type { StringId } from '../i18n/strings';
 import { useT } from '../i18n/translate';
 import { spotifySignIn } from './api';
 import type { SpotifyTarget } from './api';
-import { closePage, goTo } from './browser';
+import { goTo } from './browser';
+import Done from './Done';
+import GuidedSetup from './GuidedSetup';
 import Location from './Location';
 import { Line, Tick, Waiting } from './parts';
 import SoloistKey from './SoloistKey';
@@ -15,8 +17,7 @@ import { useSetupPolling } from './useSetupPolling';
 import { follow, shown, START } from './view';
 import type { Shown } from './view';
 
-/** How long Close waits for the browser to close the page before it takes it that it won't. */
-export const CLOSE_WAIT_MS = 300;
+export { CLOSE_WAIT_MS } from './Done';
 
 /** Each page's heading; the rest say "Setting up". */
 const HEADINGS: Partial<Record<Shown, StringId>> = {
@@ -128,54 +129,6 @@ function Presence() {
   );
 }
 
-/** What the end page says is done: the whole setup, or one step done alone after it. */
-type Finished = 'setup' | 'key' | 'location';
-
-const FINISHED: Record<Finished, { lead: StringId; note: StringId }> = {
-  setup: { lead: 'wizard.done_lead', note: 'wizard.done_note' },
-  key: { lead: 'wizard.key_saved', note: 'wizard.key_saved_note' },
-  location: { lead: 'wizard.location_saved', note: 'wizard.location_saved_note' }
-};
-
-/**
- * The end: the screen is ready (or, with `finished`, its Soloist key or its location is). It closes the page if the browser lets it, at
- * once and on Close: browsers close only a tab a script opened, so for one a camera's QR scan opened both may do
- * nothing, and the page stays as the end of the visit. Close is a tap of its own, which some browsers count; still here
- * after it, the button goes.
- */
-function Done({ finished = 'setup' }: Readonly<{ finished?: Finished }>) {
-  const t = useT();
-  const [isClosing, setIsClosing] = useState(false);
-  const [canClose, setCanClose] = useState(true);
-  useEffect(() => {
-    closePage();
-  }, []);
-  useEffect(() => {
-    if (!isClosing) return;
-    const timer = setTimeout(() => setCanClose(false), CLOSE_WAIT_MS);
-    return () => clearTimeout(timer);
-  }, [isClosing]);
-  return (
-    <>
-      <Tick />
-      <h2 className="lead">{t(FINISHED[finished].lead)}</h2>
-      <p className="note">{t(FINISHED[finished].note)}</p>
-      {canClose && (
-        <button
-          type="button"
-          className="button"
-          onClick={() => {
-            closePage();
-            setIsClosing(true);
-          }}
-        >
-          {t('common.close')}
-        </button>
-      )}
-    </>
-  );
-}
-
 /**
  * The key step alone, for a touchscreen set up since that has no Soloist key: the settings site's page for one
  * (soloistKeyPage) sends the owner's phone here. It follows no setup: once the key is saved, that is the end.
@@ -245,21 +198,29 @@ function LocationAlone({ deviceId }: Readonly<{ deviceId: string }>) {
 /**
  * A touchscreen's setup on its owner's phone: the same step the touchscreen is showing, in the same words. It asks
  * the server which step the setup is at every couple of seconds (useSetupPolling) and shows that one (view.ts), so
- * the phone and the touchscreen stay in step, and says so when the server can't be reached.
+ * the phone and the touchscreen stay in step, and says so when the server can't be reached. `onGuided` says it is one
+ * that Claude runs, which isn't followed by its step.
  */
-function Setup({ deviceId }: Readonly<{ deviceId: string }>) {
+function Setup({ deviceId, onGuided }: Readonly<{ deviceId: string; onGuided: (isGuided: boolean) => void }>) {
   const t = useT();
   const [view, dispatch] = useReducer(follow, START);
   // The touchscreen's name as Spotify lists it, and how many times the status has been read.
   const [device, setDevice] = useState<string>();
   const [isOnScreen, setIsOnScreen] = useState(false);
   const [asked, setAsked] = useState(0);
-  const onStatus = useCallback((status: SetupStatus) => {
-    dispatch({ type: 'status', step: status.step });
-    setDevice(status.soloist_device || undefined);
-    setIsOnScreen(status.spotify_on_screen === true);
-    setAsked(count => count + 1);
-  }, []);
+  const onStatus = useCallback(
+    (status: SetupStatus) => {
+      if (status.guided) {
+        onGuided(true);
+        return;
+      }
+      dispatch({ type: 'status', step: status.step });
+      setDevice(status.soloist_device || undefined);
+      setIsOnScreen(status.spotify_on_screen === true);
+      setAsked(count => count + 1);
+    },
+    [onGuided]
+  );
   // `done` is the end: nothing follows it.
   const { isQuiet, refresh } = useSetupPolling(deviceId, view.step !== 'done', onStatus);
   const showing = shown(view);
@@ -337,10 +298,15 @@ function Setup({ deviceId }: Readonly<{ deviceId: string }>) {
 
 /**
  * The phone's half of a touchscreen's setup, or with `step` (the address's `step`) `soloist_key` its key step alone and
- * `location` its location step alone.
+ * `location` its location step alone. A setup that Claude runs has pages of its own (GuidedSetup), picked here.
  */
 export default function Wizard({ deviceId, step }: Readonly<{ deviceId: string; step?: string | null }>) {
+  const [isGuided, setIsGuided] = useState(false);
   if (step === 'soloist_key') return <KeyAlone deviceId={deviceId} />;
   if (step === 'location') return <LocationAlone deviceId={deviceId} />;
-  return <Setup deviceId={deviceId} />;
+  return isGuided ? (
+    <GuidedSetup deviceId={deviceId} onGuided={setIsGuided} />
+  ) : (
+    <Setup deviceId={deviceId} onGuided={setIsGuided} />
+  );
 }
