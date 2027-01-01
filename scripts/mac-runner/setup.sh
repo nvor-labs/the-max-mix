@@ -8,6 +8,8 @@
 #                                    reach it cannot
 #   setup.sh register KIND           checks it, then registers it with GitHub or GitLab, which asks for the token, and
 #                                    starts it
+#   setup.sh update KIND             copies these scripts to the machine again, after a change to them, and checks it;
+#                                    the key that lets commits in stays as it is
 set -euo pipefail
 # cspell:ignore copyfile runnergroup
 
@@ -27,6 +29,12 @@ in_machine() {
   orb -m "$machine" -u root "$@"
 }
 
+# Piped in, since the machine has no folder of the Mac's. COPYFILE_DISABLE keeps macOS's ._ files out.
+copy() {
+  COPYFILE_DISABLE=1 tar -C "$here" -cf - machine.sh job-started.sh gitlab-job.sh check-signature.sh \
+    | in_machine sh -c 'mkdir -p /opt/mac-runner && tar --no-same-owner -xf - -C /opt/mac-runner'
+}
+
 create() {
   local key=${1:-}
   if [[ $kind == gitlab ]]; then
@@ -36,9 +44,7 @@ create() {
   # No Mac files, no commands on the Mac, no SSH agent, and no way to the Mac or other OrbStack machines. Memory the
   # machine stops using goes back to macOS: these are ceilings.
   orb create --isolated --isolate-network --cpus 8 --memory 16G --disk 100G ubuntu:resolute "$machine"
-  # Piped in, since the machine has no folder of the Mac's. COPYFILE_DISABLE keeps macOS's ._ files out.
-  COPYFILE_DISABLE=1 tar -C "$here" -cf - machine.sh job-started.sh gitlab-job.sh check-signature.sh \
-    | in_machine sh -c 'mkdir -p /opt/mac-runner && tar --no-same-owner -xf - -C /opt/mac-runner'
+  copy
   if [[ $kind == gitlab ]]; then
     in_machine sh -c 'cat > /opt/mac-runner/allowed_keys.pub' < "$key"
     in_machine sh -c 'cd /opt/mac-runner && sed "s/^/me namespaces=\"git\" /" allowed_keys.pub > allowed_signers'
@@ -50,6 +56,15 @@ create() {
 
 check() {
   in_machine /opt/mac-runner/machine.sh check "$kind"
+}
+
+# A job that is under way keeps the script it started with; the next one gets the new ones.
+update() {
+  copy
+  if [[ $kind == gitlab ]]; then
+    in_machine /opt/mac-runner/machine.sh update_gitlab
+  fi
+  check
 }
 
 register() {
@@ -71,6 +86,6 @@ case $kind in
   *) usage ;;
 esac
 case $1 in
-  create | check | register) "$1" "${@:3}" ;;
+  create | check | register | update) "$1" "${@:3}" ;;
   *) usage ;;
 esac

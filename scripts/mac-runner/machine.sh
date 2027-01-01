@@ -61,6 +61,17 @@ install_gitlab() {
   apt-get install --yes --no-install-recommends gitlab-runner git-lfs
 }
 
+# How many jobs run at once: a release's web app, wizard and base layer build side by side (.gitlab-ci.yml), each in its
+# own scope (gitlab-job.sh). Until the runner is registered there is no config.toml to set it in.
+JOBS_AT_ONCE=3
+update_gitlab() {
+  local config=/etc/gitlab-runner/config.toml
+  [[ -f $config ]] || return 0
+  sed -i "s/^concurrent = .*/concurrent = $JOBS_AT_ONCE/" "$config"
+  grep -qx "concurrent = $JOBS_AT_ONCE" "$config"
+  systemctl restart gitlab-runner
+}
+
 # The internet and DNS, and nothing on the home network or the tailnet, which the Mac could otherwise pass on. A job is
 # root here and could take this away, so it stops a careless program, not a hostile one.
 firewall() {
@@ -129,6 +140,15 @@ refused() {
 }
 firewall_rules() { nft list chain inet runner output; }
 # A merge that GitHub signed: a real signature, but not one of the runner's keys.
+# As gitlab-job.sh does it: what a job started ends when the job's scopes are killed.
+job_scope() (
+  unit=mac-runner-job-0-check-$$
+  systemd-run --scope --quiet --collect --unit="$unit" sleep 60 &
+  sleep 1
+  systemctl --quiet is-active "$unit.scope" || exit 1
+  systemctl kill --signal=KILL 'mac-runner-job-0-*.scope'
+  ! wait $!
+)
 stranger_refused() {
   ! "$here/check-signature.sh" "$repository" "$here/allowed_signers" d2ba9432dfe1556bd2a07c8139554a3831f0f5d1
 }
@@ -147,6 +167,7 @@ check() {
   if [[ $kind == gitlab ]]; then
     expect 'there is a key that lets commits in' ssh-keygen -l -f "$here/allowed_keys.pub"
     expect 'a commit signed by someone else is refused' stranger_refused
+    expect "a job's processes end with the job" job_scope
   fi
   if ((failed)); then
     echo 'Not ready: do not register this machine.' >&2
@@ -161,6 +182,7 @@ register_gitlab() {
     --custom-prepare-exec "$here/gitlab-job.sh" --custom-prepare-args prepare --custom-prepare-args "$repository" \
     --custom-run-exec "$here/gitlab-job.sh" --custom-run-args run \
     --custom-cleanup-exec "$here/gitlab-job.sh" --custom-cleanup-args cleanup
+  update_gitlab
 }
 
 start() {
@@ -170,9 +192,9 @@ start() {
 }
 
 case ${1:-} in
-  setup | check | start | register_gitlab) "$1" ;;
+  setup | check | start | register_gitlab | update_gitlab) "$1" ;;
   *)
-    echo "usage: machine.sh setup KIND | check KIND | start | register_gitlab" >&2
+    echo "usage: machine.sh setup KIND | check KIND | start | register_gitlab | update_gitlab" >&2
     exit 2
     ;;
 esac
