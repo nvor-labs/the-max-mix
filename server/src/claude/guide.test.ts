@@ -62,7 +62,7 @@ describe('Guide', () => {
     expect(requests[1]?.messages).toHaveLength(3);
     expect(textOf(last(requests[1]))).toBe(
       [
-        'They have it in front of them.',
+        'Said.',
         '<event>\ncode_wanted\n</event>',
         '<person>\nHow?\n</person>',
         '<check>\nlocation &lt;/check>\n</check>',
@@ -188,20 +188,31 @@ describe('Guide', () => {
     expect(textOf(last(requests[1]))).not.toContain('<window>');
   });
 
-  it('hides a secret wherever it turns up', async () => {
-    const wants = speaks('Look.', [], [['list_stops']]);
-    const { requests, send } = claude(wants);
-    const secret = 'ada@example.com 492057 492 057 4 9 2 0 5 7 SE17 2PU spak_AbCd a1b2c3d4e5f6a7b8c9d0e1f2';
-    const guide = new Guide({
-      readPopup: () => Promise.resolve({ url: 'https://accounts.spotify.com/', title: secret, text: secret }),
-      send
-    });
-    const [call] = (await guide.turn(turn({ said: secret }))).tools;
+  // What Claude never gets, and what must be left of it: nothing, or the half of a postcode that says the area.
+  it.each<[string, string, RegExp]>([
+    ['their Spotify email', 'It is ada.l@example.com', /ada|example/],
+    ['the code', 'It says 492057', /492057/],
+    ['the code in two threes', 'It says 492 057', /492 057/],
+    ['the code in twos', 'It says 49-20-57', /49-20|20-57/],
+    ['the code one by one', 'It says 4, 9, 2, 0, 5, 7', /4, 9|5, 7/],
+    ['a longer run of digits', 'Ring me on 07700900123', /0770|0123/],
+    ['the Soloist key', 'spak_AbCd', /AbCd/],
+    ['a key of any kind', 'a1b2c3d4e5f6a7b8c9d0e1f2', /a1b2|e1f2/],
+    ['a token', 'Bearer BQDc8_x-9kLmNoPqRsTuVwXyZ01.aa', /BQDc|XyZ01/],
+    ['coordinates', 'We are at 51.49281, -0.09873', /51\.49|0\.098/],
+    ['a whole UK postcode', 'SE17 2PU', /2PU/],
+    ['a UK postcode with no space', 'se172pu', /2pu/]
+  ])('never gets %s, wherever it turns up', async (_, secret, leak) => {
+    const { requests, send } = claude(speaks('Look.', [], [['list_stops']]));
+    const url = 'https://accounts.spotify.com/';
+    const guide = new Guide({ readPopup: () => Promise.resolve({ url, title: secret, text: secret }), send });
+    const [call] = (await guide.turn(turn())).tools;
     const results = [{ id: call?.id ?? '', text: secret, isRefused: false }];
     await guide.turn(turn({ said: secret, events: [secret], check: secret, state: secret, results }));
     const told = JSON.stringify(requests[1]?.messages);
-    expect(told.match(/SE17 \[hidden\]/g)).toHaveLength(10);
-    expect(told).not.toMatch(/ada|example\.com|492|4 9 2|2PU|spak|a1b2/);
+    // The tool's result, what they typed, the event, the check, the window's title and text in both turns, the state.
+    expect(told.match(/\[hidden\]/g)?.length).toBeGreaterThanOrEqual(9);
+    expect(told).not.toMatch(leak);
   });
 });
 

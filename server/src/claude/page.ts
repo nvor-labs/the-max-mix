@@ -40,14 +40,27 @@ export function hideKeys(text: string): string {
     .replaceAll(/[\w-]{20,}/g, word => (/\d/.test(word) && /[a-z]/i.test(word) ? '[hidden]' : word));
 }
 
-/** A code as people write one: six digits or more, whole, in two threes, or one by one. */
-const CODE = /(?<!\d)(?:\d{6,}|\d{3}[ -]\d{3}|(?:\d[ -]){5}\d)(?!\d)/g;
+/** A code as people write one: six digits or more, whole, in threes, in twos, or one by one. */
+const CODES = [
+  /\d{6,}/g,
+  /\b\d{3}[\s.-]\d{3}\b/g,
+  /\b\d{2}[\s.-]\d{2}[\s.-]\d{2}\b/g,
+  /\b\d[\s.,-]{1,2}\d[\s.,-]{1,2}\d[\s.,-]{1,2}\d[\s.,-]{1,2}\d[\s.,-]{1,2}\d\b/g
+];
+/** A latitude or a longitude: three decimals say where someone is to within a street. */
+const COORDINATE = /-?\b\d{1,3}\.\d{3,}/g;
 /** A UK postcode: the half that says the area, which several thousand homes share, and the half that says the street. */
-const UK_POSTCODE = /\b([a-z]{1,2}\d[a-z\d]?) ?\d[a-z]{2}\b/gi;
+const UK_POSTCODE = /\b([a-z]{1,2}\d[a-z\d]?)[\s-]*\d[a-z]{2}\b/gi;
 
-/** Hides what hideKeys does, and any code and the street half of a UK postcode: for all that Claude is told. */
-export const hideSecrets = (text: string): string =>
-  hideKeys(text).replaceAll(CODE, '[hidden]').replaceAll(UK_POSTCODE, '$1 [hidden]');
+/** What is hidden in full of all that Claude is told. A position first, as its decimals can look like a code. */
+const SECRETS = [COORDINATE, ...CODES];
+
+/** Hides what hideKeys does, and any code, position and the street half of a UK postcode: for all that Claude is told. */
+export const hideSecrets = (text: string): string => {
+  let hidden = hideKeys(text);
+  for (const secret of SECRETS) hidden = hidden.replaceAll(secret, '[hidden]');
+  return hidden.replaceAll(UK_POSTCODE, '$1 [hidden]');
+};
 
 const textOf = (field: { value?: unknown } | undefined) => (typeof field?.value === 'string' ? field.value.trim() : '');
 

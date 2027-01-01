@@ -34,6 +34,8 @@ const BRIEF = ['job.md', 'character.md'].map(name => new URL(name, import.meta.u
 const MAX_MESSAGES = 190;
 const MAX_CONVERSATION = 180_000;
 
+/** What her words come to. Not that they were read: the page may have gone before they were up. */
+const SAID = 'Said.';
 /** What a tool comes to when the app's page went before it could say. */
 const RESTARTED = 'The screen started again before this was done. Go by the state.';
 /** What she is told in place of words she would not answer. */
@@ -128,7 +130,7 @@ function answerCalls(last: MessageParam | undefined, results: readonly ToolResul
   if (last?.role !== 'assistant') return [];
   return callsIn(last.content as ContentBlock[]).map(({ id, name }) => {
     const result = results.find(known => known.id === id);
-    const text = name === SAY ? 'They have it in front of them.' : (result?.text ?? RESTARTED);
+    const text = name === SAY ? SAID : (result?.text ?? RESTARTED);
     return { type: 'tool_result', tool_use_id: id, content: safe(text), is_error: result?.isRefused ?? false };
   });
 }
