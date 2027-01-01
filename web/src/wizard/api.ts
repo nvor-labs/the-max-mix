@@ -20,6 +20,7 @@ import {
   findSetupPostcode,
   getSetupLocation,
   saveSetupLocation,
+  saveSetupPosition,
   saveSetupSoloistKey,
   setupPostcodesNear,
   setupSpotifySignIn,
@@ -107,17 +108,28 @@ export interface SpotifyTarget {
   email?: string;
 }
 
+/** Asks for the Spotify sign-in: the server's answer as it came, empty when there was none. */
+async function askSpotifyTarget(deviceId: string): Promise<{ url?: unknown; email?: unknown }> {
+  const answer = await ask(deviceId, client => setupSpotifySignIn(client, { device_id: deviceId }, {}));
+  return isRecord(answer?.data) ? answer.data : {};
+}
+
 /**
  * The Spotify sign-in to send the phone to at the `spotify` step; null when there is none yet (the touchscreen has reported nothing to sign in with, or the phone is just back from Spotify and the
  * touchscreen is catching up), which the next ask may change.
  */
 export async function spotifySignIn(deviceId: string): Promise<SpotifyTarget | null> {
-  const answer = await ask(deviceId, client => setupSpotifySignIn(client, { device_id: deviceId }, {}));
-  const { url, email }: { url?: unknown; email?: unknown } = isRecord(answer?.data) ? answer.data : {};
+  const { url, email } = await askSpotifyTarget(deviceId);
   // Only a path on this site: the wizard goes nowhere else on the server's word.
   return typeof url !== 'string' || !url.startsWith('/') || url.startsWith('//')
     ? null
     : { url, ...(typeof email === 'string' && { email }) };
+}
+
+/** The email the owner is signed in here with, whether or not there is a sign-in to go to; null when the server didn't say. */
+export async function ownerEmail(deviceId: string): Promise<string | null> {
+  const { email } = await askSpotifyTarget(deviceId);
+  return typeof email === 'string' ? email : null;
 }
 
 /** How saving what the owner gave went: a Soloist key, or what the touchscreen signs in to Spotify with. */
@@ -263,6 +275,23 @@ export async function saveLocation(
   const status = answer?.response.status;
   if (status === CONFLICT) return NOT_AT_STEP;
   if (status === UNPROCESSABLE) return problemOf(answer?.error);
+  const saved = savedOf(answer?.data);
+  return saved ? { kind: 'saved', saved } : FAILED;
+}
+
+/** How saving the phone's own position went: `no_postcode` is that none is near it, outside the UK and the US, say. */
+export type PositionAnswer =
+  NotAtStep | Problem | { kind: 'saved'; saved: SetupSaved } | { kind: 'no_position' } | { kind: 'no_postcode' };
+
+/** Saves where the phone is as where the touchscreen is, with the postcode nearest it and no stops. */
+export async function savePosition(deviceId: string, position: NearPostcodesRequest): Promise<PositionAnswer> {
+  const answer = await ask(deviceId, client => saveSetupPosition(client, { device_id: deviceId }, position));
+  const status = answer?.response.status;
+  if (status === CONFLICT) return NOT_AT_STEP;
+  if (status === UNPROCESSABLE) {
+    const { error } = (isRecord(answer?.error) ? answer.error : {}) as Partial<SetupError>;
+    return error === 'no_position' || error === 'no_postcode' ? { kind: error } : problemOf(answer?.error);
+  }
   const saved = savedOf(answer?.data);
   return saved ? { kind: 'saved', saved } : FAILED;
 }

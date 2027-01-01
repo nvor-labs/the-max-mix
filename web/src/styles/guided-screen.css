@@ -244,7 +244,10 @@
   flex: 1;
   height: auto;
 }
-/* Number keys for Spotify's code (CodePad.tsx), in three rows: with the words they fit above the window's keyboard. */
+/*
+  Number keys for Spotify's code (CodePad.tsx), in three rows, with the keys that aren't digits at the end of the first two:
+  with the words they fit above the window's keyboard.
+*/
 .code-pad {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -266,7 +269,11 @@
 .code-pad button:active {
   background: color-mix(in srgb, var(--accent) 30%, var(--surface));
 }
+.code-pad .is-delete {
+  grid-area: 1 / 4;
+}
 .code-pad .is-enter {
+  grid-area: 2 / 4;
   background: var(--accent);
   color: var(--accent-ink);
 }
@@ -288,6 +295,13 @@
   }
   .guided-words {
     justify-content: flex-end;
+  }
+  /* The column beside the window is too narrow for four keys, and there is the height for a fourth row. */
+  .code-pad {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .code-pad :is(.is-delete, .is-enter) {
+    grid-area: auto;
   }
 }
 @keyframes guided-dot {

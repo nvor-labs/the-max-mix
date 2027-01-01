@@ -5,7 +5,8 @@ import { useT } from '../i18n/translate';
 import { leaveSpotifyLogin } from './api';
 import type { LoginKind, Saved } from './api';
 
-const CODE = /^\d{6}$/;
+/** Whether what is typed is a whole code, which goes without a tap. */
+export const isWholeCode = (typed: string): boolean => /^\d{6}$/.test(typed.trim());
 
 interface Words {
   lead: StringId;
@@ -15,7 +16,8 @@ interface Words {
   send: StringId;
 }
 
-const WORDS: Record<LoginKind, Words> = {
+/** What each page of the sign-in says. */
+export const LOGIN_WORDS: Record<LoginKind, Words> = {
   email: {
     lead: 'wizard.login_email_lead',
     note: 'wizard.login_email_note',
@@ -31,6 +33,32 @@ const WORDS: Record<LoginKind, Words> = {
     send: 'wizard.login_code_send'
   }
 };
+
+/** The box for the email or the code, which the phone can fill in with what belongs in it. */
+export function LoginField({
+  kind,
+  value,
+  isSending,
+  onChange
+}: Readonly<{ kind: LoginKind; value: string; isSending: boolean; onChange: (typed: string) => void }>) {
+  const t = useT();
+  return (
+    <div className="field">
+      <label htmlFor={kind}>{t(LOGIN_WORDS[kind].label)}</label>
+      <input
+        {...(kind === 'email'
+          ? { type: 'email', autoComplete: 'email' }
+          : { type: 'text', autoComplete: 'one-time-code', inputMode: 'numeric' })}
+        id={kind}
+        name={kind}
+        className="input"
+        value={value}
+        readOnly={isSending}
+        onChange={event => onChange(event.target.value)}
+      />
+    </div>
+  );
+}
 
 /**
  * Signing in to Spotify on the touchscreen's own screen, from the phone: the owner's Spotify email (`email`, the one they
@@ -49,7 +77,7 @@ export default function SpotifyLogin({
   const [problem, setProblem] = useState<Exclude<Saved, 'saved'> | null>(null);
   const [isSending, setIsSending] = useState(false);
   const [isCodeSent, setIsCodeSent] = useState(false);
-  const words = WORDS[kind];
+  const words = LOGIN_WORDS[kind];
   const isOffered = kind === 'email' && email !== '' && value === email;
 
   const show = (next: LoginKind) => {
@@ -78,7 +106,7 @@ export default function SpotifyLogin({
   };
   const change = (typed: string) => {
     setValue(typed);
-    if (kind === 'code' && CODE.test(typed.trim())) void send(typed);
+    if (kind === 'code' && isWholeCode(typed)) void send(typed);
   };
 
   return (
@@ -97,20 +125,7 @@ export default function SpotifyLogin({
       )}
       {/* A box of its own for each, so the phone offers what belongs in it. The server says what is wrong with one. */}
       <form key={kind} className="panel" noValidate onSubmit={submit}>
-        <div className="field">
-          <label htmlFor={kind}>{t(words.label)}</label>
-          <input
-            {...(kind === 'email'
-              ? { type: 'email', autoComplete: 'email' }
-              : { type: 'text', autoComplete: 'one-time-code', inputMode: 'numeric' })}
-            id={kind}
-            name={kind}
-            className="input"
-            value={value}
-            readOnly={isSending}
-            onChange={event => change(event.target.value)}
-          />
-        </div>
+        <LoginField kind={kind} value={value} isSending={isSending} onChange={change} />
         <div className="actions">
           <button type="submit" className="button" disabled={isSending}>
             {t(words.send)}
