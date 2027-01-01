@@ -1,11 +1,25 @@
 # The image build on a Mac mini
 
-Builds the kiosk's image by hand on a runner at home: an Ubuntu machine in [OrbStack](https://docs.orbstack.dev/machines/)
-that stays up between jobs and keeps the image's base layer on its disk. The build is the same check build as
+Runners at home for the kiosk's image, which builds natively on the Mac's ARM processor. Each is an Ubuntu machine in
+[OrbStack](https://docs.orbstack.dev/machines/) that stays up between jobs and keeps the image's base layer on its disk.
+There are two kinds, each in a machine of its own: [GitHub's](#github), which builds by hand, and [GitLab's](#gitlab),
+which only takes commits signed with a key you chose.
+
+Each machine is an isolated one, without the Mac's files, commands or SSH agent, and with no way to the Mac or to other
+OrbStack machines. Its firewall refuses the home network and the tailnet. A build runs its commit's code as root in the
+machine, and what it leaves there, the next build finds. Only build what you would run on your own computer. OrbStack's
+machines share one kernel, so the isolation is
+[not a full security boundary](https://docs.orbstack.dev/machines/isolated).
+
+The Mac has to be awake, with OrbStack running. `setup.sh check KIND` runs a machine's checks again at any time.
+
+## GitHub
+
+Builds a ref by hand. The build is the same check build as
 [image.yml](../../.github/workflows/image.yml)'s on GitHub's runners: signed with a throwaway key, checked and published
 nowhere. Releases are not built here.
 
-## How it is kept apart
+### How it is kept apart
 
 This repository is public, and a pull request can put any `runs-on` it likes in a workflow, so no workflow of a public
 repository may reach the runner. The jobs come from a private repository, `nvor-labs/mac-builds`, whose workflow
@@ -16,26 +30,59 @@ repository may reach the runner. The jobs come from a private repository, `nvor-
   same Mac (`mac-mini`), does not land on it.
 - **On the runner**, [job-started.sh](job-started.sh) stops the runner when a job is not a run by hand, by nvorkinn, on
   `main` of `mac-builds`.
-- **The machine** is an isolated one, without the Mac's files, commands or SSH agent, and with no way to the Mac or to
-  other OrbStack machines. Its firewall refuses the home network and the tailnet.
 - **The job** gets a token that reads `mac-builds` and nothing else: no signing key, no other secret, and no way to
   this repository's releases or its Actions cache, which release builds read.
 
-A build runs the chosen ref's code as root in the machine, and what it leaves there, the next build finds. Only build a ref
-you would run on your own computer, and never a pull request from a fork. OrbStack's machines share one kernel, so the
-isolation is [not a full security boundary](https://docs.orbstack.dev/machines/isolated).
+Never build a pull request from a fork here.
 
-## Setting it up
+### Setting up the GitHub runner
 
-1. Install OrbStack, then make the machine: `scripts/mac-runner/setup.sh create`. It ends with a list of checks, which must
-   all say `ok`.
+1. Install OrbStack, then make the machine: `scripts/mac-runner/setup.sh create github`. It ends with a list of checks,
+   which must all say `ok`.
 2. Make `mac-builds`, private, and add [mac-builds.yml](mac-builds.yml) to its `main` as
    `.github/workflows/max-mix-image.yml`.
 3. In the organisation's Settings > Actions > Runner groups, make the group `mac-builds`: selected repositories, the
    repository `mac-builds` only, and **Allow public repositories** off.
 4. In Settings > Actions > Runners, New runner > New self-hosted runner shows a token (in its `config.sh` line) that lasts an
-   hour. Run `scripts/mac-runner/setup.sh register` and paste it when asked.
+   hour. Run `scripts/mac-runner/setup.sh register github` and paste it when asked.
 5. Start a build in `mac-builds`: Actions > Max Mix image > Run workflow.
 
-The Mac has to be awake, with OrbStack running. `setup.sh check` runs the checks again at any time. To start over, remove the
-runner in the organisation's settings, then `orb delete mac-runner` and go from step 1.
+To start over, remove the runner in the organisation's settings, then `orb delete mac-runner` and go from step 1.
+
+## GitLab
+
+For a GitLab project that runs CI/CD for this repository. Before each job, and before any of the job's code, the runner looks
+up the job's commit on GitHub ([check-signature.sh](check-signature.sh)). The job fails unless a key the runner trusts
+signed either that commit or a tag on it. What the job says about itself doesn't count, and nor does GitHub's own signature,
+which is on every merge and on any commit made on its website.
+
+### Approving a commit
+
+Most commits here are not signed by you: GitHub signs the merges on `main` and Renovate's commits, and Claude signs its own.
+Look at what the commit changes, then sign a tag on it and push that:
+
+```sh
+git fetch origin
+git tag --sign --message=approve approve/renovate <commit>
+git push origin approve/renovate
+```
+
+Retry the job in GitLab and it runs. The branch stays as it was, so Renovate goes on updating it, and a new commit there needs
+a new approval. A release whose own tag is signed (`git tag --sign v1.2.3-beta`) is approved by that. The approval tag can go
+once the job has run.
+
+The check is worth as much as the key. Use one that asks for you each time, such as a key in 1Password or Secretive with
+Touch ID, and don't have git sign every commit with it (`commit.gpgsign`): an agent that commits on your Mac would then
+sign as you.
+
+### Setting up the GitLab runner
+
+1. Have git sign with your SSH key: `git config --global gpg.format ssh`, and `user.signingkey` set to its `.pub` file.
+2. Install OrbStack, then make the machine, with that same public key:
+   `scripts/mac-runner/setup.sh create gitlab ~/.ssh/<key>.pub`. It ends with a list of checks, which must all say `ok`.
+3. In the GitLab project's Settings > CI/CD > Runners, create a project runner with the tag `mac-image` and **Run untagged
+   jobs** off. GitLab shows its token once.
+4. Run `scripts/mac-runner/setup.sh register gitlab`, paste the token when asked and press Enter for the rest.
+
+A job goes to this runner with `tags: [mac-image]`. To trust another key, or to start over, remove the runner in GitLab, then
+`orb delete mac-runner-gitlab` and go from step 2.

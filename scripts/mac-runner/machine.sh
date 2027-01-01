@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# The part of setup.sh that runs as root in the OrbStack machine.
+# The part of setup.sh that runs as root in the OrbStack machine. Its second argument is who sends the jobs, github or
+# gitlab.
 # cspell:ignore nftables redir installdependencies oifname dport daddr
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+kind=${2:-}
+repository=https://github.com/nvor-labs/the-max-mix.git
 runner=/home/runner/actions-runner
 # Only the first install: the runner updates itself after that.
 RUNNER_VERSION=2.339.0
@@ -14,7 +17,7 @@ setup() {
   apt-get update -q
   # What image/build.sh and bundle.yml use, and the firewall.
   apt-get install --yes --no-install-recommends ca-certificates curl git jq openssl xz-utils zstd rauc dosfstools mtools \
-    e2fsprogs fdisk nftables sudo
+    e2fsprogs fdisk nftables sudo openssh-client
   # The build unpacks several GB in /tmp, which should be on the disk and not in memory.
   systemctl mask tmp.mount
 
@@ -26,7 +29,10 @@ setup() {
   install -d -o runner -g runner /var/cache/the-max-mix
 
   firewall
+  "install_$kind"
+}
 
+install_github() {
   if [[ ! -x $runner/config.sh ]]; then
     local archive
     archive=$(mktemp)
@@ -40,6 +46,19 @@ setup() {
     "$runner/bin/installdependencies.sh"
   fi
   echo "ACTIONS_RUNNER_HOOK_JOB_STARTED=$here/job-started.sh" > "$runner/.env"
+}
+
+# From GitLab's own apt repository, whose key apt checks each package list against.
+install_gitlab() {
+  local codename key=/etc/apt/keyrings/gitlab-runner.asc
+  codename=$(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release)
+  curl --proto =https --proto-redir =https --fail --silent --show-error --location --retry 3 --output "$key" \
+    https://packages.gitlab.com/runner/gitlab-runner/gpgkey
+  chmod 0644 "$key"
+  echo "deb [signed-by=$key] https://packages.gitlab.com/runner/gitlab-runner/ubuntu/ $codename main" \
+    > /etc/apt/sources.list.d/gitlab-runner.list
+  apt-get update -q
+  apt-get install --yes --no-install-recommends gitlab-runner git-lfs
 }
 
 # The internet and DNS, and nothing on the home network or the tailnet, which the Mac could otherwise pass on. A job is
@@ -109,6 +128,10 @@ refused() {
   [[ $code == 7 ]]
 }
 firewall_rules() { nft list chain inet runner output; }
+# A merge that GitHub signed: a real signature, but not one of the runner's keys.
+stranger_refused() {
+  ! "$here/check-signature.sh" "$repository" "$here/allowed_signers" d2ba9432dfe1556bd2a07c8139554a3831f0f5d1
+}
 
 check() {
   expect 'arm64' test "$(uname -m)" = aarch64
@@ -121,10 +144,23 @@ check() {
   expect 'the firewall is on' firewall_rules
   expect 'the home network is refused' refused 192.168.0.1
   expect 'the tailnet is refused' refused 100.100.100.100
+  if [[ $kind == gitlab ]]; then
+    expect 'there is a key that lets commits in' ssh-keygen -l -f "$here/allowed_keys.pub"
+    expect 'a commit signed by someone else is refused' stranger_refused
+  fi
   if ((failed)); then
     echo 'Not ready: do not register this machine.' >&2
     exit 1
   fi
+}
+
+# gitlab-runner asks for the token itself, so it is in no command line or shell history.
+register_gitlab() {
+  gitlab-runner register --url https://gitlab.com --name "$(hostname)" --executor custom \
+    --builds-dir /var/lib/mac-runner/builds --cache-dir /var/lib/mac-runner/cache \
+    --custom-prepare-exec "$here/gitlab-job.sh" --custom-prepare-args prepare --custom-prepare-args "$repository" \
+    --custom-run-exec "$here/gitlab-job.sh" --custom-run-args run \
+    --custom-cleanup-exec "$here/gitlab-job.sh" --custom-cleanup-args cleanup
 }
 
 start() {
@@ -134,9 +170,9 @@ start() {
 }
 
 case ${1:-} in
-  setup | check | start) "$1" ;;
+  setup | check | start | register_gitlab) "$1" ;;
   *)
-    echo "usage: machine.sh setup | check | start" >&2
+    echo "usage: machine.sh setup KIND | check KIND | start | register_gitlab" >&2
     exit 2
     ;;
 esac
