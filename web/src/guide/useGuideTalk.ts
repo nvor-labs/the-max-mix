@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useReducer, useRef } from 'react';
 import type { ToolCall, ToolResult } from '../../../shared/src/guide';
-import { askGuide, follow, isHerTurn, START } from './talk';
+import { askGuide, follow, hasNews, isHerTurn, START } from './talk';
 import type { Talk } from './talk';
 
 /** How long things that happen wait for each other, so that she hears of them in one turn. */
@@ -16,6 +16,9 @@ export interface Outcome {
   /** Whether it tells her something she can't have known as she spoke, so that she has to hear it now. */
   isNews?: boolean;
 }
+
+/** What she is told of a tool that broke off, so that the conversation goes on. */
+const BROKEN: Outcome = { text: 'That did not work, and nobody knows why. Go by the state.', isRefused: true };
 
 /** The setup, as the conversation goes by it. */
 interface Setup {
@@ -78,7 +81,7 @@ export function useGuideTalk(setup: Setup): GuideTalk {
     for (const call of reply.tools) {
       // In her order: a sign-in is opened before its email is asked for.
       // eslint-disable-next-line no-await-in-loop
-      const { text, isRefused = false, isNews = false } = await run(call);
+      const { text, isRefused = false, isNews = false } = await run(call).catch(() => BROKEN);
       if (isGone()) return;
       results.push({ id: call.id, text, isRefused });
       isOwed ||= isRefused || isNews;
@@ -96,8 +99,8 @@ export function useGuideTalk(setup: Setup): GuideTalk {
   }, [isDue, canWait, events]);
 
   const { missing } = setup;
-  const isStalled =
-    setup.isReady && !isDue && !talk.isStuck && talk.phase === 'idle' && talk.chips.length === 0 && missing !== null;
+  const isLeft = talk.chips.length === 0 && (missing !== null || hasNews(talk));
+  const isStalled = setup.isReady && !isDue && !talk.isStuck && talk.phase === 'idle' && isLeft;
   useEffect(() => {
     if (!isStalled) return;
     const timer = setTimeout(() => dispatch({ type: 'stalled', missing }), STALLED_MS);

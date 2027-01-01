@@ -17,7 +17,7 @@ import type { HeardPhone, PhoneSearch } from './Runners';
 import type { Outcome } from './useGuideTalk';
 
 /** How long the server has to answer before she is told that it could not be reached. */
-const SERVER_MS = 5000;
+export const SERVER_MS = 5000;
 
 /** The one thing that is open on the kiosk. Spotify's page for the key opens over it by itself (`isReadingKey`). */
 export type Open = 'nothing' | 'setup_code' | 'sign_in' | 'number_pad' | 'pick' | 'phones' | 'complete';
@@ -31,16 +31,20 @@ export interface Desk {
   open: () => Open;
   isCodeWanted: boolean;
   isReadingKey: boolean;
+  /** Whether Spotify's window is open on its page for the key, over whatever else there is. */
+  isKeyShown: boolean;
   /** The phones the kiosk hears while it listens. */
   phoneSearch: PhoneSearch | null;
   /** The stops she was last offered, by the numbers she knows them by. */
   stops: Map<string, DepartureStop>;
   show: (open: Open) => void;
   readKey: () => void;
-  /** Their phone is being asked for this now. */
-  asked: (request: SetupPhoneRequest) => void;
-  /** These parts turned out not to be so any more. */
-  drop: (parts: SetupPart[]) => void;
+  /** Closes that window, and leaves the key until it is asked for again. */
+  stopKey: () => void;
+  /** Has the server ask their phone for this; whether it could. */
+  ask: (request: SetupPhoneRequest) => Promise<boolean>;
+  /** These parts turned out not to be so any more; resolves once the server has been told. */
+  drop: (parts: SetupPart[]) => Promise<void>;
 }
 
 const refused = (text: string): Outcome => ({ text, isRefused: true });
@@ -53,14 +57,17 @@ const NO_SPOTIFY = 'Nobody is signed in to Spotify on the tablet yet. That comes
 /** Whether Spotify's sign-in is in front of them; the number keys are for the same page. */
 const isSigningIn = (open: Open) => open === 'sign_in' || open === 'number_pad';
 
-function showSetupCode({ isOwned, show, open }: Desk): Outcome {
-  const wasSigningIn = isSigningIn(open());
+function showSetupCode({ isOwned, isKeyShown, stopKey, show, open }: Desk): Outcome {
+  let closed = '';
+  if (isSigningIn(open())) closed = ' Spotify’s window is closed for it: open_spotify_sign_in opens it again.';
+  if (isKeyShown) {
+    stopKey();
+    closed = ' Spotify’s window is closed for it: get_soloist_key goes on with the key.';
+  }
   show('setup_code');
   if (!isOwned) return { text: 'The code is on the tablet. You will have a turn once the tablet is theirs.' };
   return {
-    text: `The code is on the tablet. It is theirs already, so scanning it only brings the setup page back on their phone.${
-      wasSigningIn ? ' Spotify’s window is closed for it: open it again afterwards.' : ''
-    }`
+    text: `The code is on the tablet. It is theirs already, so scanning it only brings the setup page back on their phone, and you are not told when it does: ask their phone for what comes next too (ask_phone), or give them an answer to tap.${closed}`
   };
 }
 
@@ -76,20 +83,16 @@ function openSignIn({ isOwned, person, done, show }: Desk): Outcome {
 const newRequestId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(8)), byte => byte.toString(16).padStart(2, '0')).join('');
 
-async function askPhone({ isOwned, open, asked }: Desk, kind: PhoneRequestKind): Promise<Outcome> {
+async function askPhone({ isOwned, open, ask }: Desk, kind: PhoneRequestKind): Promise<Outcome> {
   if (!isOwned) return refused(NOT_THEIRS);
   if (kind !== 'location' && !isSigningIn(open())) {
     return refused(
       'Spotify’s sign-in window is not open, so there is nowhere to put that. Open it first (open_spotify_sign_in).'
     );
   }
-  // Sent once: one tried again and again could come after a newer one.
-  const request: SetupPhoneRequest = { id: newRequestId(), kind };
-  if (!(await sendSetupReport({ phone_request: request }, AbortSignal.timeout(SERVER_MS)))) {
-    return refused('Their phone could not be asked: the server did not answer. Try again in a moment.');
-  }
-  asked(request);
-  return { text: 'Their phone is being asked for it now. You are told when it has been given.' };
+  return (await ask({ id: newRequestId(), kind }))
+    ? { text: 'Their phone is being asked for it now. You are told when it has been given.' }
+    : refused('Their phone could not be asked: the server did not answer. Try again in a moment.');
 }
 
 function openNumberPad({ open, isCodeWanted, show }: Desk): Outcome {
@@ -141,8 +144,8 @@ async function listStops({ done, stops }: Desk): Promise<Outcome> {
 
 async function keepStops({ done, stops }: Desk, ids: readonly string[]): Promise<Outcome> {
   if (!done.includes('location')) return refused('The tablet does not know where it is yet (ask_phone, location).');
-  const chosen = ids.map(id => stops.get(id));
-  if (chosen.includes(undefined) || chosen.length === 0) {
+  const chosen = ids.flatMap(id => stops.get(id) ?? []);
+  if (chosen.length === 0 || chosen.length !== ids.length) {
     return refused('Only stops from list_stops can be saved, by the numbers it gave them. Look at the list again.');
   }
   if (!(await saveStops(chosen))) {
@@ -180,7 +183,7 @@ async function finish({ isOwned, person, show, drop }: Desk): Promise<Outcome> {
   const done = partsDone(status, isOwned, person);
   const problems: Partial<Record<SetupPart, Problem>> = person ? await lookAgain(done, person) : {};
   const gone = done.filter(part => problems[part]?.isGone);
-  if (gone.length > 0) drop(gone);
+  if (gone.length > 0) await drop(gone);
   let missing = missingParts(done);
   for (const part of done) {
     const problem = problems[part];
@@ -202,7 +205,7 @@ async function finish({ isOwned, person, show, drop }: Desk): Promise<Outcome> {
 
 /** Runs a tool she wants. */
 export async function runTool(desk: Desk, call: ToolCall): Promise<Outcome> {
-  if (desk.open() === 'complete') return news('The setup is finished already.');
+  if (desk.open() === 'complete') return { text: 'The setup is finished already.' };
   switch (call.name) {
     case 'show_setup_code': {
       return showSetupCode(desk);

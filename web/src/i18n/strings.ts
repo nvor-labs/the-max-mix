@@ -784,8 +784,15 @@ export const STRINGS = {
     en: '{name} can’t be reached right now. Nothing you’ve done is lost.',
     nb: 'Får ikke kontakt med {name} akkurat nå. Ingenting du har gjort, er tapt.'
   },
-  'guided.show_code': { en: 'Show the QR code', nb: 'Vis QR-koden' },
-  'guided.bluetooth_open': { en: 'Bluetooth is open', nb: 'Bluetooth er åpent' },
+  'guided.left': { en: 'Still to do: {parts}.', nb: 'Gjenstår: {parts}.' },
+  'guided.left_nothing': { en: 'Everything is done, almost.', nb: 'Alt er gjort, nesten.' },
+  'guided.carry_on': { en: 'Carry on', nb: 'Fortsett' },
+  'guided.part_account': { en: 'add this screen to your account', nb: 'legge skjermen til kontoen din' },
+  'guided.part_spotify': { en: 'sign in to Spotify', nb: 'logge inn på Spotify' },
+  'guided.part_soloist_key': { en: 'set up its player', nb: 'sette opp spilleren' },
+  'guided.part_soloist_sign_in': { en: 'pick it in Spotify', nb: 'velge den i Spotify' },
+  'guided.part_location': { en: 'say where it is', nb: 'si hvor den er' },
+  'guided.part_presence': { en: 'pair your phone', nb: 'pare telefonen' },
   'guided.pick': {
     en: 'How to pick {device} in Spotify on your phone',
     nb: 'Slik velger du {device} i Spotify på telefonen'

@@ -61,6 +61,7 @@ const LANGUAGES: Record<Language, string> = { en: 'English', nb: 'Norwegian (Bok
 export function describeState({
   done,
   asked = 'nothing',
+  isPhoneHere,
   open,
   underway,
   person,
@@ -68,16 +69,21 @@ export function describeState({
 }: {
   done: readonly SetupPart[];
   asked: string | undefined;
+  isPhoneHere: boolean;
   open: string;
   underway: string[];
   person: PersonOnKiosk | undefined;
   language: Language;
 }): string {
   const missing = describeMissing(missingParts(done));
+  const isPhoneLost = done.includes('account') && !isPhoneHere;
   return [
     `Done: ${done.join(', ') || 'nothing yet'}`,
     missing ? `Missing:\n${missing}` : 'Missing: nothing. The setup still has to be finished (finish_setup).',
     `Their phone is being asked for: ${asked}`,
+    ...(isPhoneLost
+      ? ['Their phone has not been heard from in this setup, so it may need the setup code to open the setup page']
+      : []),
     `Open on the tablet: ${open}`,
     ...underway,
     `Their first name: ${firstName(person) ?? 'not known'}`,

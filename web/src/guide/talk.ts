@@ -33,7 +33,7 @@ export interface Talk {
   isAnswering: boolean;
   turnsAlone: number;
   checks: number;
-  /** Whether she has left it with something missing more often than she is told so. */
+  /** Whether she has left it with something missing more often than she is told so, or has had all her turns alone. */
   isStuck: boolean;
 }
 
@@ -54,8 +54,8 @@ export type Happened =
   | { type: 'said'; words: string }
   /** `isTheirs` when it happened because the person did something. */
   | { type: 'event'; event: string; isTheirs: boolean }
-  /** She left it with `missing`, and nothing is going on. */
-  | { type: 'stalled'; missing: string }
+  /** She left it with `missing`, and nothing is going on; or, with null, she has more to do but has had her turns. */
+  | { type: 'stalled'; missing: string | null }
   | { type: 'asked' }
   | { type: 'answered'; reply: GuideReply }
   /** What came of her tools; `isOwed` when she has to hear it now rather than with the next thing that happens. */
@@ -93,12 +93,12 @@ export function follow(talk: Talk, happened: Happened): Talk {
       return {
         ...talk,
         phase: 'thinking',
-        chips: [],
         news: NOTHING,
         telling: talk.news,
         isOwed: false,
         isAnswering: talk.news.said !== null,
-        turnsAlone: talk.turnsAlone + 1
+        turnsAlone: talk.turnsAlone + 1,
+        isStuck: false
       };
     }
     case 'answered': {
@@ -106,9 +106,9 @@ export function follow(talk: Talk, happened: Happened): Talk {
       return {
         ...talk,
         phase: tools.length > 0 ? 'working' : 'idle',
-        // An answer without words leaves the last ones up.
+        // An answer without words leaves the last ones up, and what they can answer to them.
         say: say ?? talk.say,
-        chips,
+        chips: say === null && chips.length === 0 ? talk.chips : chips,
         telling: NOTHING,
         isAnswering: false
       };
@@ -126,11 +126,13 @@ export function follow(talk: Talk, happened: Happened): Talk {
   }
 }
 
+/** Whether there is something she hasn't been told that is worth a turn. */
+export const hasNews = ({ news, isOwed }: Talk): boolean =>
+  isOwed || news.said !== null || news.check !== null || news.events.length > 0;
+
 /** Whether she is to have a turn now. */
-export const isHerTurn = ({ phase, news, isOwed, turnsAlone }: Talk): boolean =>
-  phase === 'idle' &&
-  turnsAlone < MAX_TURNS_ALONE &&
-  (isOwed || news.said !== null || news.check !== null || news.events.length > 0);
+export const isHerTurn = (talk: Talk): boolean =>
+  talk.phase === 'idle' && talk.turnsAlone < MAX_TURNS_ALONE && hasNews(talk);
 
 /** Takes a turn through the kiosk's service, which asks Claude through countdown-server; null when that failed. */
 export async function askGuide(news: GuideNews, start: boolean): Promise<GuideReply | null> {

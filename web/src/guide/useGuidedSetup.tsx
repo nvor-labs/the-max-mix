@@ -3,19 +3,19 @@ import type { ReactNode } from 'react';
 import type { DepartureStop, SetupPart, SetupPhoneRequest, SetupStatus } from 'countdown-api';
 import { BRAND_NAME } from '../brand';
 import { loadDeviceConfig } from '../countdown/config';
-import { sendSetupReport } from '../countdown/registration';
 import { tellSoloistPerson } from '../countdown/soloist';
 import type { SetupFollowing } from '../hooks/useSetupStatus';
 import { useLanguage } from '../i18n/language';
 import { peopleOnKiosk } from '../spotify/auth';
 import type { PersonOnKiosk } from '../spotify/auth';
+import { closeWindow } from '../utils/kioskWindow';
 import { setPersonPhone } from '../utils/phoneLinks';
 import { recall, remember } from './memory';
 import { describeMissing, describeState, firstName, missingParts, partsDone, PARTS } from './parts';
 import { KeyRunner, listPhones, PhoneRunner, SignInRunner, SoloistRunner, THEIRS } from './Runners';
 import type { KeySearch, PhoneSearch } from './Runners';
 import type { Talk } from './talk';
-import { runTool } from './tools';
+import { runTool, SERVER_MS } from './tools';
 import type { Open } from './tools';
 import { useGuideTalk } from './useGuideTalk';
 import type { GuideTalk } from './useGuideTalk';
@@ -25,7 +25,7 @@ export const STATUS_WAIT_MS = 15_000;
 
 const activePerson = () => peopleOnKiosk().find(person => person.active);
 
-/** The guided setup, for GuidedSetup to draw. */
+/** The guided setup, for GuidedWizard to draw. */
 export interface GuidedSetupState {
   talk: Talk;
   say: (words: string) => void;
@@ -46,6 +46,7 @@ export interface GuidedSetupState {
  * which `onAnswered` hears as well.
  */
 function useProgress({
+  isKnown,
   status,
   done,
   person,
@@ -53,6 +54,8 @@ function useProgress({
   tell,
   onAnswered
 }: {
+  /** Whether `done` is the server's word on this setup. */
+  isKnown: boolean;
   status: SetupStatus | undefined;
   done: readonly SetupPart[];
   person: PersonOnKiosk | undefined;
@@ -60,15 +63,15 @@ function useProgress({
   tell: GuideTalk['tell'];
   onAnswered: () => void;
 }): void {
-  const isKnown = status !== undefined;
   const doneKey = done.join(' ');
   const name = firstName(person) ?? 'no name known';
   useEffect(() => {
     if (!isKnown) return;
     const now = PARTS.filter(part => doneKey.split(' ').includes(part));
     const before = recall()?.done ?? now;
-    remember({ done: now, asked });
     const since = new Set(now.filter(part => !before.includes(part)));
+    // Their phone goes on to the setup page from the code they scan to make the tablet theirs.
+    remember({ done: now, asked, ...(since.has('account') && { isPhoneHere: true }) });
     if (since.has('spotify')) tell(`signed_in(${name})`, THEIRS);
     if (since.has('soloist_key')) tell('key_saved');
     if (since.has('soloist_sign_in')) tell('speaker_picked', THEIRS);
@@ -80,6 +83,7 @@ function useProgress({
   useEffect(() => {
     if (!isAnswered) return;
     tell(`phone_answered(${kind})`, THEIRS);
+    remember({ isPhoneHere: true });
     onAnswered();
   }, [isAnswered, kind, tell, onAnswered]);
 }
@@ -112,8 +116,17 @@ function describeOpen(open: Open, isCodeWanted: boolean, isKeyShown: boolean): s
 }
 
 /** What she is told is going on beside that. */
-function describeUnderway(keySearch: KeySearch | null, phoneSearch: PhoneSearch | null): string[] {
+function describeUnderway(
+  keySearch: KeySearch | null,
+  phoneSearch: PhoneSearch | null,
+  isPairingUnfinished: boolean
+): string[] {
   const lines = [];
+  if (isPairingUnfinished) {
+    lines.push(
+      'Under way: they have signed in on their phone, and the tablet keeps trying to be added to their account'
+    );
+  }
   if (keySearch === 'hidden') {
     lines.push('Under way: the tablet is getting the key for its player, with nothing shown');
   } else if (keySearch === 'failing') {
@@ -129,14 +142,14 @@ function describeUnderway(keySearch: KeySearch | null, phoneSearch: PhoneSearch 
 
 /**
  * Tells the server what only the kiosk knows whenever the server has it otherwise, in both directions: that someone is
- * signed in to Spotify here, and that their phone is paired.
+ * signed in to Spotify here, and that their phone is paired. Answers whether there is such a thing to tell still.
  */
 function useKioskFacts(
   { status, report }: SetupFollowing,
   isOwned: boolean,
   isSignedIn: boolean,
   hasPhone: boolean
-): void {
+): boolean {
   const known = isOwned ? status?.done : undefined;
   const isSignInNews = known !== undefined && known.includes('spotify') !== isSignedIn;
   const isPhoneNews = known !== undefined && known.includes('presence') !== hasPhone;
@@ -148,21 +161,25 @@ function useKioskFacts(
       ...(isPhoneNews && { phone_paired: hasPhone })
     });
   }, [isSignInNews, isPhoneNews, isSignedIn, hasPhone, report]);
+  return isSignInNews || isPhoneNews;
 }
 
 /**
  * The setup that Claude runs, from the kiosk's first QR code to its end. She decides what comes next with her tools
- * (tools.ts), and hears here what comes of it. countdown-server holds what is done.
+ * (tools.ts), and hears here what comes of it. countdown-server holds what is done, and what their phone is asked for.
  *
  * Pairing the kiosk and signing in to Spotify load the page again (`reload`). The conversation is on the Pi, and what she
  * knew is kept (memory.ts), so she goes on from there.
  */
 export function useGuidedSetup({
   isOwned,
+  isPairingUnfinished,
   setup,
   reload
 }: {
   isOwned: boolean;
+  /** The kiosk has an owner, but couldn't be added to their account yet; it keeps trying (useRegistration). */
+  isPairingUnfinished: boolean;
   setup: SetupFollowing;
   reload: () => void;
 }): GuidedSetupState {
@@ -187,6 +204,7 @@ export function useGuidedSetup({
   }, []);
   const open = shown === 'pick' && isPicked ? 'nothing' : shown;
   const close = useCallback(() => show('nothing'), [show]);
+  const isSigningIn = open === 'sign_in' || open === 'number_pad';
 
   const [isCodeWanted, setIsCodeWanted] = useState(false);
   const [keySearch, setKeySearch] = useState<KeySearch>('hidden');
@@ -195,33 +213,36 @@ export function useGuidedSetup({
   // The key is got as soon as they are signed in: their sign-in lasts only as long as its window, which would be in
   // front of them until then. Once its window was closed without one, it waits for her.
   const [isKeyStopped, setIsKeyStopped] = useState(false);
-  const isGettingKey = isSignedIn && !hasKey && !isKeyStopped;
+  const isGettingKey = isOwned && isSignedIn && !hasKey && !isKeyStopped;
   const isKeyShown = isGettingKey && keySearch === 'shown';
-  const isSigningIn = open === 'sign_in' || open === 'number_pad';
 
-  // What the phone is asked for: what was asked here last, or what the server still has from before.
+  // What the phone is asked for now is the server's to say. What was asked last is kept to know its answer by.
   const [isNew] = useState(() => !isOwned || recall() === null);
   const [asked, setAsked] = useState(() => (isNew ? null : (recall()?.asked ?? null)));
-  const waiting = [asked, status?.phone_request ?? null].find(
-    request => request && request.id !== status?.phone_answered && !(isSignedIn && request.kind.startsWith('spotify'))
-  );
+  const waiting = status?.phone_request;
+  // An email or a code is no use any more once they are in.
+  const isObsolete = isSignedIn && (waiting?.kind.startsWith('spotify') ?? false);
 
+  const isUntold = useKioskFacts(setup, isOwned, person?.signedIn ?? false, Boolean(person?.phoneAddress));
+  // The server says what is done once it knows that she runs the setup (useFirstSetup), and has what the kiosk knows.
+  const isKnown = status?.guided === true && !isUntold;
   const [hasWaited, setHasWaited] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setHasWaited(true), STATUS_WAIT_MS);
     return () => clearTimeout(timer);
   }, []);
 
-  const isUnderway = open !== 'nothing' || isGettingKey || Boolean(waiting);
+  const isUnderway = open !== 'nothing' || isGettingKey || (waiting !== undefined && !isObsolete);
   const { talk, say, tell, retry } = useGuideTalk({
-    isReady: status !== undefined || hasWaited,
+    isReady: isKnown || hasWaited,
     isNew,
     describe: () =>
       describeState({
         done,
-        asked: waiting?.kind,
+        asked: isObsolete ? undefined : waiting?.kind,
+        isPhoneHere: recall()?.isPhoneHere ?? false,
         open: describeOpen(open, isCodeWanted, isKeyShown),
-        underway: describeUnderway(isGettingKey ? keySearch : null, phoneSearch),
+        underway: describeUnderway(isGettingKey ? keySearch : null, phoneSearch, isPairingUnfinished),
         person,
         language
       }),
@@ -234,16 +255,28 @@ export function useGuidedSetup({
           open: () => shownRef.current,
           isCodeWanted,
           isReadingKey: isGettingKey,
+          isKeyShown,
           phoneSearch,
           stops,
           show,
           readKey: () => setIsKeyStopped(false),
-          asked: setAsked,
-          drop: parts => {
+          stopKey: () => {
+            setIsKeyStopped(true);
+            void closeWindow();
+          },
+          ask: async request => {
+            // Told once: one told again and again could come after a newer one.
+            const isAsked = await report({ phone_request: request }, AbortSignal.timeout(SERVER_MS));
+            if (isAsked) setAsked(request);
+            return isAsked;
+          },
+          drop: async parts => {
             if (parts.includes('spotify')) setIsRefused(true);
-            if (parts.includes('soloist_sign_in')) void report({ soloist_signed_in: false });
             if (person && parts.includes('presence')) setPersonPhone(person.spotifyId, '');
             setActive(activePerson());
+            if (parts.includes('soloist_sign_in')) {
+              await report({ soloist_signed_in: false }, AbortSignal.timeout(SERVER_MS));
+            }
           }
         },
         call
@@ -251,21 +284,30 @@ export function useGuidedSetup({
     missing: isUnderway ? null : describeMissing(missingParts(done)) || 'Nothing. Finish the setup (finish_setup).'
   });
 
-  // The setup code has done its work once their phone answers again.
   const onAnswered = useCallback(() => {
+    setAsked(null);
+    // The setup code has done its work once their phone answers again.
     if (shownRef.current === 'setup_code') close();
   }, [close]);
-  useProgress({ status, done, person, asked, tell, onAnswered });
-  useKioskFacts(setup, isOwned, person?.signedIn ?? false, Boolean(person?.phoneAddress));
+  useProgress({ isKnown, status, done, person, asked, tell, onAnswered });
 
-  // An email or a code is no use any more once they are in.
-  const isObsolete = isSignedIn && (status?.phone_request?.kind.startsWith('spotify') ?? false);
   useEffect(() => {
-    if (isObsolete) void sendSetupReport({ phone_request: null });
-  }, [isObsolete]);
+    if (!isPairingUnfinished) return;
+    tell('account_failed(the tablet could not be added to their account yet; it keeps trying)');
+  }, [isPairingUnfinished, tell]);
+
+  useEffect(() => {
+    if (isObsolete) void report({ phone_request: null });
+  }, [isObsolete, report]);
+
+  // The sign-in left its window open for the key to be read in, which nothing closes when there is a key already.
+  const isPastWindow = isSignedIn && hasKey;
+  useEffect(() => {
+    if (isPastWindow) void closeWindow();
+  }, [isPastWindow]);
 
   // With its key the kiosk's player starts, and signs in once they have picked the kiosk in Spotify.
-  const isWaitingForPick = isSignedIn && hasKey && !isPicked;
+  const isWaitingForPick = isOwned && isSignedIn && hasKey && !isPicked;
   useEffect(() => {
     if (isWaitingForPick) void tellSoloistPerson();
   }, [isWaitingForPick]);

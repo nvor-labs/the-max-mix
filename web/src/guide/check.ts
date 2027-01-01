@@ -7,7 +7,7 @@ import type { PersonOnKiosk, PersonStatus } from '../spotify/auth';
 import { watchSoloistAuth } from '../spotify/soloistSignIn';
 import { readBluetoothReport } from '../utils/bluetoothMonitor';
 
-/** How long Soloist has to say that it is signed in. It says that it isn't for a moment as it starts. */
+/** How long Soloist has to say that it is signed in. It says that it isn't for a moment as it starts, so that can wait. */
 export const SOLOIST_ANSWER_MS = 4000;
 
 /** Why a part is not so, and whether that is certain, rather than that nobody could be asked just now. */
@@ -34,16 +34,23 @@ async function spotifyProblem(person: PersonOnKiosk): Promise<Problem | null> {
 
 function soloistProblem(): Promise<Problem | null> {
   return new Promise(resolve => {
+    let hasAnswered = false;
     const end = (problem: Problem | null) => {
       clearTimeout(timer);
       stop();
       resolve(problem);
     };
     const timer = setTimeout(
-      () => end(gone('the tablet’s Spotify player is signed out, so the tablet has to be picked in Spotify again')),
+      () =>
+        end(
+          hasAnswered
+            ? gone('the tablet’s Spotify player is signed out, so the tablet has to be picked in Spotify again')
+            : unsure('the tablet’s Spotify player did not answer')
+        ),
       SOLOIST_ANSWER_MS
     );
     const stop = watchSoloistAuth(isSignedIn => {
+      hasAnswered = true;
       if (isSignedIn) end(null);
     });
   });
