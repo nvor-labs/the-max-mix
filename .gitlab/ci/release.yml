@@ -37,17 +37,27 @@ web:
     paths: [artefacts.tar.zst]
     expire_in: 1 day
 
+# cspell:ignore cosign sigstore
 # The phone's half of the setup wizard, packed as release.yml packs it, so that the same commit gives the same bytes.
+# On a protected tag the job also signs the archive as itself, with Sigstore and no key (scripts/ci/sign-wizard.sh), in
+# the job that built it. Nothing reads that signature yet: countdown-server takes GitHub's attestation of the wizard.
 wizard:
   extends: .node
   stage: build
   needs: [prepare]
+  id_tokens:
+    SIGSTORE_ID_TOKEN:
+      aud: sigstore
   script:
     - npm run build:wizard
     - scripts/pack-wizard.sh web/dist-wizard wizard.tar.gz
+    - |
+      if [[ -n ${CI_COMMIT_TAG:-} && ${CI_COMMIT_REF_PROTECTED:-} == true ]]; then
+        scripts/ci/sign-wizard.sh wizard.tar.gz "$CI_COMMIT_TAG"
+      fi
   artifacts:
-    paths: [wizard.tar.gz]
-    expire_in: 1 day
+    paths: [wizard.tar.gz, wizard.tar.gz.sigstore.json]
+    expire_in: 1 week
 
 # The base layer from the runner's disk, built only when its inputs changed or a week went by. One at a time, with
 # bundle: both fill the disk and the memory.
