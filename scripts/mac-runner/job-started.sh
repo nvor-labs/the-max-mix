@@ -8,6 +8,8 @@ set -euo pipefail
 if [[ $GITHUB_REPOSITORY == nvor-labs/mac-builds && $GITHUB_REF == refs/heads/main \
   && $GITHUB_EVENT_NAME == workflow_dispatch \
   && $GITHUB_ACTOR == nvorkinn && $GITHUB_TRIGGERING_ACTOR == nvorkinn ]]; then
+  # For machine.sh idle, which restarts a machine that has run a job and then none for a while.
+  sudo install -d /run/mac-runner && sudo touch /run/mac-runner/used
   exit 0
 fi
 
