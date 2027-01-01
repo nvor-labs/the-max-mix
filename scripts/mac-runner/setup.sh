@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sets up a CI runner in an OrbStack machine. Run it on the Mac (README.md has the order of things). KIND is who sends the
+# Sets up a CI runner in a virtual machine of its own (Lima, `brew install lima`). Run it on the Mac (README.md has the order of things). KIND is who sends the
 # jobs, github or gitlab, and each has a machine of its own:
 #
 #   setup.sh create github           makes the machine, sets it up and checks it; it is not a runner yet
@@ -11,7 +11,7 @@
 #   setup.sh update KIND             copies these scripts to the machine again, after a change to them, restarts it
 #                                    and checks it; the key that lets commits in stays as it is
 set -euo pipefail
-# cspell:ignore copyfile runnergroup
+# cspell:ignore copyfile runnergroup limactl
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 org=https://github.com/nvor-labs
@@ -25,8 +25,14 @@ usage() {
   exit 2
 }
 
+# As root. The machine's name is the same in Lima as in GitHub's and GitLab's lists of runners.
 in_machine() {
-  orb -m "$machine" -u root "$@"
+  limactl shell --workdir / "$machine" sudo "$@"
+}
+
+restart() {
+  limactl stop "$machine"
+  limactl start --tty=false "$machine"
 }
 
 # Piped in, since the machine has no folder of the Mac's. COPYFILE_DISABLE keeps macOS's ._ files out.
@@ -41,16 +47,20 @@ create() {
     [[ $key == *.pub ]] || usage
     ssh-keygen -l -f "$key"
   fi
-  # No Mac files, no commands on the Mac, no SSH agent, and no way to the Mac or other OrbStack machines. Memory the
-  # machine stops using goes back to macOS: these are ceilings.
-  orb create --isolated --isolate-network --cpus 8 --memory 16G --disk 100G ubuntu:resolute "$machine"
+  # A machine with a kernel of its own, since the image build needs loop devices, which a container on a shared kernel
+  # does not get. Plain: no folder of the Mac's, no forwarded ports and no SSH agent. The disk is a ceiling, and so is
+  # the memory, but what the machine has once used it keeps until it restarts, which it does by itself when it has
+  # been idle (machine.sh idle). It starts again when the Mac does.
+  limactl create --name="$machine" --tty=false --vm-type=vz --plain --cpus=8 --memory=12 --disk=100 template:ubuntu-26.04
+  limactl start --tty=false "$machine"
+  limactl autostart enable "$machine"
   copy
   if [[ $kind == gitlab ]]; then
     in_machine sh -c 'cat > /opt/mac-runner/allowed_keys.pub' < "$key"
     in_machine sh -c 'cd /opt/mac-runner && sed "s/^/me namespaces=\"git\" /" allowed_keys.pub > allowed_signers'
   fi
   in_machine /opt/mac-runner/machine.sh setup "$kind"
-  orb restart "$machine"
+  restart
   check
 }
 
@@ -62,7 +72,7 @@ check() {
 update() {
   copy
   in_machine /opt/mac-runner/machine.sh update "$kind"
-  orb restart "$machine"
+  restart
   check
 }
 
@@ -73,7 +83,7 @@ register() {
     return
   fi
   # config.sh asks for the token itself, so it is in no command line, file or shell history.
-  orb -m "$machine" -u runner sh -c "cd /home/runner/actions-runner && ./config.sh --url $org --runnergroup $group \
+  in_machine sudo --user=runner --set-home sh -c "cd /home/runner/actions-runner && ./config.sh --url $org --runnergroup $group \
     --name $machine --labels $label --no-default-labels --work _work"
   in_machine /opt/mac-runner/machine.sh start
 }

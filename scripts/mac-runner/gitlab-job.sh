@@ -31,6 +31,8 @@ prepare() {
   install -d -o runner -g runner "$builds" "$cache"
   install -d "$approved"
   echo "$commit" > "$approved/$id"
+  # For machine.sh idle, which restarts a machine that has run a job and then none for a while.
+  touch "$(dirname "$approved")/used"
 }
 
 run() {
@@ -59,6 +61,7 @@ empty() {
 
 cleanup() {
   rm -f "$approved/$id"
+  [[ ! -d $(dirname "$approved") ]] || touch "$(dirname "$approved")/used"
   systemctl kill --signal=KILL "mac-runner-job-$id-*.scope" 2> /dev/null || true
   if [[ -n ${CUSTOM_ENV_CI_PROJECT_DIR:-} ]]; then
     empty "$CUSTOM_ENV_CI_PROJECT_DIR"
