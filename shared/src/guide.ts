@@ -5,6 +5,8 @@
 export const GUIDE_NAME = 'Motherboard';
 
 export const MAX_CHIPS = 3;
+/** How many of them there is room for beside Spotify's window, above its keyboard. */
+export const MAX_CHIPS_BESIDE_WINDOW = 2;
 
 /** What the owner's phone can be asked for (countdown-api's SetupPhoneRequest). */
 export const PHONE_REQUESTS = ['spotify_email', 'spotify_email_known', 'spotify_code', 'location'] as const;

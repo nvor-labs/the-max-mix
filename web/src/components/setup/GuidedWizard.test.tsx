@@ -170,6 +170,15 @@ describe('GuidedWizard', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Everything is done, almost.');
   });
 
+  it('shows two of her answers beside Spotify’s window, which there is room for, and all of them elsewhere', () => {
+    guide({ talk: { chips: ['One', 'Two', 'Three'] }, open: 'sign_in', isWindowOpen: true });
+    const { rerender } = render(<GuidedWizard />);
+    expect(answers()).toEqual(['One', 'Two']);
+    guide({ talk: { chips: ['One', 'Two', 'Three'] } });
+    rerender(<GuidedWizard />);
+    expect(answers()).toEqual(['One', 'Two', 'Three', 'Send']);
+  });
+
   it('has the number keys beside Spotify’s window for as long as its page wants a code', () => {
     guide({ open: 'number_pad', isWindowOpen: true, isCodeWanted: true });
     const { rerender } = render(<GuidedWizard />);

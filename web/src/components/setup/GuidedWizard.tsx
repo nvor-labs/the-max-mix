@@ -1,4 +1,5 @@
 import type { HTMLAttributes, ReactNode } from 'react';
+import { MAX_CHIPS_BESIDE_WINDOW } from '../../../../shared/src/guide';
 import { BRAND_NAME } from '../../brand';
 import { forgetGuide } from '../../guide/memory';
 import { useGuidedSetup } from '../../guide/useGuidedSetup';
@@ -60,12 +61,13 @@ function Guide({ setup }: Readonly<{ setup: FirstSetup }>) {
     reload: reloadPage
   });
   const words = useWords(guided);
-  const { talk, open, retry, running } = guided;
+  const { talk, open, isWindowOpen, retry, running } = guided;
   return (
     <main className="select-none" aria-label={t(open === 'complete' ? 'setup.complete' : 'pairing.title')}>
       {running}
       <GuidedScreen
         {...words}
+        chips={isWindowOpen ? words.chips.slice(0, MAX_CHIPS_BESIDE_WINDOW) : words.chips}
         mood={words.say === null ? 'thinking' : MOODS[talk.phase]}
         stage={stageOf(guided, setup.address)}
         isUnreachable={talk.phase === 'lost'}

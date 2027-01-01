@@ -8,9 +8,11 @@ import type { fakeSetup } from './fake-countdown.ts';
 import {
   LOCATED,
   LONDON_STOPS,
+  POSITION_SAVED,
   POSTCODES_NEAR,
   REFUSALS,
   savedLocation,
+  SPOTIFY_TARGET_WITH_EMAIL,
   WIZARD_DEVICE,
   WIZARD_PATH
 } from './fake-wizard.ts';
@@ -44,8 +46,14 @@ function answerLocation(setup: Setup, path: string, body: Record<string, unknown
     setup.phone.skipsLocation();
     return { status: 204 };
   }
-  if (setup.step() !== 'location') return NOT_AT_STEP;
+  const isGuided = setup.status().guided === true;
+  if (!isGuided && setup.step() !== 'location') return NOT_AT_STEP;
   if (path === '') return { json: LOCATED };
+  if (path === '/position') {
+    const { postcode } = POSITION_SAVED;
+    setup.phone.savesLocation({ notice_board: { postcode, country: 'GB', address: null } });
+    return { json: POSITION_SAVED };
+  }
   if (path === '/near') return { json: POSTCODES_NEAR };
   if (path === '/postcode') return { json: LONDON_STOPS };
   if (path !== '/save') return { status: 404 };
@@ -58,9 +66,15 @@ function answerLocation(setup: Setup, path: string, body: Record<string, unknown
 /** One of the wizard's own routes (the path after …/setup/api), answered as the real server does. */
 function answerWizard(setup: Setup, path: string, body: Record<string, unknown>) {
   if (path === '/spotify') {
+    // A setup that Claude runs only asks after the email they are signed in here with.
+    if (setup.status().guided) return { json: SPOTIFY_TARGET_WITH_EMAIL };
     if (setup.step() !== 'spotify') return NOT_AT_STEP;
     const id = setup.phone.goesToSpotify();
     return { json: { url: id === null ? null : `/spotify/sign-in?id=${id}` } };
+  }
+  if (path === '/spotify/login-email' || path === '/spotify/login-code') {
+    setup.phone.leaves(path === '/spotify/login-email' ? 'email' : 'code');
+    return { status: 204 };
   }
   if (path === '/soloist-key') {
     if (!body['api_key']) return refusal('invalid');

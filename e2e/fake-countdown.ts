@@ -408,6 +408,7 @@ export function followSetup(hasKey: () => boolean) {
   let hasLocation = false;
   let asked: SetupPhoneRequest | null = null;
   let answered: string | undefined;
+  const left = new Set<keyof typeof ANSWERS>();
   const parts = (): SetupPart[] => {
     const so: Record<SetupPart, boolean> = {
       account: isOwned,
@@ -454,6 +455,8 @@ export function followSetup(hasKey: () => boolean) {
       if (finished) isFinished ||= !reported.guided || parts().length === PARTS.length;
       else if (finished === false) isFinished = false;
     },
+    /** What the phone has left, for the Pi to fetch. */
+    left: left as ReadonlySet<keyof typeof ANSWERS>,
     /** The challenge it reported, which the phone's sign-in is made from. */
     spotify: () => reported?.spotify,
     phone: {
@@ -462,9 +465,10 @@ export function followSetup(hasKey: () => boolean) {
         isOwned = true;
       },
       /** Leaves what a guided setup asked for, which ends the request when it is of that kind. */
-      leaves: (left: keyof typeof ANSWERS) => {
-        if (left === 'location') isLocationDone = hasLocation = true;
-        if (!asked || !(ANSWERS[left] as readonly string[]).includes(asked.kind)) return;
+      leaves: (what: keyof typeof ANSWERS) => {
+        left.add(what);
+        if (what === 'location') isLocationDone = hasLocation = true;
+        if (!asked || !(ANSWERS[what] as readonly string[]).includes(asked.kind)) return;
         answered = asked.id;
         asked = null;
       },
@@ -489,7 +493,7 @@ export function followSetup(hasKey: () => boolean) {
 export async function fakeSetup(page: Page, rest: { server?: Awaited<ReturnType<typeof fakeCountdownServer>> }) {
   const server = () => rest.server;
   const following = followSetup(() => server()?.soloistKey.saved ?? false);
-  const { reports, step } = following;
+  const { reports, step, left } = following;
   const authorizations: string[] = [];
   let signIn: { id: string; redirect_uri: string; expires_in: number } | undefined;
   const status = (): SetupStatus => ({
@@ -532,6 +536,7 @@ export async function fakeSetup(page: Page, rest: { server?: Awaited<ReturnType<
     authorizations,
     step,
     status,
+    left,
     /** The stops each save had, by their ids. */
     savedStops,
     phone: {

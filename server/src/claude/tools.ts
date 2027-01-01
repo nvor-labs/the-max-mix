@@ -2,7 +2,7 @@
 // format or a tool, not both, but a tool's input always arrives whole and beside other calls, so her words come in the
 // same answer as what she does. The app runs the others (web/src/guide/tools.ts), which is also where each refuses.
 import type { Tool } from '@anthropic-ai/sdk/resources/messages';
-import { MAX_CHIPS, PHONE_REQUESTS } from '../../../shared/src/guide.ts';
+import { MAX_CHIPS, MAX_CHIPS_BESIDE_WINDOW, PHONE_REQUESTS } from '../../../shared/src/guide.ts';
 import type { GuideTools } from '../../../shared/src/guide.ts';
 
 type Properties = Record<string, object>;
@@ -93,7 +93,7 @@ export const TOOLS: Tool[] = [
       answers: {
         type: 'array',
         items: { type: 'string' },
-        description: `Up to ${MAX_CHIPS} short answers they can tap, in their words; none when there is nothing to answer.`
+        description: `Up to ${MAX_CHIPS} short answers they can tap, in their words, or ${MAX_CHIPS_BESIDE_WINDOW} while Spotify’s window is open; none when there is nothing to answer.`
       }
     }
   ),
