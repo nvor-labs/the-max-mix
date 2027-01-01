@@ -18,8 +18,7 @@ setup() {
   # What image/build.sh and bundle.yml use, and the firewall.
   apt-get install --yes --no-install-recommends ca-certificates curl git jq openssl xz-utils zstd rauc dosfstools mtools \
     e2fsprogs fdisk nftables sudo openssh-client
-  # The build unpacks several GB in /tmp, which should be on the disk and not in memory.
-  systemctl mask tmp.mount
+  disk_tmp
 
   # The image build mounts file systems and enters a chroot, so its jobs need root. This machine is what holds them in.
   id runner > /dev/null 2>&1 || useradd --create-home --shell /bin/bash runner
@@ -48,6 +47,35 @@ install_github() {
   echo "ACTIONS_RUNNER_HOOK_JOB_STARTED=$here/job-started.sh" > "$runner/.env"
 }
 
+# The build unpacks several GB in /tmp, which should be on the disk and not in memory. OrbStack mounts its own /tmp in
+# memory before systemd starts, and systemd takes that one for its tmp.mount whatever the unit says. So a service puts a
+# folder of the disk over it as the machine starts, emptied first.
+disk_tmp() {
+  local folder=/var/lib/mac-runner/tmp
+  install -d -m 1777 "$folder"
+  # What earlier versions of this script left.
+  rm -f /etc/systemd/system/tmp.mount /etc/systemd/system/local-fs.target.wants/tmp.mount \
+    /etc/tmpfiles.d/mac-runner-tmp.conf
+  cat > /etc/systemd/system/mac-runner-tmp.service << UNIT
+[Unit]
+Description=/tmp on the disk
+DefaultDependencies=no
+After=local-fs.target
+Before=sysinit.target systemd-tmpfiles-setup.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=/usr/bin/find $folder -xdev -mindepth 1 -delete
+ExecStart=/usr/bin/mount --bind $folder /tmp
+
+[Install]
+WantedBy=sysinit.target
+UNIT
+  systemctl daemon-reload
+  systemctl enable mac-runner-tmp.service
+}
+
 # From GitLab's own apt repository, whose key apt checks each package list against.
 install_gitlab() {
   local codename key=/etc/apt/keyrings/gitlab-runner.asc
@@ -64,7 +92,7 @@ install_gitlab() {
 # How many jobs run at once: a release's web app, wizard and base layer build side by side (.gitlab-ci.yml), each in its
 # own scope (gitlab-job.sh). Until the runner is registered there is no config.toml to set it in.
 JOBS_AT_ONCE=3
-update_gitlab() {
+jobs_at_once() {
   local config=/etc/gitlab-runner/config.toml
   [[ -f $config ]] || return 0
   sed -i "s/^concurrent = .*/concurrent = $JOBS_AT_ONCE/" "$config"
@@ -130,7 +158,8 @@ bind_mounts() (
   mount --bind /dev "$work"
 )
 no_mac_files() { [[ ! -e /mnt/mac ]]; }
-no_mac_commands() { ! command -v mac; }
+# OrbStack leaves its mac command in an isolated machine, with nothing on the Mac to answer it.
+no_mac_commands() { ! mac true; }
 github() { curl --silent --fail --max-time 10 --output /dev/null https://api.github.com/zen; }
 # A refused connection ends at once (7), and one that got through or went nowhere does not.
 refused() {
@@ -182,7 +211,13 @@ register_gitlab() {
     --custom-prepare-exec "$here/gitlab-job.sh" --custom-prepare-args prepare --custom-prepare-args "$repository" \
     --custom-run-exec "$here/gitlab-job.sh" --custom-run-args run \
     --custom-cleanup-exec "$here/gitlab-job.sh" --custom-cleanup-args cleanup
-  update_gitlab
+  jobs_at_once
+}
+
+# What setup does that an earlier version of this script did otherwise, for a machine that is already there.
+update() {
+  disk_tmp
+  [[ $kind != gitlab ]] || jobs_at_once
 }
 
 start() {
@@ -192,9 +227,9 @@ start() {
 }
 
 case ${1:-} in
-  setup | check | start | register_gitlab | update_gitlab) "$1" ;;
+  setup | check | start | register_gitlab | update) "$1" ;;
   *)
-    echo "usage: machine.sh setup KIND | check KIND | start | register_gitlab | update_gitlab" >&2
+    echo "usage: machine.sh setup KIND | check KIND | update KIND | start | register_gitlab" >&2
     exit 2
     ;;
 esac

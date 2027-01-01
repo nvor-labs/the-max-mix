@@ -8,8 +8,8 @@
 #                                    reach it cannot
 #   setup.sh register KIND           checks it, then registers it with GitHub or GitLab, which asks for the token, and
 #                                    starts it
-#   setup.sh update KIND             copies these scripts to the machine again, after a change to them, and checks it;
-#                                    the key that lets commits in stays as it is
+#   setup.sh update KIND             copies these scripts to the machine again, after a change to them, restarts it
+#                                    and checks it; the key that lets commits in stays as it is
 set -euo pipefail
 # cspell:ignore copyfile runnergroup
 
@@ -58,12 +58,11 @@ check() {
   in_machine /opt/mac-runner/machine.sh check "$kind"
 }
 
-# A job that is under way keeps the script it started with; the next one gets the new ones.
+# Restarts the machine, so not while a job is under way.
 update() {
   copy
-  if [[ $kind == gitlab ]]; then
-    in_machine /opt/mac-runner/machine.sh update_gitlab
-  fi
+  in_machine /opt/mac-runner/machine.sh update "$kind"
+  orb restart "$machine"
   check
 }
 
