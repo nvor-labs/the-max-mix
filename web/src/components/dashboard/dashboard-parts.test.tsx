@@ -162,6 +162,12 @@ describe('TabBar', () => {
   });
 });
 
+/** The icons heading the one board on screen, by their Lucide class. */
+const modeIcons = () =>
+  [...document.querySelectorAll('.dashboard-modes svg')].map(icon =>
+    [...icon.classList].find(name => name.startsWith('lucide-'))
+  );
+
 describe('DepartureBoard', () => {
   it('grouped by route, shows each route once with its later times queued behind the next', () => {
     const [first] = SAMPLE.bus.departures;
@@ -221,7 +227,7 @@ describe('DepartureBoard', () => {
 
   it('says when nothing is due, by what stops there, but not from old data', () => {
     const { rerender } = render(
-      <DepartureBoard {...SAMPLE.tube} network="mta" stopMode="subway" departures={[]} now={SAMPLE_NOW} />
+      <DepartureBoard {...SAMPLE.tube} network="mta" stopModes={['subway']} departures={[]} now={SAMPLE_NOW} />
     );
     expect(screen.getByRole('listitem')).toHaveTextContent('No trains in the next 30 minutes');
     localStorage.setItem(
@@ -231,9 +237,11 @@ describe('DepartureBoard', () => {
     rerender(<DepartureBoard {...SAMPLE.tube} id="MTA:127" network="mta" departures={[]} now={SAMPLE_NOW} />);
     expect(screen.getByRole('listitem')).toHaveTextContent('No 123 trains in the next 30 minutes');
     expect(screen.getByText('2').parentElement).toHaveClass('dashboard-status-bullet');
-    rerender(<DepartureBoard {...SAMPLE.bus} stopMode="bus" departures={[]} now={SAMPLE_NOW} groupByRoute />);
+    rerender(<DepartureBoard {...SAMPLE.bus} stopModes={['bus']} departures={[]} now={SAMPLE_NOW} groupByRoute />);
     expect(screen.getByRole('listitem')).toHaveTextContent('No buses in the next 30 minutes');
-    rerender(<DepartureBoard {...SAMPLE.tube} network="entur" stopMode="metro" departures={[]} now={SAMPLE_NOW} />);
+    rerender(
+      <DepartureBoard {...SAMPLE.tube} network="entur" stopModes={['metro']} departures={[]} now={SAMPLE_NOW} />
+    );
     expect(screen.getByRole('listitem')).toHaveTextContent('No departures in the next 30 minutes');
     rerender(<DepartureBoard {...SAMPLE.tube} departures={[]} now={SAMPLE_NOW} stale />);
     expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
@@ -251,7 +259,7 @@ describe('DepartureBoard', () => {
         departures={[train('a', 'A'), train('b', '6X'), train('c', 'GS'), train('d', 'SI')]}
       />
     );
-    expect(screen.getByRole('img', { name: 'MTA' })).toBeInTheDocument();
+    expect(modeIcons()).toEqual(['lucide-train-front']);
     const bullet = (text: string) => screen.getByText(text).parentElement;
     expect(bullet('A')).toHaveClass('dashboard-line-bullet');
     expect(bullet('A')).toHaveStyle({ background: '#0039A6' });
@@ -271,13 +279,13 @@ describe('DepartureBoard', () => {
         {...SAMPLE.tube}
         network="lametro"
         stopName="7th Street / Metro Center"
-        stopMode="metro"
+        stopModes={['metro']}
         credit="Data: LA Metro"
         departures={[train('a', 'A'), train('e', 'E'), train('k', 'K'), train('x', 'X')]}
       />
     );
     expect(screen.getByRole('region', { name: 'LA Metro 7th Street / Metro Center' })).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'LA Metro' })).toHaveClass('lucide-train-front');
+    expect(modeIcons()).toEqual(['lucide-train-front']);
     expect(screen.getByText('Data: LA Metro')).toHaveClass('dashboard-board-credit');
     const bullet = (text: string) => screen.getByText(text, { exact: true }).parentElement;
     expect(bullet('A')).toHaveClass('dashboard-line-bullet');
@@ -297,11 +305,11 @@ describe('DepartureBoard', () => {
         {...SAMPLE.tube}
         network="lametro"
         stopName="Broadway / 5th"
-        stopMode="bus"
+        stopModes={['bus']}
         departures={[bus('a', '2'), bus('b', '10/48'), bus('c', 'Dodger Stadium Express')]}
       />
     );
-    expect(screen.getByRole('img', { name: 'LA Metro' })).toHaveClass('lucide-bus-front');
+    expect(modeIcons()).toEqual(['lucide-bus-front']);
     // No credit given, none shown.
     expect(document.querySelector('.dashboard-board-credit')).toBeNull();
     const chip = (text: string) => screen.getByText(text).parentElement;
@@ -344,13 +352,17 @@ describe('DepartureBoard', () => {
     expect(marks).toEqual(['C', 'C', 'E', 'DLR', 'W&C', 'Lib', 'Lion', 'M', 'Wea', 'Win']);
   });
 
-  it("heads a London stop with TfL's roundel and a Norwegian one with Ruter's mark, and its letter if it has one", () => {
-    const { unmount } = render(<DepartureBoard {...SAMPLE.bus} stopLetter="E" />);
+  it('heads a stop with an icon for each of its modes, and its letter if it has one, named with its network', () => {
+    const { rerender } = render(<DepartureBoard {...SAMPLE.bus} stopLetter="E" />);
     expect(screen.getByRole('region', { name: 'TfL Elephant & Castle E' })).toBeInTheDocument();
-    unmount();
-    render(<DepartureBoard {...SAMPLE.tube} network="entur" stopName="Majorstuen" />);
-    expect(screen.getByRole('region', { name: 'Ruter Majorstuen' })).toBeInTheDocument();
-    expect(screen.queryByRole('img', { name: 'TfL' })).not.toBeInTheDocument();
+    expect(modeIcons()).toEqual(['lucide-bus-front']);
+    rerender(<DepartureBoard {...SAMPLE.tube} />);
+    expect(modeIcons()).toEqual(['lucide-train-front']);
+    // Trains of two kinds are one icon.
+    const modes = ['metro', 'rail', 'tram', 'bus', 'water'];
+    rerender(<DepartureBoard {...SAMPLE.tube} network="entur" stopName="Jernbanetorget" stopModes={modes} />);
+    expect(screen.getByRole('region', { name: 'Ruter Jernbanetorget' })).toBeInTheDocument();
+    expect(modeIcons()).toEqual(['lucide-train-front', 'lucide-tram-front', 'lucide-bus-front', 'lucide-ship']);
   });
 
   it("shows a departure that's only the timetable's as its clock time, dimmed, and a live one counting down", () => {

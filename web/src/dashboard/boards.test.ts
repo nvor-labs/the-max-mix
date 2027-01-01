@@ -51,13 +51,14 @@ describe('toBoards', () => {
       ['490000123W', 'tfl', 'Elephant & Castle'],
       ['NSR:StopPlace:58381', 'entur', 'Majorstuen']
     ]);
+    expect(boards.map(board => board.stopModes)).toEqual([['tube'], ['bus'], ['metro', 'tram']]);
     expect(boards[1]).toEqual({
       id: '490000123W',
       stopId: '490000123W',
       stopName: 'Elephant & Castle',
       network: 'tfl',
       stopLetter: 'W',
-      stopMode: 'bus',
+      stopModes: ['bus'],
       departures: [
         {
           vehicleId: 'LTZ1234',
@@ -217,7 +218,7 @@ describe('toBoards', () => {
         stopName: 'Elephant & Castle',
         network: 'tfl',
         stopLetter: 'E',
-        stopMode: 'bus',
+        stopModes: ['bus'],
         departures: []
       }
     ]);
@@ -287,7 +288,7 @@ describe('LA Metro', () => {
       network: 'lametro',
       stopName: '7th Street / Metro Center',
       stopLetter: null,
-      stopMode: 'metro',
+      stopModes: ['metro'],
       credit: 'Data: LA Metro'
     });
     expect(board?.departures.map(d => [d.mode, d.line, d.destination, d.detail])).toEqual([
@@ -301,9 +302,9 @@ describe('LA Metro', () => {
 
   it("is a bus stop's board, credited, its routes and destinations as Metro gives them", () => {
     const boards = toBoards(answer(laBus.stops), AT);
-    expect(boards.map(board => [board.stopName, board.stopMode, board.credit, board.departures.length])).toEqual([
-      ['Broadway / 5th', 'bus', 'Data: LA Metro', 3],
-      ['Broadway / 4th', 'bus', 'Data: LA Metro', 0]
+    expect(boards.map(board => [board.stopName, board.stopModes, board.credit, board.departures.length])).toEqual([
+      ['Broadway / 5th', ['bus'], 'Data: LA Metro', 3],
+      ['Broadway / 4th', ['bus'], 'Data: LA Metro', 0]
     ]);
     expect(boards[0]?.departures.map(d => [d.mode, d.line, d.destination, d.detail])).toEqual([
       ['bus', '2', 'Westwood / Le Conte', null],

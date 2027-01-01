@@ -1,6 +1,5 @@
 import { useId } from 'react';
 import mtaLogo from '../../assets/dashboard/mta-logo.svg';
-import roundel from '../../assets/dashboard/tfl-roundel.png';
 import { BULLETS_PER_ROW, groupLines } from '../../dashboard/lineStatus';
 import type { LineStatusItem, TubeStatusProps } from '../../dashboard/props';
 import { useT } from '../../i18n/translate';
@@ -34,11 +33,7 @@ export default function TubeStatus({ network, lines }: Readonly<TubeStatusProps>
       aria-labelledby={titleId}
     >
       <h2 className="dashboard-eyebrow" id={titleId}>
-        {subway ? (
-          <img className="dashboard-eyebrow-mta" src={mtaLogo} alt="" />
-        ) : (
-          <img className="dashboard-eyebrow-roundel" src={roundel} alt="" />
-        )}
+        {subway && <img className="dashboard-eyebrow-mta" src={mtaLogo} alt="" />}
         {t(subway ? 'dashboard.subway_status' : 'dashboard.tube_status')}
       </h2>
       <ul className="dashboard-line-list">

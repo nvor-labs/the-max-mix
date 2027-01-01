@@ -56,7 +56,7 @@ describe('the departure boards', () => {
 
   it('says nothing is due once the last bus has faded out, and fades that in', () => {
     const { rerender } = render(buses(at(2)));
-    const none = 'No trains in the next 30 minutes';
+    const none = 'No buses in the next 30 minutes';
     rerender(<DepartureBoard {...SAMPLE.bus} departures={[]} now={at(3)} />);
     expect(screen.queryByText(none)).not.toBeInTheDocument();
     run(ROW_FADE_MS);

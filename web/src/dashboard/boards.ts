@@ -24,8 +24,8 @@ export interface Board {
   stopName: string;
   network: Network;
   stopLetter: string | null;
-  /** The stop's own mode ("bus", "metro"). */
-  stopMode: string;
+  /** Every mode the stop serves ("metro", "tram"), its main one first. */
+  stopModes: string[];
   /** Who to credit for the departures, where the network's terms ask for it ("Data: LA Metro"). */
   credit?: string;
   departures: BoardDeparture[];
@@ -131,7 +131,8 @@ function board(
     stopName: shorten(placeName(stop.name), stop.mode),
     network,
     stopLetter: stop.stop_letter,
-    stopMode: stop.mode,
+    // Only Entur lists them all.
+    stopModes: stop.modes.length > 0 ? stop.modes : [stop.mode],
     ...(credit && { credit }),
     departures: sorted.map((departure, index) => {
       const mode = departure.mode ?? stop.mode;

@@ -143,6 +143,7 @@ export const SAMPLE = {
     network: 'tfl',
     stopName: 'Elephant & Castle',
     stopLetter: null,
+    stopModes: ['tube'],
     departures: [
       {
         vehicleId: '012',
@@ -208,6 +209,7 @@ export const SAMPLE = {
     stopName: 'Elephant & Castle',
     // A hub of several stops, each departure with its own stop's letter.
     stopLetter: null,
+    stopModes: ['bus'],
     departures: [
       {
         vehicleId: 'LJ17WRK',
