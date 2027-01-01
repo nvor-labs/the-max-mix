@@ -86,6 +86,18 @@ function expectAllInSight(what: string, bottom = window.innerHeight) {
   expectNoSideScroll();
 }
 
+/**
+ * Waits until the layout is still: even with reduced motion every change of size takes a frame (reduced-motion.css), and
+ * one that is inherited starts another. What is measured meanwhile is neither the old layout nor the new one.
+ */
+async function settle(): Promise<void> {
+  await new Promise(requestAnimationFrame);
+  const moving = document.getAnimations().filter(({ playState }) => playState !== 'finished');
+  if (moving.length === 0) return;
+  await Promise.allSettled(moving.map(animation => animation.finished));
+  await settle();
+}
+
 describe('GuidedScreen', () => {
   afterEach(() => {
     history.replaceState(null, '', location.pathname);
@@ -127,8 +139,8 @@ describe('GuidedScreen', () => {
     /* eslint-disable no-await-in-loop -- one page, a stage at a time */
     for (const one of STAGES) {
       await screen.rerender(show({ stage: one }, language));
-      // With reduced motion every change of size still takes a moment (reduced-motion.css).
-      await vi.waitFor(() => expectAllInSight(one.kind));
+      await settle();
+      expectAllInSight(one.kind);
       expectTouchTargets(screen.container, 60);
     }
     /* eslint-enable no-await-in-loop */
@@ -141,15 +153,15 @@ describe('GuidedScreen', () => {
   ])('keeps the guide and the number keys clear of Spotify’s window and its keyboard at %i x %i', async (w, h) => {
     await page.viewport(w, h);
     const screen = await render(show({ stage: { kind: 'window' } }));
+    await settle();
     for (const { name, box } of parts()) expect(box.left, name).toBeGreaterThanOrEqual(w * 0.68);
     const upper = parts().filter(({ name }) => name === 'guided-bubble' || name === 'guided-character');
     expect(upper).toHaveLength(2);
     for (const { name, box } of upper) expect(box.bottom, name).toBeLessThanOrEqual(h / 2);
     await screen.rerender(show({ stage: { kind: 'number_pad' } }));
-    await vi.waitFor(() => {
-      expect(boxOf(screen.getByRole('group', { name: 'Number keys' })).bottom).toBeLessThanOrEqual(h / 2);
-      for (const { name, box } of parts()) expect(box.left, name).toBeGreaterThanOrEqual(w * 0.68);
-    });
+    await settle();
+    expect(boxOf(screen.getByRole('group', { name: 'Number keys' })).bottom).toBeLessThanOrEqual(h / 2);
+    for (const { name, box } of parts()) expect(box.left, name).toBeGreaterThanOrEqual(w * 0.68);
   });
 
   it.each([
@@ -167,11 +179,42 @@ describe('GuidedScreen', () => {
     await expect.element(keyboard).toBeVisible();
     await userEvent.fill(field, 'My camera only shows a blur');
     expect(parts().map(({ name }) => name)).toEqual(['guided-bubble', 'guided-box', 'guided-character']);
-    await vi.waitFor(() => expectAllInSight('typing', boxOf(keyboard).top));
+    await settle();
+    expectAllInSight('typing', boxOf(keyboard).top);
     // It is sent at a tap, although the screen moves as the keyboard goes.
     await userEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(onAnswer).toHaveBeenCalledExactlyOnceWith('My camera only shows a blur');
     await expect.element(screen.getByRole('img', { name: /QR code/ })).toBeVisible();
     await expect.element(keyboard).not.toBeInTheDocument();
+  });
+
+  it('brings the code to scan back as the keyboard goes, with what was typed still there', async () => {
+    await page.viewport(1280, 800);
+    history.replaceState(null, '', '?kiosk=1');
+    const screen = await render(show({ stage: stage('setup_code') }));
+    const field = screen.getByRole('textbox');
+    const code = screen.getByRole('img', { name: /QR code/ });
+    const keyboard = screen.getByRole('group', { name: 'On-screen keyboard' });
+    const startTyping = async () => {
+      await userEvent.click(field);
+      await expect.element(keyboard).toBeVisible();
+      await expect.element(code).not.toBeInTheDocument();
+    };
+    const expectCodeBack = async () => {
+      await expect.element(keyboard).not.toBeInTheDocument();
+      await expect.element(code).toBeVisible();
+      await settle();
+      expectAllInSight('after typing');
+    };
+    await startTyping();
+    await userEvent.fill(field, 'My camera');
+    await userEvent.click(keyboard.getByRole('button', { name: 'Done' }));
+    await expectCodeBack();
+    await expect.element(field).toHaveValue('My camera');
+    // Or at a tap beside the box.
+    await startTyping();
+    await userEvent.click(screen.getByRole('status'));
+    await expectCodeBack();
+    await expect.element(field).toHaveValue('My camera');
   });
 });

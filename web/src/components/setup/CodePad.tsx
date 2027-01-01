@@ -14,23 +14,22 @@ export default function CodePad() {
   const press = (key: string) => {
     lastRef.current = lastRef.current.then(() => pressCodeKey(key));
   };
-  const digits = (from: string) =>
-    Array.from(from, digit => (
-      <button key={digit} type="button" onClick={() => press(digit)}>
-        {digit}
-      </button>
-    ));
   return (
     <div className="code-pad" role="group" aria-label={t('setup.code_pad')}>
-      {digits('123')}
-      <button type="button" aria-label={t('keyboard.delete')} onClick={() => press('Backspace')}>
+      {Array.from('123456789', digit => (
+        <button key={digit} type="button" onClick={() => press(digit)}>
+          {digit}
+        </button>
+      ))}
+      <button type="button" className="is-delete" aria-label={t('keyboard.delete')} onClick={() => press('Backspace')}>
         <Delete aria-hidden="true" />
       </button>
-      {digits('456')}
+      <button type="button" onClick={() => press('0')}>
+        0
+      </button>
       <button type="button" className="is-enter" aria-label={t('common.ok')} onClick={() => press('Enter')}>
         <Check aria-hidden="true" />
       </button>
-      {digits('7890')}
     </div>
   );
 }
