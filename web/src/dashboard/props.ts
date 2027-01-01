@@ -1,7 +1,7 @@
-// The props of each Dashboard component in the redesign (the static page in public/dashboard-mockup): tab bar, weather
-// block, hourly trend, notice board and the stops' departure boards. They are the contract between the components and the
-// data layer, which maps countdown-server's answers (countdown-api's shapes) to them, so a component never reads the
-// server's shapes and the data layer never knows how a component draws.
+// The props of each Dashboard component: tab bar, weather block, hourly trend, notice board and the stops' departure
+// boards. They are the contract between the components and the data layer, which maps countdown-server's answers
+// (countdown-api's shapes) to them, so a component never reads the server's shapes and the data layer never knows how a
+// component draws.
 //
 // Times are ISO strings as the server sends them, and each component that counts down or says how long ago is given
 // `now`, so a fixture can drive the board with a simulated clock and a test can freeze it.
