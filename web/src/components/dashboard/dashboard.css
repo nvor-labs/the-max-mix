@@ -905,10 +905,6 @@ button.dashboard-notice {
   vertical-align: -0.19em;
   color: var(--text);
 }
-.dashboard-eyebrow-mta {
-  height: 18px;
-  opacity: 0.8;
-}
 .dashboard-line {
   display: flex;
   align-items: center;
@@ -962,10 +958,6 @@ button.dashboard-notice {
   The incidents panel, in the Tube status panel's place for a kiosk with Norwegian stops: only what's wrong, each the
   operator's summary under its lines' route boxes, as tall as two of the Tube panel's rows.
 */
-.dashboard-eyebrow-ruter {
-  height: 14px;
-  opacity: 0.8;
-}
 .dashboard-incident-list {
   list-style: none;
   padding: 0;
