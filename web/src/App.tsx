@@ -1,8 +1,12 @@
+import { useState } from 'react';
 import { RotateCw } from 'lucide-react';
 import { pageLanguage } from './i18n/language';
 import { translate } from './i18n/translate';
+import { getClaudeSetup } from './utils/claudeSetup';
+import { isKiosk } from './utils/kiosk';
 import { reloadApp } from './utils/reloadApp';
 import ErrorBoundary from './components/ErrorBoundary';
+import GuidedWizard from './components/setup/GuidedWizard';
 import SetupWizard from './components/setup/SetupWizard';
 import TabletView from './components/TabletView';
 
@@ -20,11 +24,17 @@ function AppFailed() {
   );
 }
 
+/** The first-time setup: the one Claude runs where the debug console says so, or the ordinary one. */
+function FirstSetup() {
+  const [isGuided] = useState(() => isKiosk() && getClaudeSetup());
+  return isGuided ? <GuidedWizard /> : <SetupWizard />;
+}
+
 // isSettingUp: a kiosk still going through its first-time setup, which the wizard covers until it is done.
 export default function App({ isSettingUp = false }: Readonly<{ isSettingUp?: boolean }>) {
   return (
     <ErrorBoundary name="app" fallback={<AppFailed />}>
-      {isSettingUp ? <SetupWizard /> : <TabletView />}
+      {isSettingUp ? <FirstSetup /> : <TabletView />}
     </ErrorBoundary>
   );
 }

@@ -722,17 +722,9 @@ export const STRINGS = {
     en: 'Sign in to Spotify on your phone.',
     nb: 'Logg inn på Spotify på telefonen.'
   },
-  'setup.spotify_here': {
-    en: 'Sign in to Spotify here, or on your phone.',
-    nb: 'Logg inn på Spotify her, eller på telefonen.'
-  },
   'setup.code_open': { en: 'Type the code here', nb: 'Tast inn koden her' },
   'setup.code_pad': { en: 'Number keys', nb: 'Talltaster' },
   'setup.spotify_open': { en: 'Sign in here', nb: 'Logg inn her' },
-  'setup.soloist_here': {
-    en: 'The app uses Spotify Soloist to play music from your Spotify account. Soloist needs an API key from you. Make one here and we’ll store it securely, or enter it on your phone.',
-    nb: 'Appen bruker Spotify Soloist til å spille musikk fra Spotify-kontoen din. Soloist trenger en API-nøkkel fra deg. Lag en her, så lagrer vi den sikkert, eller skriv den inn på telefonen.'
-  },
   'setup.soloist_open': { en: 'Make the key here', nb: 'Lag nøkkelen her' },
   'setup.soloist_failed': {
     en: 'Couldn’t save the key. Trying again.',
@@ -781,11 +773,23 @@ export const STRINGS = {
     en: 'The app will restart when you tap Done.',
     nb: 'Appen starter på nytt når du trykker på Ferdig.'
   },
-  // Claude, who guides the setup when the debug console says so (components/setup/ClaudeGuide.tsx).
-  'claude.thinking': { en: 'Claude is thinking', nb: 'Claude tenker' },
-  'claude.hide': { en: 'Hide what Claude says', nb: 'Skjul det Claude sier' },
-  'claude.show': { en: 'Show what Claude says', nb: 'Vis det Claude sier' },
-  'claude.wake': { en: 'Wake Claude', nb: 'Vekk Claude' },
+  // The setup that Claude runs when the debug console says so (components/setup/GuidedWizard.tsx).
+  'guided.thinking': { en: '{name} is thinking', nb: '{name} tenker' },
+  'guided.box': {
+    en: 'Write to {name}. Never a password or a code.',
+    nb: 'Skriv til {name}. Aldri et passord eller en kode.'
+  },
+  'guided.send': { en: 'Send', nb: 'Send' },
+  'guided.unreachable': {
+    en: '{name} can’t be reached right now. Nothing you’ve done is lost.',
+    nb: 'Får ikke kontakt med {name} akkurat nå. Ingenting du har gjort, er tapt.'
+  },
+  'guided.show_code': { en: 'Show the QR code', nb: 'Vis QR-koden' },
+  'guided.bluetooth_open': { en: 'Bluetooth is open', nb: 'Bluetooth er åpent' },
+  'guided.pick': {
+    en: 'How to pick {device} in Spotify on your phone',
+    nb: 'Slik velger du {device} i Spotify på telefonen'
+  },
 
   // The kiosk's on-screen keyboard (keyboard/keyboard.ts).
   'keyboard.label': { en: 'On-screen keyboard', nb: 'Skjermtastatur' },

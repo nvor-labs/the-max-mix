@@ -4,6 +4,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocketServer } from 'ws';
+import { GUIDE_NAME } from '../../../shared/src/guide.ts';
 import { describeTree, hideKeys, readPage } from './page.ts';
 import type { AxNode } from './page.ts';
 
@@ -77,8 +78,8 @@ describe('describeTree', () => {
     expect(describeTree(page)).toBe('Your API key\n[hidden]\nbutton "Copy"');
   });
 
-  it("leaves out Claude's own bubble", () => {
-    const bubble = node('8', 'complementary', 'Claude', ['9']);
+  it("leaves out the guide's own bubble", () => {
+    const bubble = node('8', 'complementary', GUIDE_NAME, ['9']);
     expect(
       describeTree([
         { ...TREE[0], childIds: ['8', '4'] } as AxNode,

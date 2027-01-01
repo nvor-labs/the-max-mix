@@ -84,7 +84,7 @@
   height: min(60vh, 440px);
   border-radius: 24px;
 }
-:is(.setup-wizard, .setup-welcome) .setup-wizard-button {
+:is(.setup-wizard, .setup-welcome, .guided-screen) .setup-wizard-button {
   min-width: 240px;
   min-height: 60px;
   border-radius: 16px;

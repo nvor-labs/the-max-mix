@@ -11,7 +11,7 @@ export const SETTLE_MS = 700;
 export const UNREGISTERED_RETRY_MS = 2000;
 const UNREGISTERED_TRIES = 6;
 
-/** Asks the kiosk's service for a turn, which asks Claude through countdown-server; null when he could not be reached. */
+/** Asks the kiosk's service for a turn, which asks Claude through countdown-server; null when it could not be reached. */
 async function takeTurn(
   turn: { start?: boolean; said?: string },
   isCurrent: () => boolean,
@@ -35,14 +35,14 @@ async function takeTurn(
 }
 
 /**
- * Claude's side of the setup (server/src/claude/): he is shown the screen each time the setup comes to a new `scene`,
- * and answers with what to do there. `scene` names the page the setup is on, or is null while there is nothing for him
- * to say anything about. `isNew` starts a new conversation, for a kiosk nobody owns yet. `answer` passes on the answer
- * that was tapped, and `wake` asks him again.
+ * Claude's side of the setup (server/src/claude/): the guide is shown the screen each time the setup comes to a new `scene`,
+ * and answers with what to do there. `scene` names the page the setup is on, or is null while there is nothing to
+ * say anything about. `isNew` starts a new conversation, for a kiosk nobody owns yet. `answer` passes on the answer
+ * that was tapped, and `wake` asks again.
  */
 export function useClaudeGuide(scene: string | null, isNew: boolean) {
   const [reply, setReply] = useState<GuideReply | null>(null);
-  // Asleep when he could not be reached; the setup goes on without him.
+  // Asleep when Claude could not be reached.
   const [state, setState] = useState<'thinking' | 'talking' | 'asleep'>('thinking');
   // The last turn asked for: what an earlier one says is about a page that is gone.
   const turnRef = useRef(0);
