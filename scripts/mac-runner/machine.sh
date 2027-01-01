@@ -285,6 +285,39 @@ update() {
   fi
 }
 
+# Replaces the keys that let commits in (gitlab) with those on standard input, one on a line: SSH keys, or passkeys as
+# the dashboard writes them. All of them or none: a line that is not a key changes nothing. Each line is checked by
+# itself, as ssh-keygen skips the bad lines of a whole file and still succeeds. No restart: every job reads
+# allowed_signers afresh (gitlab-job.sh).
+trust() {
+  local line count=0
+  new_keys=$(mktemp "$here/allowed_keys.pub.XXXXXX")
+  new_signers=$(mktemp "$here/allowed_signers.XXXXXX")
+  trap 'rm -f "$new_keys" "$new_signers"' EXIT
+  while IFS= read -r line || [[ -n $line ]]; do
+    line=${line%$'\r'}
+    [[ -n ${line//[[:space:]]/} ]] || continue
+    # From its first word on, a line has to be the key: ssh-keygen also reads one with options before it, which
+    # would not be one of allowed_signers with a name put before it.
+    if [[ ! $line =~ ^(ssh|ecdsa|sk)- ]] || ! ssh-keygen -l -f /dev/stdin <<< "$line"; then
+      echo "Not a public key, so the keys stay as they were: $line" >&2
+      exit 1
+    fi
+    echo "$line" >> "$new_keys"
+    echo "me namespaces=\"git\" $line" >> "$new_signers"
+    count=$((count + 1))
+  done
+  if ((count == 0)); then
+    echo 'No keys given, so the keys stay as they were.' >&2
+    exit 1
+  fi
+  chmod 0644 "$new_keys" "$new_signers"
+  # The list that is checked against goes first.
+  mv "$new_signers" "$here/allowed_signers"
+  mv "$new_keys" "$here/allowed_keys.pub"
+  echo "This runner now trusts these $count and no other."
+}
+
 start() {
   cd "$runner"
   [[ -f .service ]] || ./svc.sh install runner
@@ -292,9 +325,9 @@ start() {
 }
 
 case ${1:-} in
-  setup | check | start | register_gitlab | update | idle) "$1" ;;
+  setup | check | start | register_gitlab | update | idle | trust) "$1" ;;
   *)
-    echo "usage: machine.sh setup KIND | check KIND | update KIND | idle KIND | start | register_gitlab" >&2
+    echo "usage: machine.sh setup KIND | check KIND | update KIND | idle KIND | trust KIND < KEYS | start | register_gitlab" >&2
     exit 2
     ;;
 esac

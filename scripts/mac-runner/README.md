@@ -75,8 +75,8 @@ git push origin approve/renovate
 ```
 
 Retry the job in GitLab and it runs. The branch stays as it was, so Renovate goes on updating it, and a new commit there needs
-a new approval. A release whose own tag is signed (`git tag --sign v1.2.3-beta`) is approved by that. The approval tag can go
-once the job has run.
+a new approval. A release whose own tag is signed (`git tag --sign v1.2.3-beta`) is approved by that, and so is one made
+with the dashboard's passkey, which signs the release's tag. The approval tag can go once the job has run.
 
 The check is worth as much as the key. Use one that asks for you each time, such as a key in 1Password or Secretive with
 Touch ID, and don't have git sign every commit with it (`commit.gpgsign`): an agent that commits on your Mac would then
@@ -91,12 +91,33 @@ sign as you.
    jobs** off. GitLab shows its token once.
 4. Run `scripts/mac-runner/setup.sh register gitlab`, paste the token when asked and press Enter for the rest.
 
-A job goes to this runner with `tags: [mac-image]`. To trust another key, or to start over, remove the runner in GitLab, then
+A job goes to this runner with `tags: [mac-image]`. To start over, remove the runner in GitLab, then
 `limactl delete --force mac-runner-gitlab` and go from step 2.
 
 After a change to these scripts, `scripts/mac-runner/setup.sh update gitlab` copies them to the machine, restarts it and
 checks it again, so run it when no job is under way.
-The key that lets commits in stays as it is.
+The keys that let commits in stay as they are.
+
+### Trusting other keys, or a passkey
+
+The runner takes a tag signed by a browser's passkey as it takes one signed by an SSH key: OpenSSH reads both, and the
+passkey's public key is a `.pub` line like any other. The dashboard's settings show that line when they create the
+passkey. Save it as `passkey.pub`, then:
+
+```sh
+scripts/mac-runner/setup.sh trust gitlab ~/.ssh/<key>.pub passkey.pub
+```
+
+This replaces the whole list. A key that is not named is no longer trusted, so name your SSH key again to keep it, and
+leave a key out to stop trusting it. A tag counts only while the key that signed it is in the list. If a file holds
+anything that is not a public key, nothing changes. The machine does not restart, and the next job goes by the new list.
+
+A machine made before `trust` was there needs the new script first, once: `scripts/mac-runner/setup.sh update gitlab`,
+which restarts it.
+
+The runner does not check that Face ID or Touch ID was used for a passkey's signature: OpenSSH has no setting for that.
+The dashboard asks the passkey for it and refuses an answer without it. The passkey's key also names its website, and a
+signature made for another site is refused here.
 
 ### What runs on it
 
