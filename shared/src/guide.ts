@@ -1,8 +1,8 @@
 // Claude, the guide through the setup, as the Pi's server (server/src/claude/) and the app (web/src/guide/) both know
 // her: what a turn takes, and what it answers.
 
-/** What she is called on the screen. The page reader leaves out the part of the page that goes by it: her own words. */
-export const GUIDE_NAME = 'Claude';
+/** What she is called on the screen. Who she is there is in server/src/claude/character.md. */
+export const GUIDE_NAME = 'Motherboard';
 
 export const MAX_CHIPS = 3;
 

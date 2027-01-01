@@ -1,3 +1,4 @@
+// cspell:ignore alltid digre fikk gjør hjelpe ikke innlogget kameraet koden kontoen logg skannes står telefonen tilsendt vennen
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
@@ -65,13 +66,14 @@ const parts = () =>
 /** Nothing is off the screen (above `bottom`), over anything else, or cut short. */
 function expectAllInSight(what: string, bottom = window.innerHeight) {
   const shown = parts();
-  for (const [index, { name, box }] of shown.entries()) {
+  for (const { name, box } of shown) {
     expect(box.top, `${what}: ${name}`).toBeGreaterThanOrEqual(0);
     expect(box.left, `${what}: ${name}`).toBeGreaterThanOrEqual(0);
     expect(box.right, `${what}: ${name}`).toBeLessThanOrEqual(window.innerWidth);
     expect(box.bottom, `${what}: ${name}`).toBeLessThanOrEqual(bottom + 1);
-    for (const other of shown.slice(index + 1)) {
+    for (const other of shown) {
       const isClear =
+        other.name === name ||
         box.right <= other.box.left ||
         other.box.right <= box.left ||
         box.bottom <= other.box.top ||
@@ -95,10 +97,20 @@ describe('GuidedScreen', () => {
     await expect(screen.container).toMatchScreenshot(`guided-${kind}`);
   });
 
-  it('draws that Claude can’t be reached', async () => {
+  it('draws that the guide can’t be reached', async () => {
     await page.viewport(1280, 800);
     const screen = await render(show({ isUnreachable: true, mood: 'asleep' }));
     await expect(screen.container).toMatchScreenshot('guided-unreachable');
+  });
+
+  it('draws the words and the box over the keyboard', async () => {
+    await page.viewport(1280, 800);
+    history.replaceState(null, '', '?kiosk=1');
+    const screen = await render(show({ stage: stage('setup_code') }));
+    await userEvent.click(screen.getByRole('textbox'));
+    await expect.element(screen.getByRole('group', { name: 'On-screen keyboard' })).toBeVisible();
+    await userEvent.fill(screen.getByRole('textbox'), 'My camera only shows a blur');
+    await expect(screen.container).toMatchScreenshot('guided-typing');
   });
 
   // The 10.1 inch screen, the 7 inch one, and the Touch Display 2 on its side.
@@ -117,9 +129,7 @@ describe('GuidedScreen', () => {
       await screen.rerender(show({ stage: one }, language));
       // With reduced motion every change of size still takes a moment (reduced-motion.css).
       await vi.waitFor(() => expectAllInSight(one.kind));
-      const answers = document.querySelector('.guided-answers');
-      if (answers) expectTouchTargets(answers, 60);
-      expectTouchTargets(document.querySelector('.guided-screen')!);
+      expectTouchTargets(screen.container, 60);
     }
     /* eslint-enable no-await-in-loop */
   });
@@ -128,12 +138,13 @@ describe('GuidedScreen', () => {
   it.each([
     [1280, 800],
     [1024, 600]
-  ])('keeps the words and the number keys clear of Spotify’s window and its keyboard at %i x %i', async (w, h) => {
+  ])('keeps the guide and the number keys clear of Spotify’s window and its keyboard at %i x %i', async (w, h) => {
     await page.viewport(w, h);
     const screen = await render(show({ stage: { kind: 'window' } }));
-    const bubble = boxOf(screen.getByRole('status'));
-    expect(bubble.bottom).toBeLessThanOrEqual(h / 2);
     for (const { name, box } of parts()) expect(box.left, name).toBeGreaterThanOrEqual(w * 0.68);
+    const upper = parts().filter(({ name }) => name === 'guided-bubble' || name === 'guided-character');
+    expect(upper).toHaveLength(2);
+    for (const { name, box } of upper) expect(box.bottom, name).toBeLessThanOrEqual(h / 2);
     await screen.rerender(show({ stage: { kind: 'number_pad' } }));
     await vi.waitFor(() => {
       expect(boxOf(screen.getByRole('group', { name: 'Number keys' })).bottom).toBeLessThanOrEqual(h / 2);
@@ -157,7 +168,6 @@ describe('GuidedScreen', () => {
     await userEvent.fill(field, 'My camera only shows a blur');
     expect(parts().map(({ name }) => name)).toEqual(['guided-bubble', 'guided-box', 'guided-character']);
     await vi.waitFor(() => expectAllInSight('typing', boxOf(keyboard).top));
-    if (width === 1280) await expect(screen.container).toMatchScreenshot('guided-typing');
     // It is sent at a tap, although the screen moves as the keyboard goes.
     await userEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(onAnswer).toHaveBeenCalledExactlyOnceWith('My camera only shows a blur');

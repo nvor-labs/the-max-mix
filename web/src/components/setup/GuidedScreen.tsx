@@ -135,9 +135,9 @@ function TalkBox({ onSend }: Readonly<{ onSend: (said: string) => void }>) {
  * The guided setup's whole screen: the guide, what it says in a bubble, up to three answers to tap, a box to type to it
  * in, and the one thing that is open (`stage`). It only draws what it is given.
  *
- * - Beside Spotify's window it keeps to the right of the screen, with the words and the number keys in the upper half,
- *   as the window's keyboard covers the lower one. There is no box there: the app's own keyboard would be behind the
- *   window.
+ * - Beside Spotify's window it keeps to the right of the screen, with the guide, the words and the answers in the upper
+ *   half, as the window's keyboard covers the lower one. The number keys go over them, for when that keyboard is away or
+ *   they would rather not use it. There is no box there: the app's own keyboard would be behind the window.
  * - While the box is typed in, only the words and the box are left above the keyboard.
  * - At the end there is one button, even when the guide can't be reached.
  */
@@ -154,11 +154,12 @@ export default function GuidedScreen({
   const t = useT();
   const isOver = stage.kind === 'complete';
   const isLost = isUnreachable && !isOver;
-  const hasBox = !isLost && !isOver && stage.kind !== 'window' && stage.kind !== 'number_pad';
+  const isBesideWindow = stage.kind === 'window' || stage.kind === 'number_pad';
+  const hasBox = !isLost && !isOver && !isBesideWindow;
   let words = say;
   if (isUnreachable) words = isOver ? t('setup.complete') : t('guided.unreachable', { name: GUIDE_NAME });
   return (
-    <div className="guided-screen" data-stage={stage.kind}>
+    <div className={`guided-screen${isBesideWindow ? ' is-beside-window' : ''}`} data-stage={stage.kind}>
       <StageView stage={stage} />
       <aside className="guided-talk" aria-label={GUIDE_NAME}>
         <div className="guided-words">
