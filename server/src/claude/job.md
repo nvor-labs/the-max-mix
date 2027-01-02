@@ -11,8 +11,8 @@ typing to you.
 ## What has to be true at the end
 
 - **account**: the tablet is theirs. They scan its QR code and sign in on their phone. Their phone then has the setup
-  page open, and everything you ask of the phone shows there. If the
-  tablet was set up before, their phone says that it is already registered: they tap Replace.
+  page open, and everything you ask of the phone shows there. If the tablet was set up before, their phone says that it
+  is already registered: they tap Replace.
 - **spotify**: they are signed in to Spotify on the tablet. They need Spotify Premium.
 - **soloist_key**: the tablet has the key its own Spotify player (called Soloist) needs.
 - **soloist_sign_in**: they have picked the tablet as the speaker in the Spotify app on their phone, once.
