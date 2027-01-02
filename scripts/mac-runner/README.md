@@ -5,8 +5,9 @@
 Runners at home for the kiosk's image, which builds natively on the Mac's ARM processor. Each is an Ubuntu virtual
 machine made with [Lima](https://lima-vm.io/), which stays up between jobs and keeps the image's base layer on its disk.
 There are two kinds, each in a machine of its own: [GitHub's](#github), which builds by hand, and [GitLab's](#gitlab),
-which only takes commits signed with a key you chose. GitLab's jobs can also run on
-[an instance at Oracle Cloud](#gitlabs-jobs-at-oracle), which the same scripts set up.
+which only takes commits signed with a key you chose. GitLab's jobs run on
+[an instance at Oracle Cloud](#gitlabs-jobs-at-oracle), which the same scripts set up. The Mac's machine for them can
+take them instead.
 
 Each machine has a kernel of its own: the image build needs loop devices, which a container that shares a kernel with
 others does not get. It has none of the Mac's folders, no forwarded ports and no SSH agent, and its firewall refuses the
@@ -92,7 +93,7 @@ sign as you.
    jobs** off. GitLab shows its token once.
 4. Run `scripts/mac-runner/setup.sh register gitlab`, paste the token when asked and press Enter for the rest.
 
-A job goes to this runner with `tags: [mac-image]`. To start over, remove the runner in GitLab, then
+A job goes to this runner with `tags: [mac-image]`, which no job has now. To start over, remove the runner in GitLab, then
 `limactl delete --force mac-runner-gitlab` and go from step 2.
 
 After a change to these scripts, `scripts/mac-runner/setup.sh update gitlab` copies them to the machine, restarts it and
@@ -172,9 +173,10 @@ In the GitLab project:
 ## GitLab's jobs at Oracle
 
 The same runner on an arm64 instance at Oracle Cloud with Ubuntu 24.04, which `ssh oracle-build` reaches as a user who may
-`sudo`. It has the tag `oracle-image`. The scripts are the ones the Mac's machines have, and every job passes the same
-[check-signature.sh](check-signature.sh) first. No job has the tag yet: a pipeline's jobs hand each other files on the
-runner's disk, so they all have to move there together.
+`sudo`. The scripts are the ones the Mac's machines have, and every job passes the same
+[check-signature.sh](check-signature.sh) first. Every job has its tag, `oracle-image`, as the default in
+[.gitlab-ci.yml](../../.gitlab-ci.yml). A pipeline's jobs hand each other files on the runner's disk, so they all have to
+go to the same runner.
 
 `machine.sh` does three things in another way there:
 
@@ -184,7 +186,7 @@ runner's disk, so they all have to move there together.
 - **An idle instance stops** instead of restarting, a quarter of an hour after its last job, or after its start if no job
   came. It asks Oracle's API for that (`SOFTSTOP`), since a shutdown from inside does not end the bill. A job that comes
   does not start it: [start-build-host.yml](../../.github/workflows/start-build-host.yml) on GitHub does, for a release
-  tag once the repository's variable `START_BUILD_HOST` is `true`. Run it by hand before a Retry in GitLab.
+  tag while the repository's variable `START_BUILD_HOST` is `true`. Run it by hand before a Retry in GitLab.
 - **cosign** comes from its own release on GitHub, with the checksum in `machine.sh`, as Ubuntu 24.04 has no package of it.
 
 To work on the instance for longer, `sudo systemctl stop mac-runner-idle.timer` keeps it on until its next start.

@@ -1,5 +1,5 @@
 # GitLab's pipelines for this repository, which a GitLab project runs as CI/CD for an external repository: it mirrors
-# GitHub, and its jobs go to the runner on the Mac mini (scripts/mac-runner/README.md), which takes only commits that a
+# GitHub, and its jobs go to the runner at Oracle Cloud (scripts/mac-runner/README.md), which takes only commits that a
 # trusted key signed, or a tag on them.
 #
 # A release starts with a tag on GitHub, which the mirror brings here, and its pipeline publishes the release on GitHub,
@@ -52,7 +52,7 @@ variables:
   WORK: /var/cache/the-max-mix/pipelines/$CI_PIPELINE_ID
 
 default:
-  tags: [mac-image]
+  tags: [oracle-image]
   # A build under way is never stopped for a newer one.
   interruptible: false
   timeout: 45 minutes
@@ -101,8 +101,9 @@ default:
 # does, and only these jobs have it, as $GH_TOKEN.
 .publish:
   stage: publish
-  # The runner's line is a home's: the bundle went up at 4 to 5 MiB a second, which the upload's own idea of slow (for
-  # GitHub's runners) stopped twice before letting it finish. Two attempts of ten minutes and one with no limit fit.
+  # Enough for the Mac's runner too, whose line is a home's: the bundle went up at 4 to 5 MiB a second there, which the
+  # upload's own idea of slow (for GitHub's runners) stopped twice before letting it finish. Two attempts of ten minutes
+  # and one with no limit fit.
   timeout: 60 minutes
   variables:
     GIT_SUBMODULE_STRATEGY: none

@@ -41,7 +41,7 @@ config, publishes it as a pre-release and points the rolling `beta` pre-release,
 `release.yml` is now only run by hand with an existing tag, to make that release current again. `promote.yml` (run by
 hand with a beta tag, or by the Promote button of the GitHub dashboard or Devi) starts a stable release: it puts the
 stable tag on the beta's commit, and GitLab's pipeline does the rest. `start-build-host.yml` turns on GitLab's build host
-at Oracle Cloud for a release tag, once the variable `START_BUILD_HOST` is `true`
+at Oracle Cloud for a release tag, while the variable `START_BUILD_HOST` is `true`
 ([scripts/mac-runner](../scripts/mac-runner/README.md#gitlabs-jobs-at-oracle)). None of them runs on pull requests, so
 none is in `all-checks.yml`.
 
@@ -54,8 +54,8 @@ requests read: one that misses it builds the layer without saving.
 `bundle.yml` can also run on a Mac mini at home, by hand and from a private repository only: see
 [scripts/mac-runner](../scripts/mac-runner/README.md). No workflow in this repository may use that runner.
 
-A GitLab project that mirrors this repository makes the beta releases, and stable ones from them, on a second runner
-there ([.gitlab-ci.yml](../.gitlab-ci.yml), [scripts/mac-runner](../scripts/mac-runner/README.md)): a beta tag's
+A GitLab project that mirrors this repository makes the beta releases, and stable ones from them, on a runner at Oracle
+Cloud ([.gitlab-ci.yml](../.gitlab-ci.yml), [scripts/mac-runner](../scripts/mac-runner/README.md)): a beta tag's
 pipeline builds and signs the bundle and the phone's wizard and publishes them on this repository's release
 (`scripts/ci/publish-release.sh`). A stable tag's pipeline repacks the bundle of the beta that the tag names with the
 production config (`image/build.sh promote`), publishes it as the latest release (`scripts/ci/publish-promotion.sh`) and
