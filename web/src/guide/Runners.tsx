@@ -163,7 +163,7 @@ export function PhoneRunner({
   }, [isUntold, canTell]);
 
   useWhen(error !== null, () => {
-    tell(`pairing_failed(${error ?? ''})`);
+    tell(`pairing_failed(${error ?? ''} Heard: ${listPhones(phones)})`);
     onEnded();
   });
   // The hook has linked the phone to them, which the setup then sees for itself.

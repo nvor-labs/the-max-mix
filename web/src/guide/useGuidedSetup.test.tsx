@@ -502,7 +502,9 @@ describe('what she is told', () => {
     expect(pick).toHaveBeenCalledExactlyOnceWith(ADDRESS, 'Max’s iPhone');
     await happens({ pairing: { ...kiosk.pairing, error: 'The phone did not pair.' } });
     await wait(EVENTS_MS);
-    expect(lastTurn()?.events).toEqual(['pairing_failed(The phone did not pair.)']);
+    expect(lastTurn()?.events).toEqual([
+      'pairing_failed(The phone did not pair. Heard: 1: TV, 2: Max’s iPhone, 3: Pixel)'
+    ]);
     expect(JSON.stringify(turns)).not.toMatch(/1C:3C|AA:BB/);
   });
 

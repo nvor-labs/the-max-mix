@@ -184,7 +184,7 @@ function pairPhone({ phoneSearch }: Desk, id: string): Outcome {
   if (!phone) return refused(`The tablet hears no phone ${id}. It hears: ${listPhones(phoneSearch.phones)}.`);
   phoneSearch.pair(phone);
   return {
-    text: 'The tablet is asking their phone, which shows a number to confirm. You are told once it is paired, or that it is not.'
+    text: `The tablet is asking ${phone.name}, which shows a number to confirm. You are told once it is paired, or that it is not.`
   };
 }
 
