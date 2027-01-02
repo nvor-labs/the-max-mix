@@ -1,5 +1,6 @@
 node_modules
 .eslintcache
+.lint-tools
 dist
 dist-wizard
 .DS_Store
