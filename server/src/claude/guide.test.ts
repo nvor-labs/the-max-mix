@@ -117,7 +117,7 @@ describe('Guide', () => {
     const { requests, send } = claude(text, speaks(null), speaks('There.'));
     const guide = new Guide({ send });
     expect(await guide.turn(turn())).toEqual({ say: 'Well?', chips: [], tools: [] });
-    expect(await guide.turn(turn({ said: 'Hm' }))).toEqual({ say: null, chips: [], tools: [] });
+    expect(await guide.turn(turn({ events: ['key_saved'] }))).toEqual({ say: null, chips: [], tools: [] });
     expect(await guide.turn(turn())).toMatchObject({ say: 'There.' });
     expect(requests[2]?.messages.map(({ role }) => role)).toEqual(['user', 'assistant', 'user', 'user']);
   });
