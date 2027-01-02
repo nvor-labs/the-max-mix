@@ -98,31 +98,28 @@ cards:
   variables:
     GIT_SUBMODULE_STRATEGY: none
 
-# The same bundle once more, signed with the real key, and checked against the keyring the Pis have: the one that
-# publish releases. The key comes from OpenBao, which lets this job in on its
-# GitLab id token and only for a protected tag v* on a self-hosted runner (cloud-stack's openbao/roles.json), so no
-# other job has the token and GitLab holds no secret. After bundle, whose place on the disk it takes in turn.
+# The bundle job's bundle with the real key's signature in place of the throwaway one's (scripts/ci/resign-bundle.sh),
+# checked against the keyring the Pis have: the one that publish releases. The key comes from OpenBao, which lets this
+# job in on its GitLab id token and only for a protected tag v* on a self-hosted runner (cloud-stack's
+# openbao/roles.json), so no other job has the token and GitLab holds no secret.
 signed:
   stage: check
-  needs: [web, bundle]
+  needs: [bundle]
   rules:
     - if: $CI_COMMIT_TAG && $CI_COMMIT_REF_PROTECTED == "true"
-  resource_group: image
   variables:
     GIT_SUBMODULE_STRATEGY: none
   id_tokens:
     OPENBAO_ID_TOKEN:
       aud: https://openbao.vorkinn.org
   script:
-    - mkdir -p "$WORK/signed"
     - |
       key=$(scripts/ci/openbao-key.sh gitlab-the-max-mix)
       unset OPENBAO_ID_TOKEN
-      PUBLISH=true RAUC_SIGNING_KEY_B64=$key scripts/ci/build-bundle.sh "$WORK/base/base.tar.zst" artefacts.tar.zst \
-        "$CI_COMMIT_TAG" "$WORK/signed"
+      RAUC_SIGNING_KEY_B64=$key scripts/ci/resign-bundle.sh "$WORK/check.cert.pem" "$WORK/out" "$WORK/signed/out"
     - scripts/ci/check-signed.sh "$WORK/signed/out"
 
-# Publishes the release on GitHub: the bundle and the app that signed built and checked, the wizard with its signature,
+# Publishes the release on GitHub: the bundle and the app as the signed job left them, the wizard with its signature,
 # and last bundle.txt and the beta channel (scripts/ci/publish-release.sh). Only for a beta tag that was pushed, and
 # protected: a pipeline started by hand on a tag builds and checks, and publishes nothing. The token that may write to
 # the repository comes from OpenBao, as the signing key does, and only this job has it.

@@ -126,12 +126,13 @@ here, is built, signed and published on GitHub, where the Pis and countdown-serv
 still made on GitHub, by `promote.yml`. A pipeline started by hand builds a branch or a tag as a check, or with the
 variable `BETA` tries a beta release's promotion, and publishes nothing.
 
-Two jobs read a secret, both on a protected tag `v*` only. `signed` builds the bundle with the real signing key and
-checks it against the keyring the Pis have. `publish` then puts the release on GitHub
-(`scripts/ci/publish-release.sh`): the bundle and the app, the wizard with its signature, and last `bundle.txt` and the
-beta channel, so no Pi and no phone sees half a release. Both secrets come from OpenBao, which lets a job in on its
-GitLab id token as the role `gitlab-the-max-mix` (cloud-stack's `openbao/roles.json`), so GitLab holds no secret.
-OpenBao does not see whether the commit was signed: that is this runner's check, before any job starts.
+Two jobs read a secret, both on a protected tag `v*` only. `signed` takes the bundle that `bundle` built, puts the
+real key's signature in place of the throwaway one's (`scripts/ci/resign-bundle.sh`) and checks it against the keyring
+the Pis have. `publish` then puts the release on GitHub (`scripts/ci/publish-release.sh`): the bundle and the app, the
+wizard with its signature, and last `bundle.txt` and the beta channel, so no Pi and no phone sees half a release. Both
+secrets come from OpenBao, which lets a job in on its GitLab id token as the role `gitlab-the-max-mix` (cloud-stack's
+`openbao/roles.json`), so GitLab holds no secret. OpenBao does not see whether the commit was signed: that is this
+runner's check, before any job starts.
 
 On such a tag the `wizard` job also signs the phone's wizard as itself, with [Sigstore](https://www.sigstore.dev/) and
 no key (`scripts/ci/sign-wizard.sh`): the signature says that this project's pipeline built those bytes for that tag.
