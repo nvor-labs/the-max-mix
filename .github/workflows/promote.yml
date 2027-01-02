@@ -50,6 +50,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write # the stable tag
+      actions: write # to start start-build-host.yml
     steps:
       - name: Make the stable tag
         env:
@@ -109,3 +110,13 @@ jobs:
           gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$stable" -f sha="$tag" > /dev/null
           echo "::notice::$stable is tagged on $BETA's commit ($sha). GitLab releases it from here:" \
             "$PIPELINES?ref=$stable"
+      # The stable tag starts no workflow itself, as this run's token made it. The release can go on without this: the
+      # jobs wait in GitLab until the host is on.
+      - name: Turn on GitLab's build host
+        if: vars.START_BUILD_HOST == 'true'
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run start-build-host.yml --ref main \
+            || echo "::warning::GitLab's build host was not started. Run Actions > Start the build host."

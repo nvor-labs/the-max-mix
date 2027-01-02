@@ -40,8 +40,10 @@ checks the tag is on `main`, builds the Pis' signed update bundle from the tag, 
 config, publishes it as a pre-release and points the rolling `beta` pre-release, which beta Pis follow, at it.
 `release.yml` is now only run by hand with an existing tag, to make that release current again. `promote.yml` (run by
 hand with a beta tag, or by the Promote button of the GitHub dashboard or Devi) starts a stable release: it puts the
-stable tag on the beta's commit, and GitLab's pipeline does the rest. Neither runs on pull requests, so neither is in
-`all-checks.yml`.
+stable tag on the beta's commit, and GitLab's pipeline does the rest. `start-build-host.yml` turns on GitLab's build host
+at Oracle Cloud for a release tag, once the variable `START_BUILD_HOST` is `true`
+([scripts/mac-runner](../scripts/mac-runner/README.md#gitlabs-jobs-at-oracle)). None of them runs on pull requests, so
+none is in `all-checks.yml`.
 
 `image.yml` builds the Pis' A/B update bundle (`bundle.yml`, on arm64 runners with a cached base layer) as a check, on
 every merge to `main`, on pull requests that change `image/` and when run by hand on a branch. It signs the bundle with

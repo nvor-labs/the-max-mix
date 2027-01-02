@@ -1,0 +1,46 @@
+name: Start the build host
+
+# Turns on GitLab's build host at Oracle Cloud when a release tag is pushed, while GitLab's mirror is still fetching the
+# tag. The host stops itself when it has been idle (scripts/mac-runner/README.md). A tag that a workflow's own token
+# makes starts no other workflow, so promote.yml starts this one for its stable tag. Run it by hand before a Retry in
+# GitLab, which GitHub does not hear of.
+#
+# It does nothing on a tag until the repository's variable START_BUILD_HOST is true, which it should be once the jobs in
+# .gitlab-ci.yml have the tag oracle-image.
+# cspell:ignore pipx
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: start-build-host
+  cancel-in-progress: false
+
+jobs:
+  start:
+    if: github.event_name == 'workflow_dispatch' || vars.START_BUILD_HOST == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Holds the key, and gives it to main and to tags v* alone. It is a key of its own, which may look at this one
+    # instance and turn it on and off. Not one from OpenBao: a job that may log in there could read the bundles' signing
+    # key too, and this one installs a program.
+    environment: build-host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Oracle's command line
+        run: pipx install oci-cli==3.99.1
+      - name: Start the host
+        env:
+          OCI_CLI_USER: ${{ vars.OCI_USER }}
+          OCI_CLI_TENANCY: ${{ vars.OCI_TENANCY }}
+          OCI_CLI_REGION: ${{ vars.OCI_REGION }}
+          OCI_CLI_FINGERPRINT: ${{ vars.OCI_FINGERPRINT }}
+          OCI_CLI_KEY_CONTENT: ${{ secrets.OCI_KEY }}
+          INSTANCE: ${{ vars.OCI_INSTANCE }}
+        run: scripts/ci/start-build-host.sh "$INSTANCE"
