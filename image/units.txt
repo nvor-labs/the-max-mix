@@ -12,6 +12,9 @@ mask getty@tty1.service
 # First boot: grows /data, imports Raspberry Pi Imager's settings
 enable kiosk-first-boot.service
 
+# A screen the boot firmware does not find by itself: sets the Pi up for it and reboots, once
+enable kiosk-detect-screen.service
+
 # Updates: the A/B update check and install, the health check that keeps a new slot or falls back, and the partition
 # that says which slot boots
 enable kiosk-update-nightly.timer

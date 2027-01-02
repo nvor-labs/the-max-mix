@@ -21,5 +21,7 @@ arm_boost=1
 # The Pi 5 would boot a kernel with 16 KB memory pages; kernel8.img is the 4 KB-page kernel the Pi 4 uses, which Spotify
 # Soloist has been run on.
 kernel=kernel8.img
+# The I2C bus of the CAM/DISP 0 connector, on which kiosk-detect-screen looks for a screen the firmware did not find.
+dtparam=i2c_csi_dsi0=on
 
 [all]

@@ -57,6 +57,14 @@ known screen registers with its landscape size from the first start, with no set
 `brightness_control` is true when `/sys/class/backlight` has an entry: a DSI panel's driver makes one, HDMI never
 does. 503 with no screen connected.
 
+The boot firmware finds Raspberry Pi's own screens and HDMI ones, but not the Waveshare RPI-HMI-101D.
+`kiosk-detect-screen.ts` (root, `kiosk-detect-screen.service`, on each boot) looks for that one when no screen is
+connected after 10 seconds: it asks the I2C bus of the Pi 5's CAM/DISP 0 connector which addresses answer. The panel's
+`0x45` and its touch chip's `0x14` mean the Waveshare. Raspberry Pi's screens have `0x45` too, but their touch chips are
+at `0x5d` and `0x38`, and with either of those there it does nothing. It then writes the Waveshare's lines to
+`/data/the-max-mix/config.txt` and into the running slot's `config.txt`, and reboots once. A Pi that has lines of its own
+there is left alone. `journalctl -u kiosk-detect-screen` says what answered.
+
 The app also gets `serial`, the Pi's serial number (`serial.ts`), which it registers with. A Pi set up again, after a
 flash, a reset or **Register again**, has a new secret, so it registers as a new device, and the serial number is how
 countdown-server knows it is the same Pi. Its owner's phone then offers to replace the earlier registration. The health
