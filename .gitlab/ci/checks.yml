@@ -1,6 +1,6 @@
-# The checks that GitHub's Lint workflow makes (.github/workflows/lint.yml), for every push to main that the mirror
-# brings. GitHub's still decide whether a pull request may merge: these run beside them until the repository itself is
-# at GitLab. The other workflows' checks follow.
+# The checks that GitHub's Lint and Tests workflows make (.github/workflows/lint.yml and tests.yml), for every push to
+# main that the mirror brings. GitHub's still decide whether a pull request may merge: these run beside them until the
+# repository itself is at GitLab. The visual tests stay on GitHub, whose Chrome drew their baselines.
 #
 # They read no secret, and each job is in a container of its own, on the runner whose tag the project's CI/CD variable
 # CHECKS_RUNNER names (scripts/mac-runner/README.md, "GitLab's checks"). That is never the releases' runner
@@ -62,3 +62,28 @@ type-aware:
   script:
     - npm run lint
     - npm run typecheck
+
+# GitHub's tests job. The scripts that the tests run use jq, which the image lacks.
+tests:
+  extends: .checks
+  before_script:
+    - !reference [.checks, before_script]
+    - apt-get update -qq && apt-get install --yes -qq --no-install-recommends jq
+  script:
+    - npm run test:coverage
+  after_script:
+    - node scripts/coverage-summary.ts
+  artifacts:
+    when: always
+    paths: [coverage]
+    expire_in: 1 week
+
+# GitHub's wizard job. Packed twice, to the same bytes: a promotion republishes the archive under another name, by its
+# digest.
+wizard-check:
+  extends: .checks
+  script:
+    - npm run build:wizard
+    - scripts/pack-wizard.sh web/dist-wizard wizard-check.tar.gz
+    - scripts/pack-wizard.sh web/dist-wizard wizard-again.tar.gz > /dev/null
+    - cmp wizard-check.tar.gz wizard-again.tar.gz
