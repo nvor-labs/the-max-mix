@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Sets up a CI runner in a virtual machine of its own (Lima, `brew install lima`). Run it on the Mac (README.md has the order of things). KIND is who sends the
 # jobs, github or gitlab, and each has a machine of its own. The third KIND, oracle, takes GitLab's jobs on an instance at
-# Oracle Cloud, which is there already and which `ssh oracle-build` reaches:
+# Oracle Cloud, which is there already and which `ssh oracle-build` reaches. The fourth, checks, is a machine on the Mac
+# for GitLab's checks, which has no part in a release (checks-machine.sh):
 #
 #   setup.sh create github           makes the machine, sets it up and checks it; it is not a runner yet
 #   setup.sh create gitlab KEY.pub   the same, for a runner that only takes commits signed with this SSH key
 #   setup.sh create oracle KEY.pub   the same, on the instance at Oracle
-#   setup.sh check KIND              checks the machine again: what the image build needs works, and what it must not
-#                                    reach it cannot
+#   setup.sh create checks           makes the machine for the checks, which take any commit
+#   setup.sh check KIND              checks the machine again: what its jobs need works, and what they must not reach
+#                                    they cannot
 #   setup.sh register KIND           checks it, then registers it with GitHub or GitLab, which asks for the token, and
 #                                    starts it
 #   setup.sh update KIND             copies these scripts to the machine again, after a change to them, restarts it
@@ -69,19 +71,21 @@ restart_oracle() {
 
 # Piped in, since the machine has no folder of the Mac's. COPYFILE_DISABLE keeps macOS's ._ files out.
 copy() {
-  COPYFILE_DISABLE=1 tar -C "$here" -cf - machine.sh job-started.sh gitlab-job.sh check-signature.sh \
+  local files=(machine.sh job-started.sh gitlab-job.sh check-signature.sh)
+  [[ $kind != checks ]] || files=(checks-machine.sh)
+  COPYFILE_DISABLE=1 tar -C "$here" -cf - "${files[@]}" \
     | in_machine sh -c 'mkdir -p /opt/mac-runner && tar --no-same-owner -xf - -C /opt/mac-runner'
 }
 
 # awk gives each file a newline at its end, so that two keys never share a line.
 send_keys() {
-  awk 1 "$@" | in_machine /opt/mac-runner/machine.sh trust "$kind"
+  awk 1 "$@" | in_machine "$script" trust "$kind"
 }
 
 # Takes effect with the next job, without a restart.
 trust() {
   local key
-  [[ $kind != github && $# -gt 0 ]] || usage
+  [[ $signed && $# -gt 0 ]] || usage
   for key; do
     [[ $key == *.pub ]] || usage
     if [[ ! -r $key ]]; then
@@ -95,15 +99,15 @@ trust() {
 
 create() {
   local key=${1:-}
-  if [[ $kind != github ]]; then
+  if [[ $signed ]]; then
     [[ $key == *.pub ]] || usage
     ssh-keygen -l -f "$key"
   fi
   [[ $kind == oracle ]] || make_machine
   copy
-  in_machine /opt/mac-runner/machine.sh setup "$kind"
+  in_machine "$script" setup "$kind"
   # After the setup, which is what installs ssh-keygen if the image came without it.
-  [[ $kind == github ]] || send_keys "$key"
+  [[ ! $signed ]] || send_keys "$key"
   restart
   check
 }
@@ -119,13 +123,13 @@ make_machine() {
 }
 
 check() {
-  in_machine /opt/mac-runner/machine.sh check "$kind"
+  in_machine "$script" check "$kind"
 }
 
 # Restarts the machine, so not while a job is under way.
 update() {
   copy
-  in_machine /opt/mac-runner/machine.sh update "$kind"
+  in_machine "$script" update "$kind"
   restart
   check
 }
@@ -133,20 +137,24 @@ update() {
 register() {
   check
   if [[ $kind != github ]]; then
-    in_machine /opt/mac-runner/machine.sh register_gitlab
+    in_machine "$script" register_gitlab
     return
   fi
   # config.sh asks for the token itself, so it is in no command line, file or shell history.
   in_machine sudo --user=runner --set-home sh -c "cd /home/runner/actions-runner && ./config.sh --url $org --runnergroup $group \
     --name $machine --labels $label --no-default-labels --work _work"
-  in_machine /opt/mac-runner/machine.sh start
+  in_machine "$script" start
 }
 
 kind=${2:-}
+script=/opt/mac-runner/machine.sh
+# Whether the runner only takes commits signed with a key it trusts.
+signed=
 case $kind in
   github) machine=mac-runner ;;
-  gitlab) machine=mac-runner-gitlab ;;
-  oracle) machine=oracle-build ;;
+  gitlab) machine=mac-runner-gitlab signed=yes ;;
+  oracle) machine=oracle-build signed=yes ;;
+  checks) machine=mac-checks script=/opt/mac-runner/checks-machine.sh ;;
   *) usage ;;
 esac
 case $1 in
