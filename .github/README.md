@@ -38,7 +38,7 @@ checked against a SHA-256 before running. It is listed in `all-checks.yml` too.
 A beta tag (`v1.2.3-beta`, `v1.2.3-beta.2`) is released by GitLab's pipeline, not by a workflow here (see below): it
 checks the tag is on `main`, builds the Pis' signed update bundle from the tag, which carries the web app with the dev
 config, publishes it as a pre-release and points the rolling `beta` pre-release, which beta Pis follow, at it.
-`release.yml` is now only run by hand with an existing tag, to make that release current again. `promote.yml` (run by
+`release.yml` is run by hand with an existing tag, to make that release current again. `promote.yml` (run by
 hand with a beta tag, or by the Promote button of the GitHub dashboard or Devi) starts a stable release: it puts the
 stable tag on the beta's commit, and GitLab's pipeline does the rest. `start-build-host.yml` turns on GitLab's build host
 at Oracle Cloud for a release tag
@@ -65,7 +65,7 @@ signed tag lets its stable one in too. Its jobs and `bundle.yml` build and check
 `scripts/ci/`.
 
 countdown-server takes the wizard on either of two proofs: the signature GitLab's pipeline puts on the release, which is
-the only one a promotion takes, or, for a wizard that `release.yml` built, the attestation it made of it.
+the only one a promotion takes, or, for a wizard that was built on GitHub, its attestation.
 
 The Actions cache holds 10 GB per repository, and a pull request's caches can only be read by that pull request, so
 the large caches (the base layer and `node_modules`) are saved only on `main`, and pull requests read those.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publishes a beta release on GitHub from GitLab's pipeline, as release.yml and bundle.yml did there:
+# Publishes a beta release on GitHub from GitLab's pipeline:
 #
 #   scripts/ci/publish-release.sh <tag> <out> <wizard.tar.gz>
 #

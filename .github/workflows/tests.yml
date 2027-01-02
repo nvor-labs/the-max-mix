@@ -118,7 +118,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # The phone's half of the setup wizard, built and packed as a release publishes it (release.yml's wizard job), so a
+  # The phone's half of the setup wizard, built and packed as a release publishes it (.gitlab/ci/release.yml), so a
   # broken build or archive is caught here and not at a release.
   wizard:
     runs-on: ubuntu-latest

@@ -1,10 +1,7 @@
 name: Build bundle
 
-# Builds THE MAX MIX's A/B update bundle (image/build.sh bundle, the-max-mix.raucb) for image.yml (check builds on main
-# and on pull requests) and release.yml (beta releases, from when they were made there). A signed build uploads it
-# straight from the runner's disk to the pre-release named by channel, which it makes if need be, with the app on its
-# own beside it (the-max-mix-<tag>.app.tar.gz, .app.json and .app.json.sig) for Pis that need nothing else. It leaves
-# bundle.txt, which names the bundle and which the Pis follow, to the caller. A check build publishes nothing.
+# Builds THE MAX MIX's A/B update bundle (image/build.sh bundle, the-max-mix.raucb) as a check, for image.yml: signed with
+# a throwaway key, and published nowhere. GitLab's pipeline builds the ones the Pis get, with the same scripts.
 #
 # Fast on purpose: the slow part, Raspberry Pi OS with image/packages.txt installed, is a cached base layer rebuilt only
 # when its inputs change or once a week, on GitHub's arm64 runners (no QEMU). The web app and kiosk-server are built in
@@ -15,24 +12,6 @@ name: Build bundle
 on:
   workflow_call:
     inputs:
-      channel:
-        description: The release tag (v1.2.3-beta), or check for a build that is not published; recorded in its version
-        required: true
-        type: string
-      version:
-        description: A release tag whose version the web app carries (v1.2.3); none when empty
-        required: false
-        type: string
-        default: ''
-      countdown:
-        description: The app's countdown-server, dev (countdown.build) or production (countdown.run)
-        required: false
-        type: string
-        default: dev
-      sign:
-        description: Sign with OpenBao's key and upload the bundle to the channel's release; else a throwaway key
-        required: true
-        type: boolean
       ref:
         description: The branch, tag or commit to build; the caller's own when empty (from another repository, main)
         required: false
@@ -49,7 +28,8 @@ on:
         type: string
         default: ''
 
-# No workflow-wide permissions: the bundle job takes its caller's (see there), and the artefacts job only reads.
+permissions: {}
+
 jobs:
   artefacts:
     runs-on: ubuntu-latest
@@ -77,10 +57,7 @@ jobs:
         run: npm run build
       # scripts/ci/pack-artefacts.sh, which GitLab's pipeline runs too.
       - name: Pack the web app, the server and what they share
-        env:
-          COUNTDOWN: ${{ inputs.countdown }}
-          VERSION: ${{ inputs.version }}
-        run: scripts/ci/pack-artefacts.sh "$COUNTDOWN" "$VERSION" "$RUNNER_TEMP/artefacts.tar.zst"
+        run: scripts/ci/pack-artefacts.sh dev '' "$RUNNER_TEMP/artefacts.tar.zst"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: artefacts
@@ -92,9 +69,8 @@ jobs:
     needs: artefacts
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 40
-    # No permissions of its own, so it has exactly what its caller grants: release.yml grants id-token: write (GitHub's
-    # OIDC token, to log in to OpenBao) and contents: write (for the upload step), image.yml only contents: read.
-    # The token goes only to the upload step (GH_TOKEN), never to the ones that run image/build.sh.
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -111,9 +87,9 @@ jobs:
           install || { sudo apt-get update -q && install; }
       # The base layer's inputs: the newest Raspberry Pi OS Lite, the package list and its archives, the build script,
       # and the week, so that security updates reach the next bundle within seven days. Every run restores the cache,
-      # but only a run on main saves it: pull requests and release tags read main's copy, and on a miss build the layer
-      # without saving it. Each pull request's or tag's own ~1 GB copy would otherwise fill the repository's 10 GB
-      # Actions cache and push out everything else.
+      # but only a run on main saves it: pull requests read main's copy, and on a miss build the layer without saving
+      # it. Each pull request's own ~1 GB copy would otherwise fill the repository's 10 GB Actions cache and push out
+      # everything else.
       - name: Find Raspberry Pi OS
         id: upstream
         env:
@@ -161,59 +137,17 @@ jobs:
         with:
           name: artefacts
           path: ${{ runner.temp }}
-      # Signed with the real key only when the bundle is to be published: OpenBao holds it at secret/the-max-mix/rauc, as
-      # base64 on one line, and the shared action reads it with the job's OIDC token as the role the-max-mix, which is
-      # bound to this repository (cloud-stack's openbao/roles.json). Fork pull requests get no OIDC token, and so no key.
-      # A check build signs with a throwaway one.
-      - name: Fetch the signing key from OpenBao
-        if: inputs.sign
-        uses: nvorkinn/.github/actions/openbao-secrets@0f7e38983e43f7726c96bee7d04065eb5fa666d9 # v1.14.0
-        with:
-          map: image/secrets-map.json
-          target: bundle
-          role: the-max-mix
-          export-env: 'true'
       - name: Build the bundle
-        env:
-          CHANNEL: ${{ inputs.channel }}
-          PUBLISH: ${{ inputs.sign }}
+        # It also tries a promotion's step on the bundle, which otherwise first runs on a stable release.
         run: |
-          # The action exported the key to the rest of the job, but the steps below have no use for it, so they do not
-          # get it, even when this one fails.
-          echo "RAUC_SIGNING_KEY_B64=" >> "$GITHUB_ENV"
-          # A check build also tries a promotion's step on its bundle, which otherwise first runs on a stable release.
-          scripts/ci/build-bundle.sh "$RUNNER_TEMP/base/base.tar.zst" "$RUNNER_TEMP/artefacts.tar.zst" "$CHANNEL" \
-            "$RUNNER_TEMP"
+          scripts/ci/build-bundle.sh "$RUNNER_TEMP/base/base.tar.zst" "$RUNNER_TEMP/artefacts.tar.zst" check "$RUNNER_TEMP"
       # What promote must change, and only that: the app's config.json and release.env, in the bundle and the app alone.
       - name: Check the promoted bundle
-        if: ${{ !inputs.sign }}
         run: scripts/ci/check-promoted.sh "$RUNNER_TEMP"
       # The cards a promotion makes from that bundle, which otherwise are first built for a stable release. Each must
       # unpack to what Imager's list says, with root-a where its partition is, and a screen's own must have its lines.
       - name: Build and check the cards
-        if: ${{ !inputs.sign }}
         run: scripts/ci/check-cards.sh "$RUNNER_TEMP"
-      # Straight from the runner's disk, under the release's names: passing the 1.1 GB bundle to another job as an
-      # artifact took minutes. A beta made with the New release form may be marked as the latest release, which every
-      # stable Pi would then install: it becomes a pre-release before its bundle goes up. Nothing here names the bundle
-      # for the Pis: the caller uploads bundle.txt once the release is complete.
-      - name: Upload the bundle to the release
-        if: inputs.sign
-        env:
-          TAG: ${{ inputs.channel }}
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release edit "$TAG" --draft=false --prerelease --latest=false
-          else
-            gh release create "$TAG" --verify-tag --generate-notes --prerelease --latest=false --title "$TAG"
-          fi
-          stem="the-max-mix-$TAG"
-          for kind in raucb app.tar.gz app.json app.json.sig; do
-            sudo mv "$RUNNER_TEMP/out/the-max-mix.$kind" "$RUNNER_TEMP/out/$stem.$kind"
-          done
-          scripts/upload-release-assets.sh "$TAG" "$RUNNER_TEMP/out/$stem".*
       # The build's folders are root's, and a runner that keeps its disk cannot empty them itself before its next job.
       - name: Remove the build
         if: always() && inputs.base-cache != ''
