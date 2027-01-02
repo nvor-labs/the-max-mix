@@ -71,12 +71,6 @@ The Actions cache holds 10 GB per repository, and a pull request's caches can on
 the large caches (the base layer and `node_modules`) are saved only on `main`, and pull requests read those.
 `pr-screenshots-cleanup.yml` also deletes a pull request's own caches when it closes.
 
-`audit.yml` scans the lockfile weekly with `npm audit`. It does not run on pull requests, so it is deliberately not in
-`all-checks.yml`.
-
-`stale-words.yml` checks weekly that cspell still needs every word in the `words` list of `cspell.json`
-(`npm run lint:stale-words`, which runs `cspell-check-unused-words`). It does not run on pull requests either, so it is not in `all-checks.yml`.
-
 Dependency updates come from [Renovate](https://docs.renovatebot.com/) (the Mend Renovate GitHub App), configured in
 `renovate.json` at the root, which extends the shared preset in
 [nvorkinn/.github](https://github.com/nvorkinn/.github/blob/main/default.json), pinned to a release (Renovate bumps
