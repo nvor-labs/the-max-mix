@@ -21,5 +21,3 @@ jobs:
       ref: ${{ inputs.ref }}
       runner: mac-builds
       base-cache: /var/cache/the-max-mix
-      channel: check
-      sign: false

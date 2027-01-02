@@ -116,7 +116,7 @@ export function parseEnv(content: string): Record<string, string> {
 
 /**
  * Where the channel's bundle.txt is: on the latest release for stable, and for beta on the rolling pre-release named
- * after it, which names the current beta release's bundle (release.yml).
+ * after it, which names the current beta release's bundle (scripts/ci/publish-release.sh).
  */
 export function pointerUrl(channel: RegistryChannel): string {
   return channel === 'stable'

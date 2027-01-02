@@ -3,32 +3,11 @@ name: Release
 # Shown on the GitHub dashboard among the running releases.
 # dashboard: release
 
-# A ROLLBACK ONLY, run by hand: see "Run it by hand" below. A beta tag is released by GitLab's pipeline
-# (.gitlab-ci.yml, scripts/ci/publish-release.sh), which publishes the same files in the same order, and a tag no
-# longer starts this workflow. What follows describes the release as it was made here, and the jobs for a pushed tag
-# are still below, unused, so that putting the trigger back (on: push: tags: ['v*']) is all it takes to release from
-# GitHub again.
-#
-# Beta releases happened here, and stable releases in promote.yml, from a beta release. Push a beta tag from main
-# (git tag v1.2.3-beta && git push origin v1.2.3-beta; a second beta of the same version is v1.2.3-beta.2) to build the
-# Pis' signed A/B update bundle (bundle.yml), which carries the web app with the dev config (countdown.build), and
-# publish it as a pre-release for the tag (notes generated from the merged pull requests). The bundle job uploads the
-# bundle itself, straight from its runner's disk; the release's bundle.txt, which names it, goes up last, and then the
-# rolling beta pre-release's bundle.txt is pointed at it: beta Pis read releases/download/beta/bundle.txt
-# (server/src/image-update.ts), and stable Pis, which read releases/latest, never see a pre-release. A plain v1.2.3 tag
-# is refused here: GitLab's pipeline makes that release, from the beta on the same commit (promote.yml makes the tag).
-#
-# The release also carries the phone's half of the setup wizard (web/src/wizard) as wizard-<tag>.tar.gz, with a GitHub
-# artifact attestation that this workflow built it: countdown-server downloads it for a kiosk that runs the release,
-# checks the attestation, and serves it to the owner's phone. It goes up before bundle.txt, so no Pi runs a release
-# whose wizard is not there yet. GitLab's pipeline builds the same archive, signs it as itself and puts that signature
-# on the release too, which countdown-server takes where there is no attestation (the variable ATTEST_WIZARD, below).
-#
-# Run it by hand with an existing tag to make that release current again, which rolls the Pis back (or forward) to its
-# bundle at their next update: a beta tag points the beta channel at it, a stable tag marks it as the latest release,
-# which it stays when new betas come out, until the next promotion.
-# The bundle's signing key comes from OpenBao, which the bundle job logs in to with the runner's GitHub identity
-# (id-token, bundle.yml).
+# Makes an existing release current again, which rolls the Pis back (or forward) to its bundle at their next update. Run
+# it by hand with the release's tag: a beta tag points the beta channel at it, and a stable tag marks it as the latest
+# release, which it stays when new betas come out, until the next promotion. Beta Pis read
+# releases/download/beta/bundle.txt, and stable ones releases/latest/download/bundle.txt (server/src/image-update.ts).
+# New releases are made by GitLab's pipeline (.gitlab-ci.yml).
 on:
   workflow_dispatch:
     inputs:
@@ -37,174 +16,52 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: read
+permissions: {}
 
-# Never run two releases at once, nor alongside promote.yml, and never cancel one that is under way. The rest of a
-# promotion runs in GitLab, and gives way to a rollback made here (scripts/ci/publish-promotion.sh).
+# Never run two at once, nor alongside promote.yml, and never cancel one that is under way. The rest of a promotion runs
+# in GitLab, and gives way to a rollback made here (scripts/ci/publish-promotion.sh).
 concurrency:
   group: release
   cancel-in-progress: false
 
-env:
-  BETA: beta
-
 jobs:
-  check:
+  # Runs no code from the repository.
+  release:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: write
     env:
-      TAG: ${{ inputs.tag || github.ref_name }}
-      EVENT: ${{ github.event_name }}
+      TAG: ${{ inputs.tag }}
+      BETA: beta
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
+      # The Pis run whatever their channel's release holds as root (see SECURITY.md), so only release a commit on main.
       - name: Check the tag
         run: |
-          if [[ $EVENT == push && ! $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta(\.[0-9]+)?$ ]]; then
-            if [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "::error::$TAG is a stable version: make it from its beta release with Actions > Promote. Delete" \
-                "the tag (and any release made for it with the New release form), or Promote refuses $TAG later."
-            else
-              echo "::error::A release tag looks like v1.2.3-beta or v1.2.3-beta.2, got: $TAG"
-            fi
-            exit 1
-          fi
           if [[ ! $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta(\.[0-9]+)?)?$ ]]; then
             echo "::error::Give a release tag such as v1.2.3 or v1.2.3-beta, got: $TAG"
             exit 1
           fi
-      # The Pis run whatever their channel's release holds as root (see SECURITY.md), so only release a commit on main.
-      - name: Check the tag is on main
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
           sha=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)
           status=$(gh api "repos/$GH_REPO/compare/$sha...main" --jq .status)
           if [[ $status != ahead && $status != identical ]]; then
-            echo "::error::$TAG ($sha) is not on main. Only tag commits on main."
+            echo "::error::$TAG ($sha) is not on main. Only a commit on main can be released."
             exit 1
           fi
-
-  # The Pis' bundle, built from the pushed tag with the dev config. A run by hand (a rollback) keeps the bundle the
-  # release already has, so the Pis go back to exactly what was released.
-  bundle:
-    needs: check
-    if: github.event_name == 'push'
-    uses: ./.github/workflows/bundle.yml
-    with:
-      channel: ${{ github.ref_name }}
-      version: ${{ github.ref_name }}
-      countdown: dev
-      sign: true
-    # The bundle job takes these as they are: id-token: write, to log in to OpenBao with GitHub's OIDC token for the
-    # signing key, and contents: write, to make the pre-release and upload the bundle to it.
-    permissions:
-      contents: write
-      id-token: write
-
-  # The phone's half of the setup wizard, built from the pushed tag: a static site with index.html at the archive's
-  # root and nothing but files and folders in it, which countdown-server unpacks under /wizard/<tag>/. The attestation
-  # names the archive by its digest and this workflow as its builder, so a promotion can put the very same bytes on the
-  # stable release under the stable tag's name and they still verify. A run by hand keeps the one the release has.
-  wizard:
-    needs: check
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      id-token: write # GitHub's OIDC token, which signs the attestation as this workflow
-      attestations: write # to store the attestation with the repository
-    env:
-      ARCHIVE: wizard-${{ github.ref_name }}.tar.gz
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          submodules: true
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: modules
-        with:
-          path: node_modules
-          key: node-modules-${{ runner.os }}-${{ hashFiles('.nvmrc', 'package-lock.json') }}
-      - if: steps.modules.outputs.cache-hit != 'true'
-        run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Build the wizard
-        run: npm run build:wizard
-      - name: Pack the wizard
-        run: scripts/pack-wizard.sh web/dist-wizard "$ARCHIVE"
-      # Left out when the repository's variable ATTEST_WIZARD is false: the wizard is then taken only on the signature
-      # that GitLab's pipeline makes of the same bytes and puts on the release (.gitlab/ci/release.yml), a few minutes
-      # after bundle.txt. A phone that asks in between is told the wizard failed, and can try again (countdown-server).
-      - if: vars.ATTEST_WIZARD != 'false'
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: ${{ env.ARCHIVE }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: wizard
-          path: ${{ env.ARCHIVE }}
-          # A .tar.gz: compressing it again only costs time.
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 1
-
-  # Runs no code from the repository. The bundle job has already made the pre-release and uploaded the bundle to it.
-  publish:
-    needs: [check, bundle, wizard]
-    if: >-
-      ${{ !cancelled() && needs.check.result == 'success'
-      && contains(fromJSON('["success", "skipped"]'), needs.bundle.result)
-      && contains(fromJSON('["success", "skipped"]'), needs.wizard.result) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    env:
-      TAG: ${{ inputs.tag || github.ref_name }}
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - if: needs.wizard.result == 'success'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: wizard
-      # A new beta tag's pre-release, which already holds its bundle (bundle.yml), gets the wizard and then bundle.txt,
-      # which names the bundle. A run by hand needs the bundle the release already has, and leaves its wizard as it is.
-      - name: Publish the GitHub release
-        env:
-          BUILT: ${{ needs.bundle.result == 'success' }}
-        run: |
-          if [[ $BUILT != true ]] \
-            && ! gh release view "$TAG" --json assets --jq '.assets[].name' 2> /dev/null | grep -qx bundle.txt; then
+          if ! gh release view "$TAG" --json assets --jq '.assets[].name' 2> /dev/null | grep -qx bundle.txt; then
             echo "::error::$TAG has no bundle, so the Pis could not install it. Push a new beta tag instead."
             exit 1
           fi
-          if [[ $BUILT == true ]]; then
-            # A stable release that is the latest stays it, even an older one: the Pis were rolled back to it by hand.
-            # Only when the latest is not a stable release (or there is none) does the newest stable one become it.
-            latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2> /dev/null) || latest=
-            if [[ ! $latest =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              stable=$(gh release list --exclude-pre-releases --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // ""')
-              if [[ -n $stable ]]; then
-                gh release edit "$stable" --latest
-              fi
-            fi
-            gh release upload "$TAG" "wizard-$TAG.tar.gz" --clobber
-            echo "https://github.com/$GH_REPO/releases/download/$TAG/the-max-mix-$TAG.raucb" > bundle.txt
-            gh release upload "$TAG" bundle.txt --clobber
-          fi
-      # A stable tag (a rollback by hand) becomes the latest release again, which stable Pis follow.
+      # A stable tag becomes the latest release again, which stable Pis follow.
       - name: Make the stable release the latest
-        if: ${{ !contains(inputs.tag || github.ref_name, '-beta') }}
+        if: ${{ !contains(inputs.tag, '-beta') }}
         run: gh release edit "$TAG" --draft=false --prerelease=false --latest
       # Beta Pis follow the rolling beta pre-release, whose bundle.txt names the current beta release's bundle. Its tag
       # moves to the release's commit, so its page says what it holds.
       - name: Point the beta channel at the release
-        if: ${{ contains(inputs.tag || github.ref_name, '-beta') }}
+        if: ${{ contains(inputs.tag, '-beta') }}
         run: |
           gh release download "$TAG" --pattern bundle.txt --output bundle.txt --clobber
           sha=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)

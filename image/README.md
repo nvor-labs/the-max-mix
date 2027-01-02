@@ -38,10 +38,10 @@ running slot's changed only the app, so a Pi can take the archive alone, onto `/
 
 A release also carries `wizard-<tag>.tar.gz`, which is not for the Pi: the phone's half of the setup wizard
 ([web/src/wizard](../web/src/wizard)), a static site that countdown-server downloads for a kiosk on that release and
-serves to its owner's phone. [release.yml](../.github/workflows/release.yml) builds it, packs it with
-[scripts/pack-wizard.sh](../scripts/pack-wizard.sh) and attests it (a GitHub artifact attestation, which the server
-checks before unpacking it), and a promotion puts the same bytes on the stable release under the stable tag's name, so
-the beta's attestation, or the signature GitLab's pipeline made of them, still verifies them.
+serves to its owner's phone. [GitLab's pipeline](../.gitlab/ci/release.yml) builds it, packs it with
+[scripts/pack-wizard.sh](../scripts/pack-wizard.sh) and signs it, which the server checks before unpacking it. A
+promotion puts the same bytes on the stable release under the stable tag's name, so the beta's signature still verifies
+them.
 
 Nothing on the Pi names `/opt/the-max-mix` itself, apart from the first boot. `kiosk-app.service` points
 `/run/the-max-mix/app` at the app each boot uses (`app-select`): the image's own, or the newer one on `/data` when it
