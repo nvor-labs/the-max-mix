@@ -36,6 +36,7 @@ const KIOSK_UNITS = [
   'kiosk.service',
   'kiosk-app.service',
   'kiosk-boot-firmware.service',
+  'kiosk-detect-screen.service',
   'kiosk-first-boot.service',
   'kiosk-health.service',
   'kiosk-health-fallback.service',
