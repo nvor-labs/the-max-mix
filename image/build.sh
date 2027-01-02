@@ -376,9 +376,10 @@ EOF
   rm -f "$out/the-max-mix.raucb"
   step "Signing the bundle ($version)"
   # zstd packs the bundle's squashfs several times faster than mksquashfs's gzip; the Pis' kernel reads both
-  # (CONFIG_SQUASHFS_ZSTD).
+  # (CONFIG_SQUASHFS_ZSTD). Its blocks are 32 KiB rather than 128: RAUC's adaptive update fetches every compressed block
+  # that has a change in it whole, so smaller ones halve most downloads, for a bundle about 4% larger.
   rauc bundle --cert="${RAUC_CERT:-$here/rootfs/etc/rauc/keyring.pem}" --key="$RAUC_KEY" \
-    --mksquashfs-args="-comp zstd -Xcompression-level 6" "$contents" "$out/the-max-mix.raucb"
+    --mksquashfs-args="-comp zstd -Xcompression-level 6 -b 32k" "$contents" "$out/the-max-mix.raucb"
   step "Built $out/the-max-mix.raucb ($(mib "$out/the-max-mix.raucb"))"
 }
 
