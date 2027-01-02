@@ -1,0 +1,64 @@
+# The checks that GitHub's Lint workflow makes (.github/workflows/lint.yml), for every push to main that the mirror
+# brings. GitHub's still decide whether a pull request may merge: these run beside them until the repository itself is
+# at GitLab. The other workflows' checks follow.
+#
+# They read no secret, and each job is in a container of its own, on the runner whose tag the project's CI/CD variable
+# CHECKS_RUNNER names (scripts/mac-runner/README.md, "GitLab's checks"). That is never the releases' runner
+# (oracle-image): what a check runs must not share a disk with what a release builds. Without the variable a push to
+# main starts no pipeline.
+
+.checks:
+  stage: check
+  tags: [$CHECKS_RUNNER]
+  image: node:24-trixie
+  timeout: 15 minutes
+  # The Mac's machine restarts when it is idle (scripts/mac-runner/checks-machine.sh), which a job could just miss.
+  retry:
+    max: 1
+    when: runner_system_failure
+  # node_modules as the lint job last installed it, for the same lockfile and Node.js. A job that finds none installs its
+  # own.
+  cache: &node_modules
+    key:
+      prefix: checks
+      files: [package-lock.json, .nvmrc]
+    paths: [node_modules]
+    policy: pull
+  before_script:
+    - test -d node_modules || npm ci --ignore-scripts --no-audit --no-fund
+
+# GitHub's Lint job. Every check runs, also after one that failed, so one run shows every failure.
+lint:
+  extends: .checks
+  cache:
+    - <<: *node_modules
+      policy: pull-push
+    - key:
+        prefix: lint-tools
+        files: [scripts/ci/lint-tools.sh]
+      paths: [.lint-tools]
+  script:
+    - scripts/ci/lint-tools.sh .lint-tools
+    - PATH=$PWD/.lint-tools:$PATH
+    - |
+      failed=
+      for check in format:check lint:spelling lint:stale-words lint:editorconfig lint:shell lint:md lint:css \
+        lint:package-json lint:lockfiles knip lint:unused-css lint:image; do
+        npm run "$check" || failed="$failed $check"
+      done
+      actionlint -color || failed="$failed actionlint"
+      if [ -n "$failed" ]; then
+        echo "Failed:$failed"
+        exit 1
+      fi
+
+# GitHub's Type-aware lint job. As there, a push to main lints every file afresh: ESLint's cache does not know when
+# another file's types changed.
+type-aware:
+  extends: .checks
+  variables:
+    # ESLint needs more than the 2 GB that Node.js takes at most on a machine with less than 15 GB.
+    NODE_OPTIONS: --max-old-space-size=4096
+  script:
+    - npm run lint
+    - npm run typecheck

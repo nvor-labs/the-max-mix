@@ -1,10 +1,11 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "The base (one grouped chore(deps) PR, daily schedule in Europe/London, semantic commits) comes from the shared preset in nvorkinn/.github. This file adds only what is this repository's own: rebasing when main moves, the paths Renovate leaves alone, no .nvmrc updates, and the TypeScript and Node types holds.",
+  "description": "The base (one grouped chore(deps) PR, daily schedule in Europe/London, semantic commits) comes from the shared preset in nvorkinn/.github. This file adds only what is this repository's own: rebasing when main moves, the paths Renovate leaves alone, no .nvmrc updates, the images in .gitlab/ci, and the TypeScript and Node holds.",
   "extends": ["github>nvorkinn/.github#v1.14.0"],
   "rebaseWhen": "behind-base-branch",
   "ignorePaths": ["**/node_modules/**", "image/**", "vendor/**"],
   "nvm": { "enabled": false },
+  "gitlabci": { "managerFilePatterns": ["/^\\.gitlab/ci/.+\\.ya?ml$/"] },
   "packageRules": [
     {
       "description": "typescript-eslint cannot load TypeScript 7 (the native compiler has no JS API) yet; its peer range is <6.1.",
@@ -13,8 +14,8 @@
       "enabled": false
     },
     {
-      "description": "Node types follow the Node major in .nvmrc (24), so a newer major would allow APIs the Pi and CI lack.",
-      "matchPackageNames": ["@types/node"],
+      "description": "Node types, and the checks' image, follow the Node major in .nvmrc (24), so a newer major would allow APIs the Pi and CI lack.",
+      "matchPackageNames": ["@types/node", "node"],
       "matchUpdateTypes": ["major"],
       "enabled": false
     }
