@@ -63,7 +63,9 @@ connected after 10 seconds: it asks the I2C bus of the Pi 5's CAM/DISP 0 connect
 `0x45` and its touch chip's `0x14` mean the Waveshare. Raspberry Pi's screens have `0x45` too, but their touch chips are
 at `0x5d` and `0x38`, and with either of those there it does nothing. It then writes the Waveshare's lines to
 `/data/the-max-mix/config.txt` and into the running slot's `config.txt`, and reboots once. A Pi that has lines of its own
-there is left alone. `journalctl -u kiosk-detect-screen` says what answered.
+there is left alone. When the power goes before the slot has the lines, the next boot writes them. A new slot on its first
+boot is started again as a trial, since an ordinary reboot would go back to the old one. `journalctl -u kiosk-detect-screen`
+says what answered, and a panel it does not know, or a bus it cannot ask, is in the health report too.
 
 The app also gets `serial`, the Pi's serial number (`serial.ts`), which it registers with. A Pi set up again, after a
 flash, a reset or **Register again**, has a new secret, so it registers as a new device, and the serial number is how

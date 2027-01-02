@@ -10,7 +10,7 @@ import { deviceAuth, deviceAuthFromFile } from './device-auth.ts';
 import type { SendAsDevice } from './device-auth.ts';
 import { healthIO } from './health-io.ts';
 import { waitForHealth } from './health.ts';
-import { STATE_FILE } from './image-update.ts';
+import { configWithOwn, OWN_CONFIG, STATE_FILE } from './image-update.ts';
 import type { UpdateIO, UpdateState } from './image-update.ts';
 import type { Rauc } from './rauc.ts';
 import { parseRegistryChannel, REGISTRY_API, REGISTRY_FILE, registryFile } from './registry.ts';
@@ -20,6 +20,8 @@ const FETCH_TIMEOUT_MS = 30_000;
 const MAX_SMALL_BYTES = 64 * 1024;
 const TRYBOOT = '/proc/device-tree/chosen/bootloader/tryboot';
 const REBOOT_PARAM = '/run/systemd/reboot-param';
+/** Where the boot partition of the slot the Pi runs from is mounted. */
+export const BOOTED_FIRMWARE = '/boot/firmware';
 
 export async function readText(file: string): Promise<string | null> {
   try {
@@ -120,16 +122,30 @@ export async function withMounted<T>(
 }
 
 /**
+ * Writes the Pi's own config.txt lines into the boot partition mounted at `folder`. Says whether it changed the file.
+ * A Pi whose screen needs them shows nothing without them, and then fails the new slot's health check.
+ */
+export async function didWriteOwnConfig(folder: string, ownConfig = OWN_CONFIG): Promise<boolean> {
+  const file = path.join(folder, 'config.txt');
+  const config = await readText(file);
+  if (config === null) throw new Error(`${file} is missing.`);
+  const next = configWithOwn(config, (await readText(ownConfig)) ?? '');
+  if (next === config) return false;
+  await writeAtomic(file, next, { mode: 0o644 });
+  return true;
+}
+
+/**
  * Reboots with the firmware's tryboot flag: "0 tryboot" in the reboot parameter, which systemd passes to the kernel at
  * the very end. Written here rather than through `systemctl reboot '0 tryboot'`, which failed on the Pi 5.
  */
-async function tryboot(): Promise<void> {
+export async function tryboot(): Promise<void> {
   await writeFile(REBOOT_PARAM, '0 tryboot\n');
   await runProgram(['/usr/bin/systemctl', 'reboot']);
 }
 
 /** Whether the firmware started this boot with tryboot. */
-async function isTrialBoot(): Promise<boolean> {
+export async function isTrialBoot(): Promise<boolean> {
   try {
     return deviceTreeNumber(await readFile(TRYBOOT)) === 1;
   } catch {
