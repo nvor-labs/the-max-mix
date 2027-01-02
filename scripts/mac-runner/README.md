@@ -185,8 +185,8 @@ go to the same runner.
   stop `nftables.service` there: stopping it removes everyone's rules.
 - **An idle instance stops** instead of restarting, a quarter of an hour after its last job, or after its start if no job
   came. It asks Oracle's API for that (`SOFTSTOP`), since a shutdown from inside does not end the bill. A job that comes
-  does not start it: [start-build-host.yml](../../.github/workflows/start-build-host.yml) on GitHub does, for a release
-  tag while the repository's variable `START_BUILD_HOST` is `true`. Run it by hand before a Retry in GitLab.
+  does not start it: [start-build-host.yml](../../.github/workflows/start-build-host.yml) on GitHub does, for every
+  release tag. Run it by hand before a Retry in GitLab.
 - **cosign** comes from its own release on GitHub, with the checksum in `machine.sh`, as Ubuntu 24.04 has no package of it.
 
 To work on the instance for longer, `sudo systemctl stop mac-runner-idle.timer` keeps it on until its next start.

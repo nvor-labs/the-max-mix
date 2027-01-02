@@ -4,9 +4,6 @@ name: Start the build host
 # tag. The host stops itself when it has been idle (scripts/mac-runner/README.md). A tag that a workflow's own token
 # makes starts no other workflow, so promote.yml starts this one for its stable tag. Run it by hand before a Retry in
 # GitLab, which GitHub does not hear of.
-#
-# It does nothing on a tag unless the repository's variable START_BUILD_HOST is true, which it should be while the jobs
-# in .gitlab-ci.yml have the tag oracle-image.
 # cspell:ignore pipx
 on:
   push:
@@ -22,7 +19,6 @@ concurrency:
 
 jobs:
   start:
-    if: github.event_name == 'workflow_dispatch' || vars.START_BUILD_HOST == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Holds the key, and gives it to main and to tags v* alone. It is a key of its own, which may look at this one

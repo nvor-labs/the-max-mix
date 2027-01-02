@@ -113,7 +113,6 @@ jobs:
       # The stable tag starts no workflow itself, as this run's token made it. The release can go on without this: the
       # jobs wait in GitLab until the host is on.
       - name: Turn on GitLab's build host
-        if: vars.START_BUILD_HOST == 'true'
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
