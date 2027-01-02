@@ -131,9 +131,13 @@ publish:
   needs: [wizard, signed]
   rules:
     - if: $CI_COMMIT_TAG && $CI_COMMIT_REF_PROTECTED == "true" && $CI_PIPELINE_SOURCE == "push"
+  # The runner's line is a home's: the bundle went up at 4 to 5 MiB a second, which the upload's own idea of slow (for
+  # GitHub's runners) stopped twice before letting it finish. Two attempts of ten minutes and one with no limit fit.
+  timeout: 60 minutes
   variables:
     GIT_SUBMODULE_STRATEGY: none
     GH_REPO: nvor-labs/the-max-mix
+    MIN_MIB_PER_SECOND: '2'
   id_tokens:
     OPENBAO_ID_TOKEN:
       aud: https://openbao.vorkinn.org

@@ -3,7 +3,7 @@
 // often as each test says.
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
-import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
@@ -31,19 +31,28 @@ const STUBS = {
   timeout: '#!/bin/sh\necho "timeout $2" >> "$STUB_LOG"\nshift 2\nexec "$@"\n'
 };
 
-/** Uploads files of these names, whose first uploads end with these exit codes. */
-async function upload(files: Record<string, number[]>) {
+/** Uploads files of these names, whose first uploads end with these exit codes. `mib` is each file's size, and `slow`
+ *  what the environment says slow is, if anything. */
+async function upload(files: Record<string, number[]>, { mib = 0, slow }: { mib?: number; slow?: string } = {}) {
   const paths = await Promise.all(
     Object.entries(files).map(async ([name, codes]) => {
       await writeFile(path.join(results, name), codes.map(code => `${code}\n`).join(''));
       const file = path.join(folder, name);
       await writeFile(file, 'content');
+      // No bytes on the disk for it: the script only reads the size.
+      await truncate(file, Math.max(mib * 1_048_576, 7));
       return file;
     })
   );
   const { status, stdout } = spawnSync('/bin/bash', [SCRIPT, 'v1.2.3', ...paths], {
     encoding: 'utf8',
-    env: { ...process.env, PATH: `${bin}:${process.env['PATH'] ?? ''}`, STUB_LOG: log, STUB_RESULTS: results }
+    env: {
+      ...process.env,
+      PATH: `${bin}:${process.env['PATH'] ?? ''}`,
+      STUB_LOG: log,
+      STUB_RESULTS: results,
+      ...(slow !== undefined && { MIN_MIB_PER_SECOND: slow })
+    }
   });
   return { status, stdout, ran: (await readFile(log, 'utf8')).split('\n').filter(Boolean) };
 }
@@ -84,6 +93,23 @@ describe('upload-release-assets.sh', () => {
     expect(ran).toEqual([...again, ...again, command('a.raucb')]);
     expect(stdout).toContain('::warning::a.raucb was not up after 60s (attempt 1 of 3)');
     expect(stdout).toMatch(/Uploaded a\.raucb: .*, attempt 3/);
+  });
+
+  it('gives a large file longer, by what slow is', async () => {
+    const { ran } = await upload({ 'a.raucb': [124] }, { mib: 160 });
+    expect(ran[0]).toBe('timeout 80');
+  });
+
+  it('gives it longer still on a slower line, as the environment says', async () => {
+    const { ran } = await upload({ 'a.raucb': [124] }, { mib: 160, slow: '2' });
+    expect(ran[0]).toBe('timeout 140');
+  });
+
+  it.each(['0', 'fast'])('uploads nothing when slow is said to be "%s"', async slow => {
+    await writeFile(log, '');
+    const { status, ran } = await upload({ 'a.raucb': [] }, { slow });
+    expect(status).toBe(1);
+    expect(ran).toEqual([]);
   });
 
   it('fails when a file never goes up, even if the one after it did', async () => {
