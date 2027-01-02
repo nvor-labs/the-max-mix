@@ -3,7 +3,7 @@
 # back: the base layer's link, the bundle, the promoted bundle and the cards.
 #
 #   scripts/ci/pipeline-folder.sh make <folder>     makes it, and removes those that pipelines of a day ago left
-#   scripts/ci/pipeline-folder.sh remove <folder>   removes it, at the pipeline's end
+#   scripts/ci/pipeline-folder.sh remove <folder>   removes it, once every job has passed
 #
 # <folder> is /var/cache/the-max-mix/pipelines/<pipeline id> and nothing else, since what is in it is root's and goes
 # with sudo.

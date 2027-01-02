@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Tries a promotion on a beta release's real bundle without publishing anything, for GitLab's pipeline while GitHub's
-# promote.yml is still the one that releases:
+# Makes the stable bundle from a beta release's, for a promotion in GitLab's pipeline:
 #
-#   scripts/ci/shadow-promote.sh <beta tag> <work>
+#   scripts/ci/promote-bundle.sh <beta tag> <work>
 #
-# It downloads the bundle the beta release names, checks it against the Pis' keyring as a real promotion does, and makes
-# the stable bundle with a throwaway key in place of OpenBao's. <work>/promoted and <work>/check.cert.pem are then what
-# check-promoted.sh and check-cards.sh read. Run it at the top of the repository, as a user who may sudo.
+# It downloads the bundle the beta release names, checks it against the Pis' keyring and makes the stable bundle, which
+# a throwaway key signs: the signed job puts the real key's signature on it when it is released (resign-bundle.sh), so
+# this needs no secret. <work>/promoted and <work>/check.cert.pem are then what that and check-promoted.sh and
+# check-cards.sh read. Run it at the top of the repository, as a user who may sudo.
 set -euo pipefail
 # cspell:ignore redir
 
@@ -47,4 +47,4 @@ sudo env RAUC_KEY="$key" RAUC_CERT="$work/check.cert.pem" image/build.sh promote
   production "$work/promoted"
 rm -f "$key"
 sudo rm -f "$work/beta.raucb"
-echo "Promoted $beta to $stable with a throwaway key. Nothing is published."
+echo "Made $stable from $beta, signed with a throwaway key"

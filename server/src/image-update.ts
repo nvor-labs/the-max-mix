@@ -30,7 +30,8 @@ const REPO = 'nvor-labs/the-max-mix';
 /**
  * On every release and pre-release, the file that names its bundle (its download URL). Each release's bundle has a name
  * of its own and is never replaced, because RAUC streams it with range requests: a Pi in the middle of an install keeps
- * reading the file it started on while the channel moves to a newer one (.github/workflows/release.yml and promote.yml).
+ * reading the file it started on while the channel moves to a newer one (scripts/ci/publish-release.sh and
+ * publish-promotion.sh).
  */
 const POINTER = 'bundle.txt';
 const DOWNLOADS = `https://github.com/${REPO}/releases/download/`;

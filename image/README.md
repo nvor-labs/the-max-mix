@@ -40,8 +40,8 @@ A release also carries `wizard-<tag>.tar.gz`, which is not for the Pi: the phone
 ([web/src/wizard](../web/src/wizard)), a static site that countdown-server downloads for a kiosk on that release and
 serves to its owner's phone. [release.yml](../.github/workflows/release.yml) builds it, packs it with
 [scripts/pack-wizard.sh](../scripts/pack-wizard.sh) and attests it (a GitHub artifact attestation, which the server
-checks before unpacking it), and [promote.yml](../.github/workflows/promote.yml) puts the same bytes on the stable
-release under the stable tag's name, so the beta's attestation still verifies them.
+checks before unpacking it), and a promotion puts the same bytes on the stable release under the stable tag's name, so
+the beta's attestation, or the signature GitLab's pipeline made of them, still verifies them.
 
 Nothing on the Pi names `/opt/the-max-mix` itself, apart from the first boot. `kiosk-app.service` points
 `/run/the-max-mix/app` at the app each boot uses (`app-select`): the image's own, or the newer one on `/data` when it
@@ -130,7 +130,7 @@ Imager's device tags), and Imager's list then has a device for each Pi and scree
 RPI-HMI-101D"). They all lead to the same flash image.
 
 A screen that neither the firmware nor the kiosk finds can have a flash image of its own: its entry gets its `config`
-lines and the image's name (`image`). The Promote workflow then builds that image beside the plain one
+lines and the image's name (`image`). A promotion then builds that image beside the plain one
 (`the-max-mix-v1.2.3-<image>.img.zst` beside `the-max-mix-v1.2.3.img.zst`, named for the release): the same card with
 the lines already in slot A's `config.txt`, and in `the-max-mix-config.txt` on the first partition, which the first boot
 moves to `/data/the-max-mix/config.txt`. Choosing the screen in Imager leads to that image, so a card flashed again still

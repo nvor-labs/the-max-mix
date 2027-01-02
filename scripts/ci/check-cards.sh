@@ -7,7 +7,8 @@
 #
 # <work> holds promoted/ and check.cert.pem, as for check-promoted.sh, whose unpacked bundle (<work>/promote-check) it
 # reads unless another folder is given. A folder that is not there yet gets the bundle unpacked into it, so that this
-# can run beside check-promoted.sh and not after it. The cards stay in <work>/card.
+# can run beside check-promoted.sh and not after it. The cards stay in <work>/card, and $IMAGE_URL is where the plain
+# one will be downloaded from, when they are to be published (publish-cards.sh).
 # cspell:ignore mtype ltrimstr
 set -euo pipefail
 
@@ -20,14 +21,17 @@ unpacked=${2:-$work/promote-check}
 
 card=$work/card
 sudo rm -rf "$card"
-sudo env RAUC_KEYRING="$work/check.cert.pem" IMAGE_URL=https://example.com/the-max-mix-v0.0.0.img.zst \
+sudo env RAUC_KEYRING="$work/check.cert.pem" IMAGE_URL="${IMAGE_URL:-https://example.com/the-max-mix-v0.0.0.img.zst}" \
   image/build.sh card "$work/promoted/the-max-mix.raucb" "$card"
 fail() {
   echo "::error::Card: $*"
   exit 1
 }
 if ! sudo test -d "$unpacked"; then
-  sudo rauc extract --keyring="$work/check.cert.pem" "$work/promoted/the-max-mix.raucb" "$unpacked"
+  # Under its own name only once it is whole, for a job that is run again after it stopped half way.
+  sudo rm -rf "$unpacked.part"
+  sudo rauc extract --keyring="$work/check.cert.pem" "$work/promoted/the-max-mix.raucb" "$unpacked.part"
+  sudo mv "$unpacked.part" "$unpacked"
 fi
 root_sha=$(sudo sha256sum "$unpacked/rootfs.ext4" | cut -d' ' -f1)
 while IFS=$'\t' read -r url size sha image; do

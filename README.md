@@ -212,11 +212,23 @@ THE MAX MIX is not hosted anywhere: each kiosk serves the copy of the web app th
    ([`.gitlab-ci.yml`](.gitlab-ci.yml)) checks the tag is on `main`, builds the Pis' signed update bundle from it,
    with the app's `config.json` naming countdown.build, publishes it as a pre-release and points the `beta` channel at
    it. Only Pis on the beta channel install it.
-2. **Stable:** once the beta has been tried, Actions > Promote > Run workflow with the beta tag.
-   [`promote.yml`](.github/workflows/promote.yml) makes `v1.2.3` at the same commit from the beta's bundle, with only
-   the app's `config.json` (now naming countdown.run) and the release's name changed, publishes it as the latest
-   release, which stable Pis install, and makes it the flash image. A plain `v1.2.3` tag push is refused. If a workflow
-   changed on `main` since the beta, Promote refuses it: release a new beta from `main` and promote that.
+2. **Stable:** once the beta has been tried, Actions > Promote > Run workflow with the beta tag, or the Promote button
+   of the GitHub dashboard or Devi. [`promote.yml`](.github/workflows/promote.yml) puts the tag `v1.2.3` on the beta's
+   commit, and GitLab's pipeline for that tag ([`.gitlab/ci/promote.yml`](.gitlab/ci/promote.yml)) makes the release
+   from the beta's bundle, with only the app's `config.json` (now naming countdown.run) and the release's name changed,
+   publishes it as the latest release, which stable Pis install, and makes it the flash image. Pushing `v1.2.3` on the
+   beta's commit by hand does the same, unless that commit has no beta of its version, or several: only Promote's tag
+   says which one. If a workflow changed on `main` since the beta, Promote refuses it: release a new beta from `main`
+   and promote that.
+
+If a release's pipeline fails, open it in GitLab and press Retry within a day, which runs the failed jobs again and
+finishes the release. A release that is out is never made again. Every release starts with a tag on GitHub: a pipeline
+can't be started by hand in GitLab, and a tag that is only there is refused.
+
+A rollback (see [Raspberry Pi kiosk](#raspberry-pi-kiosk)) wins over a promotion that is under way: the new release
+stays a draft if another one became the latest since Promote was pressed. To release it all the same, run the Release
+workflow with its tag; the flash image then stays at the release before it until the next promotion. Retry on an older
+promotion never puts its cards over a newer release's.
 
 The app reads which countdown-server it uses, and its version, from `config.json` beside `index.html`
 (`web/src/config/runtimeConfig.ts`), so a promotion swaps that file and builds nothing again. A merge to `main` reaches
@@ -343,10 +355,10 @@ Pi's own settings in `/data/the-max-mix/kiosk.env` ([image/README.md](image/READ
   screen shows "Restarting to update" with a 20-second countdown; "Not now" leaves it installed until the next night.
   About > Check for updates does the same on any Pi.
 - **Releases** are beta first, then stable (see [Releases](#releases)): a beta tag (`v1.12.0-beta`) from `main` reaches
-  the Pis on the beta channel, and Actions > Promote makes the stable `v1.12.0` from it for every other Pi. Each bundle
-  goes up last, so a Pi installs a release only once it is all there. The version in the kiosk's Settings is the
+  the Pis on the beta channel, and a promotion makes the stable `v1.12.0` from it for every other Pi. Each bundle goes
+  up last, so a Pi installs a release only once it is all there. The version in the kiosk's Settings is the
   release's name.
-- **The flash image** follows the stable releases: once one is out, the Promote workflow puts its bundle's slots on
+- **The flash image** follows the stable releases: once one is out, the promotion puts its bundle's slots on
   a card image for Imager. A freshly flashed Pi updates itself to its channel's newest bundle at its first check.
 - **Roll back:** run the Release workflow by hand with the earlier tag. A stable tag becomes the latest release again,
   and a beta tag the beta channel's, with the bundle it already has; the Pis install it as an ordinary update. On a Pi over SSH, `sudo kiosk-rollback`

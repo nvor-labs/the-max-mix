@@ -1,28 +1,65 @@
-# A promotion of the beta release $BETA, as GitHub's promote.yml does it, with a throwaway key and published nowhere
-# (see .gitlab-ci.yml):
+# A promotion: a stable tag's pipeline, which releases the beta on the same commit as the stable version (see
+# .gitlab-ci.yml):
 #
-#   promote ─┬─ check-promoted
-#            └─ cards
+#   promote ─┬─ check-promoted ─┐
+#            ├─ signed ─────────┴─ publish ─┐
+#            └─ cards ──────────────────────┴─ publish-cards
 #
-# promote.yml is one job, since GitHub's artifacts took minutes to pass the bundle on. Here the stable bundle stays in
-# the pipeline's folder, so the cards are built while the bundle is checked.
+# The stable bundle stays in the pipeline's folder, so the cards are built while it is checked and signed. The release
+# does not wait for them: a failed card build leaves it out and the flash image as it was, and fails the pipeline.
 variables:
   GIT_SUBMODULE_STRATEGY: none
 
-# GitHub's bundle for the beta release, checked against the Pis' keyring and made into the stable bundle.
+# The beta release's bundle, checked against the Pis' keyring and made into the stable bundle, which a throwaway key
+# signs. The beta is the one the stable tag promotes (scripts/ci/read-promotion.sh), which has to be on main, as when it
+# was released itself. publish reads its name, and the release that was the latest, from the pipeline's folder.
 promote:
   stage: bundle
   resource_group: image
   script:
+    - promotion=$(scripts/ci/read-promotion.sh "$CI_COMMIT_TAG" "$CI_COMMIT_SHA")
+    - read -r beta _ <<< "$promotion"
+    - scripts/ci/check-release-tag.sh "$beta" "$CI_COMMIT_SHA"
     - scripts/ci/pipeline-folder.sh make "$WORK"
-    - scripts/ci/shadow-promote.sh "$BETA" "$WORK"
+    - scripts/ci/promote-bundle.sh "$beta" "$WORK"
+    - echo "$promotion" > "$WORK/promotion"
 
 check-promoted:
   extends: .check-promoted
   needs: [promote]
-  before_script:
-    - STABLE=${BETA%%-beta*}
+  variables:
+    STABLE: $CI_COMMIT_TAG
 
+# The cards hold the bundle's file systems and nothing of its signature, so they are made from the throwaway-signed one.
 cards:
   extends: .cards
   needs: [promote]
+  variables:
+    IMAGE_URL: https://github.com/nvor-labs/the-max-mix/releases/download/flash-image/the-max-mix-$CI_COMMIT_TAG.img.zst
+
+signed:
+  extends: .signed
+  needs: [promote]
+  variables:
+    BUNDLE: promoted
+
+# Publishes the stable release on GitHub: a draft that becomes the latest release once it holds everything
+# (scripts/ci/publish-promotion.sh), unless the Pis were rolled back in the meantime. One promotion at a time. Run
+# again, it finishes a release that did not get out.
+publish:
+  extends: .publish
+  needs: [check-promoted, signed]
+  resource_group: promotion
+  script:
+    - read -r beta latest < "$WORK/promotion"
+    - scripts/ci/publish-promotion.sh "$beta" "$latest" "$CI_COMMIT_SHA" "$WORK/signed/promoted"
+
+# Puts the cards where Imager's list finds them (scripts/ci/publish-cards.sh), once the release they hold is out, and
+# only while it is the latest.
+publish-cards:
+  extends: .publish
+  needs: [cards, publish]
+  resource_group: promotion
+  retry: 2
+  script:
+    - scripts/ci/publish-cards.sh "$CI_COMMIT_TAG" "$CI_COMMIT_SHA" "$WORK/card"

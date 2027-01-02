@@ -9,14 +9,14 @@ name: Release
 # are still below, unused, so that putting the trigger back (on: push: tags: ['v*']) is all it takes to release from
 # GitHub again.
 #
-# Beta releases happened here, and stable releases only in promote.yml, from a beta release. Push a beta tag from main
+# Beta releases happened here, and stable releases in promote.yml, from a beta release. Push a beta tag from main
 # (git tag v1.2.3-beta && git push origin v1.2.3-beta; a second beta of the same version is v1.2.3-beta.2) to build the
 # Pis' signed A/B update bundle (bundle.yml), which carries the web app with the dev config (countdown.build), and
 # publish it as a pre-release for the tag (notes generated from the merged pull requests). The bundle job uploads the
 # bundle itself, straight from its runner's disk; the release's bundle.txt, which names it, goes up last, and then the
 # rolling beta pre-release's bundle.txt is pointed at it: beta Pis read releases/download/beta/bundle.txt
 # (server/src/image-update.ts), and stable Pis, which read releases/latest, never see a pre-release. A plain v1.2.3 tag
-# is refused: Actions > Promote makes it from a beta release.
+# is refused here: GitLab's pipeline makes that release, from the beta on the same commit (promote.yml makes the tag).
 #
 # The release also carries the phone's half of the setup wizard (web/src/wizard) as wizard-<tag>.tar.gz, with a GitHub
 # artifact attestation that this workflow built it: countdown-server downloads it for a kiosk that runs the release,
@@ -40,7 +40,8 @@ on:
 permissions:
   contents: read
 
-# Never run two releases at once, nor alongside a promotion, and never cancel one that is under way.
+# Never run two releases at once, nor alongside promote.yml, and never cancel one that is under way. The rest of a
+# promotion runs in GitLab, and gives way to a rollback made here (scripts/ci/publish-promotion.sh).
 concurrency:
   group: release
   cancel-in-progress: false
@@ -103,7 +104,7 @@ jobs:
 
   # The phone's half of the setup wizard, built from the pushed tag: a static site with index.html at the archive's
   # root and nothing but files and folders in it, which countdown-server unpacks under /wizard/<tag>/. The attestation
-  # names the archive by its digest and this workflow as its builder, so promote.yml can put the very same bytes on the
+  # names the archive by its digest and this workflow as its builder, so a promotion can put the very same bytes on the
   # stable release under the stable tag's name and they still verify. A run by hand keeps the one the release has.
   wizard:
     needs: check

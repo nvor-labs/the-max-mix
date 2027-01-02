@@ -121,29 +121,38 @@ signature made for another site is refused here.
 
 ### What runs on it
 
-[.gitlab-ci.yml](../../.gitlab-ci.yml) makes the beta releases: a beta tag pushed to GitHub, which the mirror brings
-here, is built, signed and published on GitHub, where the Pis and countdown-server read releases. Stable releases are
-still made on GitHub, by `promote.yml`. A pipeline started by hand builds a branch or a tag as a check, or with the
-variable `BETA` tries a beta release's promotion, and publishes nothing.
+[.gitlab-ci.yml](../../.gitlab-ci.yml) makes the releases, each from a tag on GitHub, which the mirror brings here. A
+beta tag is built, signed and published on GitHub, where the Pis and countdown-server read releases. A stable tag,
+which GitHub's `promote.yml` puts on a beta's commit, releases that beta's bundle as the stable version. It has no
+signature of its own: the beta's tag on the same commit lets it in. Nothing else starts a pipeline, and none can be
+started by hand. Retry on a failed one runs its failed jobs again: what the others made stays on the machine for a day
+at least.
 
-Two jobs read a secret, both on a protected tag `v*` only. `signed` takes the bundle that `bundle` built, puts the
-real key's signature in place of the throwaway one's (`scripts/ci/resign-bundle.sh`) and checks it against the keyring
-the Pis have. The key is in the job's own checkout while it signs, which the runner deletes after every job, one it had
-to kill included. `publish` then puts the release on GitHub (`scripts/ci/publish-release.sh`): the bundle and the app, the
-wizard with its signature, and last `bundle.txt` and the beta channel, so no Pi and no phone sees half a release. Both
-secrets come from OpenBao, which lets a job in on its GitLab id token as the role `gitlab-the-max-mix` (cloud-stack's
-`openbao/roles.json`), so GitLab holds no secret. OpenBao does not see whether the commit was signed: that is this
-runner's check, before any job starts.
+The mirror makes the tags and starts the pipelines as the GitLab account that set it up. So that account has to stay
+among those allowed to create the protected tags `v*`: with "No one" there, no release starts and the mirror's updates
+fail.
 
-On such a tag the `wizard` job also signs the phone's wizard as itself, with [Sigstore](https://www.sigstore.dev/) and
-no key (`scripts/ci/sign-wizard.sh`): the signature says that this project's pipeline built those bytes for that tag.
+Only `signed` and the jobs that publish read a secret. `signed` takes the bundle that `bundle` built, or in a promotion
+the stable one that `promote` made from the beta's, puts the real key's signature in place of the throwaway one's
+(`scripts/ci/resign-bundle.sh`) and checks it against the keyring the Pis have. The key is in the job's own checkout
+while it signs, which the runner deletes after every job, one it had to kill included. `publish` then puts the release
+on GitHub (`scripts/ci/publish-release.sh`): the bundle and the app, the wizard with its signature, and last
+`bundle.txt` and the beta channel, so no Pi and no phone sees half a release. In a promotion it makes a draft release,
+which becomes the latest one when it holds everything, unless the Pis were rolled back in the meantime
+(`scripts/ci/publish-promotion.sh`), and `publish-cards` then replaces the cards for Raspberry Pi Imager
+(`scripts/ci/publish-cards.sh`). Both secrets come from OpenBao, which lets a job in on its GitLab id token as the role
+`gitlab-the-max-mix` (cloud-stack's `openbao/roles.json`), so GitLab holds no secret. OpenBao does not see whether the
+commit was signed: that is this runner's check, before any job starts.
+
+The `wizard` job also signs the phone's wizard as itself, with [Sigstore](https://www.sigstore.dev/) and no key
+(`scripts/ci/sign-wizard.sh`): the signature says that this project's pipeline built those bytes for that tag.
 Sigstore's log is public and permanent, and each signature adds the project's path, the tag, the commit and the job's
 address to it. It goes on the release as `wizard-<tag>.tar.gz.sigstore.json`, and countdown-server checks it before it
 serves the wizard to a phone.
 
-`publish` reads a GitHub token (`the-max-mix/github-release`, key `token`): a fine-grained token for this repository
-alone, with read and write access to its contents. Such a token could also delete a release or replace its files,
-though not make a bundle the Pis would install, which takes the signing key.
+The jobs that publish read a GitHub token (`the-max-mix/github-release`, key `token`): a fine-grained token for this
+repository alone, with read and write access to its contents. Such a token could also delete a release or replace its
+files, though not make a bundle the Pis would install, which takes the signing key.
 
 The runner takes four jobs at once, so a release's web app, wizard and base layer build side by side, and a job that
 only uploads holds none of them up. Each job's
