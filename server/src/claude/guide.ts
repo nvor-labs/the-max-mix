@@ -72,6 +72,16 @@ type Send = (
   device: GuideDevice
 ) => Promise<Pick<Message, 'content' | 'stop_reason'>>;
 
+/** The kiosk has had all the answers countdown-server gives it in a day. */
+const TOO_MANY = 429;
+
+/** The same answer, which the library doesn't ask again for: it would wait as long as Retry-After says, up to a day. */
+function withoutRetry({ body, status, headers }: Response): Response {
+  const told = new Headers(headers);
+  told.set('x-should-retry', 'false');
+  return new Response(body, { status, headers: told });
+}
+
 /**
  * Sends the request to Claude through countdown-server (POST /api/devices/claude/v1/messages, sendClaudeMessage), as
  * `sendAsDevice` sends it. The path is Anthropic's own under another base, so Anthropic's library makes the call.
@@ -87,12 +97,14 @@ export function claudeThroughServer(sendAsDevice: SendAsDevice = deviceAuth()): 
       apiKey: null,
       timeout: TIMEOUT_MS,
       maxRetries: 1,
-      fetch: (url, init) =>
-        sendAsDevice(server, secret, bearer => {
+      fetch: async (url, init) => {
+        const response = await sendAsDevice(server, secret, bearer => {
           const headers = new Headers(init?.headers);
           headers.set('Authorization', `Bearer ${bearer}`);
           return fetch(url, { ...init, headers, redirect: 'error' });
-        })
+        });
+        return response.status === TOO_MANY ? withoutRetry(response) : response;
+      }
     });
     try {
       return await client.messages.create(request);
@@ -217,8 +229,12 @@ export class Guide {
     if (stopReason !== 'end_turn' && stopReason !== 'tool_use') {
       throw new GuideError('failed', `Claude did not finish (${String(stopReason)})`);
     }
-    // Nothing at all is an answer too, but no message: the API takes none that is empty.
     const reply = readAnswer(content);
+    // What they said can't go unanswered. It is kept for the next try.
+    if (turn.said !== null && reply.say === null && reply.tools.length === 0) {
+      throw new GuideError('failed', 'Claude said nothing');
+    }
+    // Nothing at all is an answer too, but no message: the API takes none that is empty.
     const isEmpty = reply.say === null && callsIn(content).length === 0;
     this.#messages = isEmpty ? messages : [...messages, { role: 'assistant', content }];
     return reply;

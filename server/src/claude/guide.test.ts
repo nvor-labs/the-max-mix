@@ -122,6 +122,14 @@ describe('Guide', () => {
     expect(requests[2]?.messages.map(({ role }) => role)).toEqual(['user', 'assistant', 'user', 'user']);
   });
 
+  it('takes no silence for an answer to something they said', async () => {
+    const { requests, send } = claude(speaks(''), speaks('Yes, dear.'));
+    const guide = new Guide({ send });
+    await expect(guide.turn(turn({ said: 'Hello?' }))).rejects.toMatchObject({ reason: 'failed' });
+    expect(await guide.turn(turn({ said: 'Hello?' }))).toMatchObject({ say: 'Yes, dear.' });
+    expect(requests[1]?.messages).toHaveLength(1);
+  });
+
   it('takes turns one at a time, and forgets the conversation at a new start', async () => {
     const { requests, send } = claude();
     const guide = new Guide({ send });
@@ -249,6 +257,13 @@ describe('claudeThroughServer', () => {
     ]);
     const sent = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
     expect(sent.has('x-api-key')).toBe(false);
+  });
+
+  it('says at once that the answers of the day are used up, rather than waiting for more', async () => {
+    const headers = { 'Retry-After': '86400' };
+    fetchMock.mockImplementation(() => Promise.resolve(Response.json({ error: 'too many' }, { status: 429, headers })));
+    await expect(claudeThroughServer()(REQUEST, DEVICE)).rejects.toThrow('429');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('says when countdown-server does not know the kiosk yet', async () => {
