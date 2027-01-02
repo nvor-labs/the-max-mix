@@ -1,11 +1,12 @@
-<!-- cspell:ignore limactl sigstore -->
+<!-- cspell:ignore limactl sigstore softstop ocid nftables -->
 
 # The image build on a Mac mini
 
 Runners at home for the kiosk's image, which builds natively on the Mac's ARM processor. Each is an Ubuntu virtual
 machine made with [Lima](https://lima-vm.io/), which stays up between jobs and keeps the image's base layer on its disk.
 There are two kinds, each in a machine of its own: [GitHub's](#github), which builds by hand, and [GitLab's](#gitlab),
-which only takes commits signed with a key you chose.
+which only takes commits signed with a key you chose. GitLab's jobs can also run on
+[an instance at Oracle Cloud](#gitlabs-jobs-at-oracle), which the same scripts set up.
 
 Each machine has a kernel of its own: the image build needs loop devices, which a container that shares a kernel with
 others does not get. It has none of the Mac's folders, no forwarded ports and no SSH agent, and its firewall refuses the
@@ -167,3 +168,68 @@ In the GitLab project:
 - Settings > Repository > Protected tags: `v*`. Protected branches: `main`.
 - Settings > CI/CD > General pipelines: a timeout of 1 h 30, and auto-cancel of redundant pipelines off.
 - Settings > General > Visibility: CI/CD for project members only.
+
+## GitLab's jobs at Oracle
+
+The same runner on an arm64 instance at Oracle Cloud with Ubuntu 24.04, which `ssh oracle-build` reaches as a user who may
+`sudo`. It has the tag `oracle-image`. The scripts are the ones the Mac's machines have, and every job passes the same
+[check-signature.sh](check-signature.sh) first. No job has the tag yet: a pipeline's jobs hand each other files on the
+runner's disk, so they all have to move there together.
+
+`machine.sh` does three things in another way there:
+
+- **The firewall** goes beside the rules Oracle's image came with, in a table of its own. Oracle has the boot disk, the
+  name server and the instance's metadata in 169.254.0.0/16, and its own rules for that stay as they are. Never start or
+  stop `nftables.service` there: stopping it removes everyone's rules.
+- **An idle instance stops** instead of restarting, a quarter of an hour after its last job, or after its start if no job
+  came. It asks Oracle's API for that (`SOFTSTOP`), since a shutdown from inside does not end the bill. A job that comes
+  does not start it: [start-build-host.yml](../../.github/workflows/start-build-host.yml) on GitHub does, for a release
+  tag once the repository's variable `START_BUILD_HOST` is `true`. Run it by hand before a Retry in GitLab.
+- **cosign** comes from its own release on GitHub, with the checksum in `machine.sh`, as Ubuntu 24.04 has no package of it.
+
+To work on the instance for longer, `sudo systemctl stop mac-runner-idle.timer` keeps it on until its next start.
+
+### Letting the instance stop itself
+
+The instance asks as itself (an instance principal), so there is no key on it. Jobs are root there and can ask the same, so
+the policy is what limits them. `OCID` is the instance's, on its page in Oracle's console.
+
+1. Identity & Security > Domains > Default > Dynamic groups: make `oracle-image-runner` with the rule
+   `instance.id = 'OCID'`.
+2. Identity & Security > Policies, in the instance's compartment: make a policy with this one statement. For an instance
+   in the root compartment, `in tenancy` takes the place of `in compartment NAME`.
+
+   ```text
+   Allow dynamic-group 'Default'/'oracle-image-runner' to {INSTANCE_POWER_ACTIONS} in compartment NAME where target.instance.id = 'OCID'
+   ```
+
+Oracle has one permission for all power actions, so a job could also restart this instance, but not delete or change it, nor
+touch another. Don't use `use instances` or `manage instances` in its place, which allow more. `setup.sh check oracle` ends
+with a `TODO` line for as long as the instance may not stop itself.
+
+### Letting GitHub start the instance
+
+`start-build-host.yml` runs on GitHub's own runners and logs in to Oracle as the user `github-build-host`, which has an API
+key and no password. Its group of the same name has one policy, for looking at this instance and turning it on and off:
+
+```text
+Allow group 'Default'/'github-build-host' to {INSTANCE_READ, INSTANCE_POWER_ACTIONS} in tenancy where target.instance.id = 'OCID'
+```
+
+The key is the secret `OCI_KEY` of the repository's environment `build-host`, which only `main` and tags `v*` may use. The
+environment's variables say whose key it is and which instance to start: `OCI_USER`, `OCI_TENANCY`, `OCI_REGION`,
+`OCI_FINGERPRINT` and `OCI_INSTANCE`. To replace the key, add a new one to the user in Oracle's console, change `OCI_KEY`
+and `OCI_FINGERPRINT`, and delete the old one. Oracle takes a minute to know a new key.
+
+### Setting up the Oracle runner
+
+1. Save the keys that let commits in, the same as on the Mac:
+   `limactl shell --workdir / mac-runner-gitlab cat /opt/mac-runner/allowed_keys.pub > allowed_keys.pub`.
+2. `scripts/mac-runner/setup.sh create oracle allowed_keys.pub`. It restarts the instance and ends with the checks.
+3. In the GitLab project, create a project runner as for the Mac, **Protected** too, with the tag `oracle-image`. Then
+   `scripts/mac-runner/setup.sh register oracle` asks for its token. `gitlab-runner register` without `sudo` does not do:
+   it writes to your own home, which the service does not read.
+4. Make the policy above.
+
+`check`, `update` and `trust` work as they do for `gitlab`. A key you add or take away on one runner has to be changed on
+the other too.
