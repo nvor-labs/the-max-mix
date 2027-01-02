@@ -219,7 +219,7 @@ describe('Guide', () => {
     await guide.turn(turn({ said: secret, events: [secret], check: secret, state: secret, results }));
     const told = JSON.stringify(requests[1]?.messages);
     // The tool's result, what they typed, the event, the check, the window's title and text in both turns, the state.
-    expect(told.match(/\[hidden\]/g)?.length).toBeGreaterThanOrEqual(9);
+    expect(told.match(/\[hidden\]|\[They typed something/g)?.length).toBeGreaterThanOrEqual(9);
     expect(told).not.toMatch(leak);
   });
 });

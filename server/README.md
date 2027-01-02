@@ -205,7 +205,8 @@ from it ([character.md](src/claude/character.md)). When she can't be reached the
   and nothing under way, twice at most before the person does something; after that the screen says it.
 - **What she never gets** (`page.ts`). She reads the window below as text, from its page's accessibility tree, and what
   the person types. What is typed into a box there, the query of the page's address, email addresses, the
-  street half of a UK postcode, positions, codes and anything that looks like a key are left out of all she is told.
+  street half of a UK postcode, positions, codes and anything that looks like a key are left out of all she is told. Words typed
+  to her that may have any of it in them, or a password or an address, are hidden whole (`typed.ts`).
 - **The window** (`popup.ts`). Spotify's pages will not open inside another page, so on the Spotify chapter the app has
   the Pi open its sign-in in a window over the setup: a second Chromium, with no tabs or menu, a DevTools port of its own (9223)
   and a profile that is deleted when it closes, so nobody's sign-in stays on the kiosk. It opens the page a phone is

@@ -20,6 +20,7 @@ import { describeError } from '../http.ts';
 import { hideSecrets } from './page.ts';
 import type { PageView } from './page.ts';
 import { isAppTool, SAY, TOOLS } from './tools.ts';
+import { hideTyped } from './typed.ts';
 
 /** Quick enough to talk to; at low effort it answers in a few seconds. */
 const MODEL = 'claude-sonnet-5-6';
@@ -124,7 +125,7 @@ const safe = (text: string) => hideSecrets(text).replaceAll('<', '&lt;');
 function describeNews({ said, events, check, state }: GuideNews, popup: PageView | null): string {
   const parts: [tag: string, text: string | null][] = [
     ...events.map((event): [string, string] => ['event', event]),
-    ['person', said],
+    ['person', said === null ? null : hideTyped(said)],
     ['check', check],
     ['window', popup && `${popup.title} (${popup.url})\n${popup.text}`],
     ['state', state]
