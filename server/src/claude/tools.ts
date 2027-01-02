@@ -41,7 +41,7 @@ const APP_TOOLS: Record<keyof GuideTools, [description: string, properties?: Pro
           'spotify_email: they type the email they use for Spotify. spotify_email_known: they have told you that it is ' +
           'the one they signed in to the setup page with, so their phone gives it by itself. spotify_code: they type the ' +
           'code Spotify has just sent them. location: they share where the tablet is. Their phone lets them type a ' +
-          'postcode instead once they have said no to sharing, or when it takes long.'
+          'postcode instead.'
       }
     }
   ],

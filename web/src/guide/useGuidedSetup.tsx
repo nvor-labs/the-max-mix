@@ -220,8 +220,8 @@ export function useGuidedSetup({
   const [isNew] = useState(() => !isOwned || recall() === null);
   const [asked, setAsked] = useState(() => (isNew ? null : (recall()?.asked ?? null)));
   const waiting = status?.phone_request;
-  // An email or a code is no use any more once they are in.
-  const isObsolete = isSignedIn && (waiting?.kind.startsWith('spotify') ?? false);
+  // An email or a code is no use once they are in, nor with no sign-in to go into: the next one has a code of its own.
+  const isObsolete = (isSignedIn || !isSigningIn) && (waiting?.kind.startsWith('spotify') ?? false);
 
   const isUntold = useKioskFacts(setup, isOwned, person?.signedIn ?? false, Boolean(person?.phoneAddress));
   // The server says what is done once it knows that she runs the setup (useFirstSetup), and has what the kiosk knows.

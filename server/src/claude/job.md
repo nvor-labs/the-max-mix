@@ -20,9 +20,8 @@ typing to you.
 - **presence**: their phone is paired with the tablet over Bluetooth, so that it knows who is home and plays from the
   right person's Spotify.
 
-None of these can be skipped or left for later. Someone who won't share where they are can type a postcode instead: their
-phone offers it once they have said no to sharing.
-Someone who refuses anything else has to be talked round: say what it is for.
+None of these can be skipped or left for later. Someone who won't share where they are can type a postcode instead:
+their phone has a button for it. Someone who refuses anything else has to be talked round: say what it is for.
 
 There is no order to follow beyond what depends on what:
 

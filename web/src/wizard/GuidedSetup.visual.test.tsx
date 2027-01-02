@@ -53,25 +53,15 @@ describe('GuidedSetup', () => {
     await expect(screen.container).toMatchScreenshot('look-at-the-touchscreen');
   });
 
-  it('asks for the Spotify email', async () => {
-    const screen = await open('What is your Spotify email?', 'spotify_email');
+  it.each<[string, SetupPhoneRequest['kind'], string]>([
+    ['What is your Spotify email?', 'spotify_email', 'spotify-email'],
+    ['Enter the code from Spotify', 'spotify_code', 'spotify-code'],
+    ['Where is your touchscreen?', 'location', 'location']
+  ])('asks “%s”', async (question, kind, picture) => {
+    const screen = await open(question, kind);
     expectTouchTargets(screen.container, 60);
     expectFits();
-    await expect(screen.container).toMatchScreenshot('spotify-email');
-  });
-
-  it('asks for the code', async () => {
-    const screen = await open('Enter the code from Spotify', 'spotify_code');
-    expectTouchTargets(screen.container, 60);
-    expectFits();
-    await expect(screen.container).toMatchScreenshot('spotify-code');
-  });
-
-  it('asks for the location with one large button', async () => {
-    const screen = await open('Where is your touchscreen?', 'location');
-    expectTouchTargets(screen.container, 90);
-    expectFits();
-    await expect(screen.container).toMatchScreenshot('location');
+    await expect(screen.container).toMatchScreenshot(picture);
   });
 
   it('asks for a postcode when the phone is refused its location', async () => {

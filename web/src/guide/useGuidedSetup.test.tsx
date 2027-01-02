@@ -348,6 +348,18 @@ describe('the check, when she goes quiet', () => {
     expect(lastTurn()?.check).toContain('- spotify:');
   });
 
+  it('asks the phone for no code once Spotify’s window is gone, as the next one has another', async () => {
+    withDone(['account']);
+    script = [() => ['Look at your phone.', ['open_spotify_sign_in'], ['ask_phone', { kind: 'spotify_code' }]]];
+    await open();
+    expect(server.status().phone_request?.kind).toBe('spotify_code');
+    await happens({ window: { ...kiosk.window, page: 'closed' } });
+    await wait(EVENTS_MS + 200);
+    expect(server.status().phone_request).toBeUndefined();
+    expect(lastTurn()?.events[0]).toMatch(/^sign_in_failed/);
+    expect(lastTurn()?.state).toContain('Their phone is being asked for: nothing');
+  });
+
   it('goes by what the server says the phone is asked for, not by what it once was', async () => {
     withDone(allBut('location'));
     script = [() => ['Look at your phone.', ['ask_phone', { kind: 'location' }]]];

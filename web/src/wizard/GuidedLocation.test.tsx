@@ -10,7 +10,7 @@ import {
 } from '../../../e2e/fake-wizard';
 import { findPostcode, locationInUs, saveLocation, savePosition } from './api';
 import type { PositionAnswer } from './api';
-import GuidedLocation, { SLOW_MS } from './GuidedLocation';
+import GuidedLocation from './GuidedLocation';
 import { LOCATE_TIMEOUT_MS } from './Location';
 
 vi.mock('./api', () => ({
@@ -64,10 +64,10 @@ afterEach(() => {
 });
 
 describe('where the touchscreen is, in a setup that Claude runs', () => {
-  it('asks for it with one button, which shares where the phone is on a tap and never before', async () => {
+  it('asks for it with one large button, which shares where the phone is on a tap and never before', async () => {
     vi.mocked(savePosition).mockResolvedValue({ kind: 'saved', saved: POSITION_SAVED });
     const onLeft = await open();
-    expect(buttons()).toEqual(['Share my location']);
+    expect(buttons()).toEqual(['Share my location', 'Type my postcode']);
     expect(getCurrentPosition).not.toHaveBeenCalled();
     await share();
     expect(getCurrentPosition.mock.calls[0]?.[2]).toMatchObject({ timeout: LOCATE_TIMEOUT_MS });
@@ -82,8 +82,8 @@ describe('where the touchscreen is, in a setup that Claude runs', () => {
     expect(screen.getByText(NO_POSITION)).toBeInTheDocument();
     expect(buttons()).toEqual(['Use', 'Back']);
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    expect(buttons()).toEqual(['Share my location']);
-    expect(screen.getByRole('button')).toBeEnabled();
+    expect(buttons()).toEqual(['Share my location', 'Type my postcode']);
+    expect(screen.getByRole('button', { name: 'Share my location' })).toBeEnabled();
   });
 
   it('asks for a postcode at once in a browser with no location to give', async () => {
@@ -92,15 +92,11 @@ describe('where the touchscreen is, in a setup that Claude runs', () => {
     expect(buttons()).toEqual(['Use']);
   });
 
-  it('offers to type a postcode once finding the phone takes long, and then drops what is found', async () => {
+  it('has a postcode typed instead at any time, and then drops where the phone is found', async () => {
     getCurrentPosition.mockImplementation(() => {});
     const onLeft = await open();
     await share();
     expect(screen.getByRole('status')).toHaveTextContent('Finding where you are…');
-    await settle(SLOW_MS - 1);
-    expect(buttons()).toEqual(['Share my location']);
-    await settle(1);
-    expect(buttons()).toEqual(['Share my location', 'Type my postcode']);
     fireEvent.click(screen.getByRole('button', { name: 'Type my postcode' }));
     getCurrentPosition.mock.calls[0]?.[0]({ coords: WALWORTH } as GeolocationPosition);
     await settle();
