@@ -8,8 +8,9 @@
 # meantime still finds the cards it names, and those it no longer names go once it is up. It is a pre-release so that it
 # is never the latest release, which stable Pis follow. <commit> is what its tag is put on when it is not there yet.
 # Only the latest release's cards go up. So a promotion whose cards failed and are tried again after a newer one, or
-# after the Pis were rolled back, leaves the flash image as it is. gh reads GH_TOKEN, which may write the repository's
-# contents, and GH_REPO. Run it at the top of the repository.
+# after the Pis were rolled back, leaves the flash image as it is. GitHub can go on naming the release before as the
+# latest for a while after this one is published, so it gets five minutes to catch up. gh reads GH_TOKEN, which may
+# write the repository's contents, and GH_REPO. Run it at the top of the repository.
 set -euo pipefail
 
 if [[ $# -ne 3 ]]; then
@@ -49,6 +50,12 @@ check_latest() {
   fi
 }
 
+for ((waits = 0; waits < 10; waits++)); do
+  if [[ $(scripts/ci/latest-release.sh) == "$stable" ]]; then
+    break
+  fi
+  sleep 30
+done
 check_latest
 if ! gh release view "$channel" > /dev/null 2>&1; then
   gh release create "$channel" --target "$commit" --prerelease --latest=false --title 'Flash image' --notes 'Building'

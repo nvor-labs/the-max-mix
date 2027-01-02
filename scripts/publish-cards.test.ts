@@ -1,6 +1,6 @@
 // @vitest-environment node
-// Runs scripts/ci/publish-cards.sh with stand-ins for gh, which answers as GitHub does and notes what it was asked, and
-// for curl, which asks GitHub for the latest release.
+// Runs scripts/ci/publish-cards.sh with stand-ins for gh, which answers as GitHub does and notes what it was asked, for
+// curl, which asks GitHub for the latest release, and for sleep, which takes no time.
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -20,8 +20,18 @@ const CARD = 'the-max-mix-v1.2.3.img.zst';
 const OLD = ['the-max-mix-v1.2.2.img.zst', 'the-max-mix-v1.2.2-some-screen.img.zst'];
 const DOWNLOADS = 'https://github.com/someone/the-max-mix/releases/download/flash-image';
 
-/** Publishes v1.2.3's cards, with GitHub's latest release at the start, and once a card is up when that is another. */
-function publish({ hasRelease = true, hasToken = true, isUploadFailing = false, now = 'v1.2.3', rollback = '' } = {}) {
+/**
+ * Publishes v1.2.3's cards, with GitHub's latest release at the start, after the first wait and once a card is up, when
+ * those are others.
+ */
+function publish({
+  hasRelease = true,
+  hasToken = true,
+  isUploadFailing = false,
+  now = 'v1.2.3',
+  afterWait = '',
+  rollback = ''
+} = {}) {
   writeFileSync(latest, now);
   const { status, stderr } = spawnSync('/bin/bash', [script, 'v1.2.3', '0123abc', cards], {
     cwd: path.join(import.meta.dirname, '..'),
@@ -31,6 +41,7 @@ function publish({ hasRelease = true, hasToken = true, isUploadFailing = false, 
       GH_REPO: 'someone/the-max-mix',
       ASKED: asked,
       LATEST: latest,
+      AFTER_WAIT: afterWait,
       ROLLBACK: rollback,
       HAS_RELEASE: String(hasRelease),
       FAILING: String(isUploadFailing),
@@ -77,7 +88,9 @@ esac
   const curl = 'printf "https://github.com/someone/the-max-mix/releases/tag/%s" "$(< "$LATEST")"';
   writeFileSync(path.join(bin, 'curl'), `#!/usr/bin/env bash\n${curl}\n`);
   writeFileSync(path.join(bin, 'timeout'), '#!/usr/bin/env bash\nshift 2\nexec "$@"\n');
-  for (const name of ['gh', 'curl', 'timeout']) {
+  const sleep = 'if [[ -n $AFTER_WAIT ]]; then printf %s "$AFTER_WAIT" > "$LATEST"; fi';
+  writeFileSync(path.join(bin, 'sleep'), `#!/usr/bin/env bash\n${sleep}\n`);
+  for (const name of ['gh', 'curl', 'timeout', 'sleep']) {
     chmodSync(path.join(bin, name), 0o755);
   }
 });
@@ -131,6 +144,13 @@ describe('publish-cards', () => {
     expect(status).not.toBe(0);
     expect(stderr).toContain(`The latest release is ${now}, not v1.2.3`);
     expect(calls()).toEqual([]);
+  });
+
+  it('waits for GitHub to name the release that was just published', () => {
+    const { status, stderr } = publish({ now: 'v1.2.2', afterWait: 'v1.2.3' });
+    expect(stderr).toBe('');
+    expect(status).toBe(0);
+    at(`release upload flash-image ${LIST} --clobber`);
   });
 
   it('leaves the list and the old cards when the Pis are rolled back while the card goes up', () => {
