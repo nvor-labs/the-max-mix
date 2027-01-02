@@ -121,29 +121,30 @@ signature made for another site is refused here.
 
 ### What runs on it
 
-[.gitlab-ci.yml](../../.gitlab-ci.yml) rehearses the Release and Promote workflows beside GitHub, which stays the only one
-that publishes: a beta tag builds the same release here with a throwaway key and compares it with GitHub's, and a
-pipeline started by hand with the variable `BETA` tries a beta release's promotion. Nothing there writes to GitHub.
+[.gitlab-ci.yml](../../.gitlab-ci.yml) makes the beta releases: a beta tag pushed to GitHub, which the mirror brings
+here, is built, signed and published on GitHub, where the Pis and countdown-server read releases. Stable releases are
+still made on GitHub, by `promote.yml`. A pipeline started by hand builds a branch or a tag as a check, or with the
+variable `BETA` tries a beta release's promotion, and publishes nothing.
 
-One job reads a secret. On a protected tag `v*`, `signed` builds the bundle once more with the real signing key and
-checks it against the keyring the Pis have; the bundle stays on the runner. The key comes from OpenBao, which lets the job
-in on its GitLab id token as the role `gitlab-the-max-mix` (cloud-stack's `openbao/roles.json`), so GitLab holds no
-secret. OpenBao does not see whether the commit was signed: that is this runner's check, before any job starts.
+Two jobs read a secret, both on a protected tag `v*` only. `signed` builds the bundle with the real signing key and
+checks it against the keyring the Pis have. `publish` then puts the release on GitHub
+(`scripts/ci/publish-release.sh`): the bundle and the app, the wizard with its signature, and last `bundle.txt` and the
+beta channel, so no Pi and no phone sees half a release. Both secrets come from OpenBao, which lets a job in on its
+GitLab id token as the role `gitlab-the-max-mix` (cloud-stack's `openbao/roles.json`), so GitLab holds no secret.
+OpenBao does not see whether the commit was signed: that is this runner's check, before any job starts.
 
 On such a tag the `wizard` job also signs the phone's wizard as itself, with [Sigstore](https://www.sigstore.dev/) and
 no key (`scripts/ci/sign-wizard.sh`): the signature says that this project's pipeline built those bytes for that tag.
 Sigstore's log is public and permanent, and each signature adds the project's path, the tag, the commit and the job's
-address to it.
+address to it. It goes on the release as `wizard-<tag>.tar.gz.sigstore.json`, and countdown-server checks it before it
+serves the wizard to a phone.
 
-The `publish-signature` job then puts that signature on GitHub's release of the tag, as
-`wizard-<tag>.tar.gz.sigstore.json`, once the release is complete and its wizard is byte for byte the one signed here.
-countdown-server looks for it when GitHub's attestation of a wizard does not hold up. The job reads a GitHub token from
-OpenBao (`the-max-mix/github-release`, key `token`), which the same role may read: a fine-grained token for this
-repository alone, with read and write access to its contents. Such a token could also delete a release or replace its
-files, though not make a bundle the Pis would install, which takes the signing key.
+`publish` reads a GitHub token (`the-max-mix/github-release`, key `token`): a fine-grained token for this repository
+alone, with read and write access to its contents. Such a token could also delete a release or replace its files,
+though not make a bundle the Pis would install, which takes the signing key.
 
-The runner takes four jobs at once, so a release's web app, wizard and base layer build side by side, and the job that
-only waits for GitHub's release holds none of them up. Each job's
+The runner takes four jobs at once, so a release's web app, wizard and base layer build side by side, and a job that
+only uploads holds none of them up. Each job's
 processes are in a systemd scope of their own, which ends with the job, and each has its own checkout. What the jobs keep
 between pipelines is in `/var/cache/the-max-mix`: the base layers, Node.js, and a folder for each pipeline under way, where
 its jobs hand each other the bundle and the cards.

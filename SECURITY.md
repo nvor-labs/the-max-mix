@@ -41,7 +41,7 @@ THE MAX MIX is a client-only app: static files that run in the browser. The kios
   read it, with their GitHub OIDC token. The bundle built on each merge to `main` and on pull requests is a check: it is
   signed with a throwaway key and published nowhere. Whoever can push a `v*` tag or run the Promote workflow can have a
   signed bundle built and so change what runs on the Pis that follow that channel, so protect the repository and its tag
-  rules. The Release workflow refuses a tag that is not on `main`. The `kiosk` user has no password, no `sudo` and no
+  rules. The release pipeline refuses a tag that is not on `main`, and its runner one that no trusted key signed. The `kiosk` user has no password, no `sudo` and no
   SSH; Chromium keeps its sandbox enabled. The `nikolai` account has no password either: SSH lets it in by key only (the
   keys set in Raspberry Pi Imager when the card was flashed; the image has none of its own), and it has `sudo`. wayvnc
   is in the image, and its package's own service, which listens on every network, is masked. wayvnc shows the screen

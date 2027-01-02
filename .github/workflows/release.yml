@@ -3,7 +3,13 @@ name: Release
 # Shown on the GitHub dashboard among the running releases.
 # dashboard: release
 
-# Beta releases happen here, and stable releases only in promote.yml, from a beta release. Push a beta tag from main
+# A ROLLBACK ONLY, run by hand: see "Run it by hand" below. A beta tag is released by GitLab's pipeline
+# (.gitlab-ci.yml, scripts/ci/publish-release.sh), which publishes the same files in the same order, and a tag no
+# longer starts this workflow. What follows describes the release as it was made here, and the jobs for a pushed tag
+# are still below, unused, so that putting the trigger back (on: push: tags: ['v*']) is all it takes to release from
+# GitHub again.
+#
+# Beta releases happened here, and stable releases only in promote.yml, from a beta release. Push a beta tag from main
 # (git tag v1.2.3-beta && git push origin v1.2.3-beta; a second beta of the same version is v1.2.3-beta.2) to build the
 # Pis' signed A/B update bundle (bundle.yml), which carries the web app with the dev config (countdown.build), and
 # publish it as a pre-release for the tag (notes generated from the merged pull requests). The bundle job uploads the
@@ -24,8 +30,6 @@ name: Release
 # The bundle's signing key comes from OpenBao, which the bundle job logs in to with the runner's GitHub identity
 # (id-token, bundle.yml).
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
     inputs:
       tag:

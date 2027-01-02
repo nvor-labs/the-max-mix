@@ -123,9 +123,13 @@ idle() {
 }
 
 # From GitLab's own apt repository, whose key apt checks each package list against.
-# What GitLab's pipeline uses beyond the image build: cosign, with which a job signs as itself (scripts/ci/sign-wizard.sh).
+# What GitLab's pipeline uses beyond the image build: cosign, with which a job signs as itself
+# (scripts/ci/sign-wizard.sh), and gh, with which it publishes a release (scripts/ci/publish-release.sh).
 gitlab_tools() {
-  command -v cosign > /dev/null || DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends cosign
+  local tool
+  for tool in cosign gh; do
+    command -v "$tool" > /dev/null || DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends "$tool"
+  done
 }
 
 install_gitlab() {
@@ -142,8 +146,7 @@ install_gitlab() {
 }
 
 # How many jobs run at once: a release's web app, wizard and base layer build side by side (.gitlab-ci.yml), each in its
-# own scope (gitlab-job.sh), and one more, for the job that only waits for GitHub's release (publish-signature): with
-# three, it kept a job that builds waiting. Until the runner is registered there is no config.toml to set it in.
+# own scope (gitlab-job.sh), and one more, so that a job which only waits or uploads keeps none that builds waiting. Until the runner is registered there is no config.toml to set it in.
 JOBS_AT_ONCE=4
 jobs_at_once() {
   local config=/etc/gitlab-runner/config.toml
@@ -257,6 +260,7 @@ check() {
     expect 'a commit signed by someone else is refused' stranger_refused
     expect "a job's processes end with the job" job_scope
     expect 'cosign is there, to sign with' cosign version
+    expect 'gh is there, to publish a release with' gh --version
   fi
   if ((failed)); then
     echo 'Not ready: do not register this machine.' >&2

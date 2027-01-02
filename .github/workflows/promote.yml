@@ -145,7 +145,7 @@ jobs:
           mkdir "$RUNNER_TEMP/wizard"
           gh release download "$BETA" --pattern "wizard-$BETA.tar.gz" --output "$RUNNER_TEMP/wizard/wizard-$STABLE.tar.gz"
           # cspell:ignore sigstore
-          # The signature GitLab's pipeline made of the same bytes (scripts/ci/publish-signature.sh), where the beta
+          # The signature GitLab's pipeline made of the same bytes (scripts/ci/publish-release.sh), where the beta
           # has one: it names the archive by its digest too, so it goes along under the stable tag's name.
           names=$(gh release view "$BETA" --json assets --jq '.assets[].name')
           if grep -qx "wizard-$BETA.tar.gz.sigstore.json" <<< "$names"; then

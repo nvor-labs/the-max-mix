@@ -2,21 +2,21 @@
 # GitHub, and its jobs go to the runner on the Mac mini (scripts/mac-runner/README.md), which takes only commits that a
 # trusted key signed, or a tag on them.
 #
-# For now they are a rehearsal beside GitHub's Release and Promote workflows, which stay the ones that release.
-# The bundles are signed with a throwaway key, as image.yml's check build is, and never leave the runner. Two jobs
-# read a secret from OpenBao, both on a protected tag only: signed signs the bundle once more with the real key and
-# checks it against the Pis' keyring, and publish-signature puts the wizard's signature on GitHub's release, the one
-# thing these pipelines write to GitHub.
+# A beta tag's pipeline is the beta release: it builds the Pis' bundle and the phone's wizard, signs them and publishes
+# them on GitHub, where the Pis and countdown-server read releases. Stable releases are still made on GitHub, by
+# promote.yml, from a beta release. Two jobs read a secret from OpenBao, both on a protected tag only: signed signs
+# the bundle with the real key and checks it against the Pis' keyring, and publish has the token that writes the
+# release. Every other bundle here is signed with a throwaway key, as image.yml's check build is, and never leaves
+# the runner.
 #
-#   - A beta tag (v1.2.3-beta, which release.yml releases on GitHub) builds the same release here
-#     (.gitlab/ci/release.yml) and compares the two.
-#   - Build > Pipelines > New pipeline on a branch builds that branch the same way, as a check.
+#   - A beta tag (v1.2.3-beta) pushed to GitHub, which the mirror brings here, is released (.gitlab/ci/release.yml).
+#   - Build > Pipelines > New pipeline on a branch or a tag builds it the same way, as a check, and publishes nothing.
 #   - New pipeline with the variable BETA set to a beta release (v1.2.3-beta) tries its promotion
-#     (.gitlab/ci/promote.yml): the stable bundle and the cards, from the bundle GitHub published.
+#     (.gitlab/ci/promote.yml): the stable bundle and the cards, from the released bundle, published nowhere.
 #
 # The runner keeps its disk, and the jobs are laid out for that:
 #   - the base layer, Node.js and the build tools stay on it between pipelines (/var/cache/the-max-mix);
-#   - jobs that do not need each other run side by side (needs:), three at a time;
+#   - jobs that do not need each other run side by side (needs:), four at a time;
 #   - what is too big to send to GitLab and back, the bundle and the cards, stays in the pipeline's folder on the disk
 #     ($WORK), where every later job reads it. GitLab's artifacts carry only the small files.
 workflow:
@@ -32,7 +32,7 @@ include:
     rules:
       - if: $BETA
 
-stages: [prepare, build, bundle, check, compare, cleanup]
+stages: [prepare, build, bundle, check, publish, cleanup]
 
 variables:
   BETA:
