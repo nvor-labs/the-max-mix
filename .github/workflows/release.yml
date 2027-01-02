@@ -15,7 +15,8 @@ name: Release
 # The release also carries the phone's half of the setup wizard (web/src/wizard) as wizard-<tag>.tar.gz, with a GitHub
 # artifact attestation that this workflow built it: countdown-server downloads it for a kiosk that runs the release,
 # checks the attestation, and serves it to the owner's phone. It goes up before bundle.txt, so no Pi runs a release
-# whose wizard is not there yet.
+# whose wizard is not there yet. GitLab's pipeline builds the same archive, signs it as itself and puts that signature
+# on the release too, which countdown-server takes where there is no attestation (the variable ATTEST_WIZARD, below).
 #
 # Run it by hand with an existing tag to make that release current again, which rolls the Pis back (or forward) to its
 # bundle at their next update: a beta tag points the beta channel at it, a stable tag marks it as the latest release,
@@ -130,7 +131,11 @@ jobs:
         run: npm run build:wizard
       - name: Pack the wizard
         run: scripts/pack-wizard.sh web/dist-wizard "$ARCHIVE"
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      # Left out when the repository's variable ATTEST_WIZARD is false: the wizard is then taken only on the signature
+      # that GitLab's pipeline makes of the same bytes and puts on the release (.gitlab/ci/release.yml), a few minutes
+      # after bundle.txt. A phone that asks in between is told the wizard failed, and can try again (countdown-server).
+      - if: vars.ATTEST_WIZARD != 'false'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ env.ARCHIVE }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

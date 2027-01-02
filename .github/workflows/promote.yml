@@ -10,7 +10,8 @@ name: Promote
 #   2. the GitHub release v1.2.3, the latest one, with notes since the previous stable release. It starts as a draft,
 #      which no Pi and no download link can see, and is published once it holds everything: the beta's wizard for the
 #      owner's phone (wizard-v1.2.3-beta.tar.gz, release.yml), byte for byte under the stable tag's name
-#      (wizard-v1.2.3.tar.gz), so the beta's attestation, which names it by its digest, still verifies it; the bundle
+#      (wizard-v1.2.3.tar.gz), so the beta's attestation, which names it by its digest, still verifies it, as
+#      does the signature GitLab's pipeline made of it, which is enough where there is no attestation; the bundle
 #      and the app; and bundle.txt, which names the bundle. Stable Pis read releases/latest/download/bundle.txt
 #      (server/src/image-update.ts), so they see the release only once it is all there;
 #   3. the flash image for Raspberry Pi Imager, so a freshly flashed card starts from it: the stable bundle's slot images,
@@ -58,7 +59,7 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: write # the stable tag and release, and the flash-image pre-release
-      attestations: read # the beta's wizard is checked against its attestation
+      attestations: read # the beta's wizard is checked against its attestation, where it has one
       id-token: write # GitHub's OIDC token, to log in to OpenBao
     steps:
       # First, and before the checkout: it needs nothing from the repository. STABLE is for the steps below.
@@ -131,6 +132,8 @@ jobs:
       # archive under the stable tag's name, unchanged, and checked here as the server checks it (built by release.yml
       # in this repository), before anything is published. A beta from before releases carried a wizard has none, and
       # neither does its stable release: such a kiosk names no release the server would look for.
+      # For the signature of GitLab's pipeline, below.
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Download the beta's wizard
         env:
           GH_TOKEN: ${{ github.token }}
@@ -141,8 +144,6 @@ jobs:
           fi
           mkdir "$RUNNER_TEMP/wizard"
           gh release download "$BETA" --pattern "wizard-$BETA.tar.gz" --output "$RUNNER_TEMP/wizard/wizard-$STABLE.tar.gz"
-          gh attestation verify "$RUNNER_TEMP/wizard/wizard-$STABLE.tar.gz" --repo "$GH_REPO" \
-            --signer-workflow "$GH_REPO/.github/workflows/release.yml"
           # cspell:ignore sigstore
           # The signature GitLab's pipeline made of the same bytes (scripts/ci/publish-signature.sh), where the beta
           # has one: it names the archive by its digest too, so it goes along under the stable tag's name.
@@ -150,6 +151,18 @@ jobs:
           if grep -qx "wizard-$BETA.tar.gz.sigstore.json" <<< "$names"; then
             gh release download "$BETA" --pattern "wizard-$BETA.tar.gz.sigstore.json" \
               --output "$RUNNER_TEMP/wizard/wizard-$STABLE.tar.gz.sigstore.json"
+          fi
+          # One of the two has to hold up, as for countdown-server: GitHub's attestation, or GitLab's signature.
+          if gh attestation verify "$RUNNER_TEMP/wizard/wizard-$STABLE.tar.gz" --repo "$GH_REPO" \
+            --signer-workflow "$GH_REPO/.github/workflows/release.yml"; then
+            echo "The wizard has release.yml's attestation."
+          elif [[ -f $RUNNER_TEMP/wizard/wizard-$STABLE.tar.gz.sigstore.json ]]; then
+            scripts/ci/verify-wizard-signature.sh "$RUNNER_TEMP/wizard/wizard-$STABLE.tar.gz" \
+              "$RUNNER_TEMP/wizard/wizard-$STABLE.tar.gz.sigstore.json"
+            echo "The wizard has the signature of GitLab's pipeline."
+          else
+            echo "::error::$BETA's wizard has neither release.yml's attestation nor the signature of GitLab's pipeline."
+            exit 1
           fi
       # The same key and secrets map as bundle.yml's.
       - name: Fetch the signing key from OpenBao

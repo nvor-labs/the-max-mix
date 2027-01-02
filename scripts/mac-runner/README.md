@@ -142,7 +142,8 @@ OpenBao (`the-max-mix/github-release`, key `token`), which the same role may rea
 repository alone, with read and write access to its contents. Such a token could also delete a release or replace its
 files, though not make a bundle the Pis would install, which takes the signing key.
 
-The runner takes three jobs at once, so a release's web app, wizard and base layer build side by side. Each job's
+The runner takes four jobs at once, so a release's web app, wizard and base layer build side by side, and the job that
+only waits for GitHub's release holds none of them up. Each job's
 processes are in a systemd scope of their own, which ends with the job, and each has its own checkout. What the jobs keep
 between pipelines is in `/var/cache/the-max-mix`: the base layers, Node.js, and a folder for each pipeline under way, where
 its jobs hand each other the bundle and the cards.
