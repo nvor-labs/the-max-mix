@@ -7,12 +7,9 @@ import { codeOf, LOCATE_MAXIMUM_AGE_MS, LOCATE_TIMEOUT_MS, PROBLEMS, TypePostcod
 import type { TypePage } from './Location';
 import { Waiting } from './parts';
 
-/** How long finding the phone may take before its owner is offered to type their postcode instead. */
-export const SLOW_MS = 5000;
-
 /**
  * Where the touchscreen is, for a setup that Claude runs: one button, which shares where this phone is on a tap, never
- * before. They type their postcode when the browser won't say where it is, takes long, or no postcode is near. It can't
+ * before. They can type their postcode instead, and do when the browser won't say where it is or none is near. It can't
  * be left for later, and the stops near it are for the touchscreen to ask about. `onLeft` says what was saved.
  */
 export default function GuidedLocation({
@@ -31,7 +28,6 @@ export default function GuidedLocation({
   const [page, setPage] = useState<Page>(canShare ? { name: 'share' } : { name: 'type', typed: '', phone: null });
   const [isUs, setIsUs] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
-  const [isSlow, setIsSlow] = useState(false);
   // Which tap of the button is the one still wanted: typing the postcode instead wants none.
   const shareRef = useRef(0);
 
@@ -44,14 +40,6 @@ export default function GuidedLocation({
       isCurrent = false;
     };
   }, [deviceId]);
-  useEffect(() => {
-    if (!isSharing) return;
-    const timer = setTimeout(() => setIsSlow(true), SLOW_MS);
-    return () => {
-      clearTimeout(timer);
-      setIsSlow(false);
-    };
-  }, [isSharing]);
 
   const type = (why: Partial<TypePage> = {}, phone: BikePosition | null = null) => {
     shareRef.current += 1;
@@ -130,11 +118,9 @@ export default function GuidedLocation({
               {t('wizard.locating')}
             </p>
           )}
-          {isSlow && (
-            <button type="button" className="button is-quiet" onClick={() => type()}>
-              {t('wizard.type_code', { code: codeOf(isUs) })}
-            </button>
-          )}
+          <button type="button" className="button is-quiet" onClick={() => type()}>
+            {t('wizard.type_code', { code: codeOf(isUs) })}
+          </button>
         </>
       );
     }

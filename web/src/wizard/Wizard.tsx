@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import type { SetupStatus } from 'countdown-api';
 import OpenBluetooth from '../components/setup/OpenBluetooth';
 import PickInSpotify from '../components/setup/PickInSpotify';
+import { LanguageContext } from '../i18n/language';
 import type { StringId } from '../i18n/strings';
 import { useT } from '../i18n/translate';
 import { spotifySignIn } from './api';
@@ -298,14 +299,17 @@ function Setup({ deviceId, onGuided }: Readonly<{ deviceId: string; onGuided: (i
 
 /**
  * The phone's half of a touchscreen's setup, or with `step` (the address's `step`) `soloist_key` its key step alone and
- * `location` its location step alone. A setup that Claude runs has pages of its own (GuidedSetup), picked here.
+ * `location` its location step alone. A setup that Claude runs has pages of its own (GuidedSetup), picked here, in
+ * English whatever the phone's language is, as she speaks nothing else.
  */
 export default function Wizard({ deviceId, step }: Readonly<{ deviceId: string; step?: string | null }>) {
   const [isGuided, setIsGuided] = useState(false);
   if (step === 'soloist_key') return <KeyAlone deviceId={deviceId} />;
   if (step === 'location') return <LocationAlone deviceId={deviceId} />;
   return isGuided ? (
-    <GuidedSetup deviceId={deviceId} onGuided={setIsGuided} />
+    <LanguageContext value="en">
+      <GuidedSetup deviceId={deviceId} onGuided={setIsGuided} />
+    </LanguageContext>
   ) : (
     <Setup deviceId={deviceId} onGuided={setIsGuided} />
   );

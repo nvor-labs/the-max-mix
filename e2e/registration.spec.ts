@@ -458,7 +458,7 @@ test.describe('A new kiosk’s first-time setup', { tag: '@registration' }, () =
         // Much too early.
         [/phone_answered\(location\)/, speaks('All done!', [], [['finish_setup']])],
         [/^Said\.\nNot finished\..*\n- spotify/, speaks('How do you get about?', ['Tube', 'Bus'])],
-        [/my code is \[hidden\]/, speaks('Not to me. How do you get about?', ['Tube', 'Bus'])],
+        [/<person>\n\[They typed something/, speaks('Not to me. How do you get about?', ['Tube', 'Bus'])],
         [/<person>\nTube/, speaks('Let me look.', [], [['list_stops']])],
         [/The screen started again before this was done/, speaks('Where was I.', [], [['list_stops']])],
         [/1: Kennington/, speaks('Kennington?', ['Kennington', 'Neither'])],

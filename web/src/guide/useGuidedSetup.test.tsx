@@ -91,6 +91,8 @@ let server = followSetup(() => hasKey);
 
 /** What Claude does in each turn, in order; after the last, nothing but a word. */
 let script: ((news: GuideNews) => [say: string | null, ...tools: Wanted[]] | null)[] = [];
+/** The answers to tap that go with whatever she says. */
+let chips: string[] = [];
 type Wanted = { [Name in keyof GuideTools]: [name: Name, input?: GuideTools[Name]] }[keyof GuideTools];
 /** What she was told in each turn, with whether it began a new conversation. */
 let turns: (GuideNews & { start: boolean })[] = [];
@@ -106,7 +108,7 @@ const fetchMock = vi.fn<(url: string, init: { body: string }) => Promise<Respons
   const [say, ...tools] = said;
   const reply: GuideReply = {
     say,
-    chips: [],
+    chips,
     tools: tools.map(([name, input = {}]) => ({ id: `call_${name}`, name, input }) as ToolCall)
   };
   return Response.json(reply);
@@ -166,6 +168,7 @@ beforeEach(() => {
   isServerUp = true;
   server = followSetup(() => hasKey);
   script = [];
+  chips = [];
   turns = [];
   guided = undefined;
   vi.mocked(setupStatus).mockImplementation(() => Promise.resolve(isServerUp ? server.status() : null));
@@ -312,6 +315,11 @@ describe('the check, when she goes quiet', () => {
     await open();
     await wait(QUIET_MS);
     expect(lastTurn()?.check).toBe('Nothing. Finish the setup (finish_setup).');
+    script = [() => ['Right.', ['finish_setup']]];
+    they('Well?');
+    await wait(SOLOIST_ANSWER_MS);
+    expect(resultsOf(lastTurn())).toContain('The setup is finished.');
+    expect(lastTurn()?.state).not.toContain('finish_setup');
   });
 
   it.each<[string, Wanted]>([
@@ -324,6 +332,32 @@ describe('the check, when she goes quiet', () => {
     await open();
     await wait(QUIET_MS * 10);
     expect(turns).toHaveLength(1);
+  });
+
+  it('has her look at Spotify’s window again when it only waits, as with a code that it would not have', async () => {
+    withDone(['account']);
+    await happens({ window: { ...kiosk.window, page: 'https://accounts.spotify.com/code Code', isCodeWanted: true } });
+    script = [() => ['Look at your phone.', ['open_spotify_sign_in'], ['ask_phone', { kind: 'spotify_code' }]]];
+    await open();
+    await wait(QUIET_MS * 3);
+    expect(turns.some(({ check }) => check !== null)).toBe(false);
+    server.phone.leaves('code');
+    await wait(3000);
+    expect(lastTurn()?.events).toEqual(['phone_answered(spotify_code)']);
+    await wait(QUIET_MS);
+    expect(lastTurn()?.check).toContain('- spotify:');
+  });
+
+  it('asks the phone for no code once Spotify’s window is gone, as the next one has another', async () => {
+    withDone(['account']);
+    script = [() => ['Look at your phone.', ['open_spotify_sign_in'], ['ask_phone', { kind: 'spotify_code' }]]];
+    await open();
+    expect(server.status().phone_request?.kind).toBe('spotify_code');
+    await happens({ window: { ...kiosk.window, page: 'closed' } });
+    await wait(EVENTS_MS + 200);
+    expect(server.status().phone_request).toBeUndefined();
+    expect(lastTurn()?.events[0]).toMatch(/^sign_in_failed/);
+    expect(lastTurn()?.state).toContain('Their phone is being asked for: nothing');
   });
 
   it('goes by what the server says the phone is asked for, not by what it once was', async () => {
@@ -401,6 +435,8 @@ describe('a page that loads again half-way', () => {
     });
     // She isn't asked before the server has it: she would be told that nobody is signed in.
     expect(turns[2]?.state).toContain('Done: account, spotify\n');
+    // A page with nobody signed in closes a window left over from before; now the key is read in it.
+    expect(closeWindow).toHaveBeenCalledTimes(2);
     third.unmount();
     await open();
     expect(lastTurn()).toMatchObject({ start: false, events: [], said: null });
@@ -439,6 +475,8 @@ describe('what she is told', () => {
 
   it('has the phones by a number and a name, asks about them once, and pairs the one she says', async () => {
     withDone(allBut('presence'));
+    // The first ones can't wait for an answer, and those after them do.
+    chips = ['Yes', 'No'];
     const pick = vi.fn();
     script = [
       () => ['Open Bluetooth.', ['look_for_phone']],
@@ -453,12 +491,20 @@ describe('what she is told', () => {
     await happens({ pairing: { ...kiosk.pairing, pick, pairing: { state: 'scanning', secondsLeft: 100, nearby } } });
     await wait(5000);
     expect(turns[1]?.events).toEqual(['phones_heard(1: TV, 2: Max’s iPhone)']);
+    const more = [...nearby, { address: 'AA:BB:CC:DD:EE:00', name: 'Pixel' }];
+    await happens({
+      pairing: { ...kiosk.pairing, pairing: { state: 'scanning', secondsLeft: 90, nearby: more } }
+    });
+    await wait(5000);
+    expect(turns).toHaveLength(2);
     they('Yes');
     await wait(100);
     expect(pick).toHaveBeenCalledExactlyOnceWith(ADDRESS, 'Max’s iPhone');
     await happens({ pairing: { ...kiosk.pairing, error: 'The phone did not pair.' } });
     await wait(EVENTS_MS);
-    expect(lastTurn()?.events).toEqual(['pairing_failed(The phone did not pair.)']);
+    expect(lastTurn()?.events).toEqual([
+      'pairing_failed(The phone did not pair. Heard: 1: TV, 2: Max’s iPhone, 3: Pixel)'
+    ]);
     expect(JSON.stringify(turns)).not.toMatch(/1C:3C|AA:BB/);
   });
 

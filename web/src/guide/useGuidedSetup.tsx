@@ -5,7 +5,6 @@ import { BRAND_NAME } from '../brand';
 import { loadDeviceConfig } from '../countdown/config';
 import { tellSoloistPerson } from '../countdown/soloist';
 import type { SetupFollowing } from '../hooks/useSetupStatus';
-import { useLanguage } from '../i18n/language';
 import { peopleOnKiosk } from '../spotify/auth';
 import type { PersonOnKiosk } from '../spotify/auth';
 import { closeWindow } from '../utils/kioskWindow';
@@ -22,6 +21,8 @@ import type { GuideTalk } from './useGuideTalk';
 
 /** How long the server has to say where the setup stands before Claude is asked all the same, and so found missing. */
 const STATUS_WAIT_MS = 15_000;
+/** How often the kiosk's player is started while it waits to be picked: the service may have started again without it. */
+const PLAYER_AGAIN_MS = 20_000;
 
 const activePerson = () => peopleOnKiosk().find(person => person.active);
 
@@ -183,7 +184,6 @@ export function useGuidedSetup({
   setup: SetupFollowing;
   reload: () => void;
 }): GuidedSetupState {
-  const language = useLanguage();
   const { status, report } = setup;
   const [active, setActive] = useState(activePerson);
   // Spotify can refuse an account that it still gives a token for.
@@ -220,8 +220,8 @@ export function useGuidedSetup({
   const [isNew] = useState(() => !isOwned || recall() === null);
   const [asked, setAsked] = useState(() => (isNew ? null : (recall()?.asked ?? null)));
   const waiting = status?.phone_request;
-  // An email or a code is no use any more once they are in.
-  const isObsolete = isSignedIn && (waiting?.kind.startsWith('spotify') ?? false);
+  // An email or a code is no use once they are in, nor with no sign-in to go into: the next one has a code of its own.
+  const isObsolete = (isSignedIn || !isSigningIn) && (waiting?.kind.startsWith('spotify') ?? false);
 
   const isUntold = useKioskFacts(setup, isOwned, person?.signedIn ?? false, Boolean(person?.phoneAddress));
   // The server says what is done once it knows that she runs the setup (useFirstSetup), and has what the kiosk knows.
@@ -232,7 +232,12 @@ export function useGuidedSetup({
     return () => clearTimeout(timer);
   }, []);
 
-  const isUnderway = open !== 'nothing' || isGettingKey || (waiting !== undefined && !isObsolete);
+  const isPhoneAsked = waiting !== undefined && !isObsolete;
+  // Spotify's sign-in goes on by what their phone is asked for. With nothing asked it waits for her, as it does when it
+  // would not have the email or the code, which it may say long after she heard that it was given.
+  const isShownForThem = open !== 'nothing' && open !== 'sign_in';
+  const isUnderway = isShownForThem || isGettingKey || isPhoneAsked;
+  const isWindowOpen = isSigningIn || isKeyShown;
   const { talk, say, tell, retry } = useGuideTalk({
     isReady: isKnown || hasWaited,
     isNew,
@@ -241,10 +246,10 @@ export function useGuidedSetup({
         done,
         asked: isObsolete ? undefined : waiting?.kind,
         isPhoneHere: recall()?.isPhoneHere ?? false,
+        isFinished: open === 'complete',
         open: describeOpen(open, isCodeWanted, isKeyShown),
         underway: describeUnderway(isGettingKey ? keySearch : null, phoneSearch, isPairingUnfinished),
-        person,
-        language
+        person
       }),
     run: call =>
       runTool(
@@ -253,6 +258,7 @@ export function useGuidedSetup({
           person,
           done,
           open: () => shownRef.current,
+          asked: isObsolete ? undefined : waiting?.kind,
           isCodeWanted,
           isReadingKey: isGettingKey,
           isKeyShown,
@@ -281,7 +287,8 @@ export function useGuidedSetup({
         },
         call
       ),
-    missing: isUnderway ? null : describeMissing(missingParts(done)) || 'Nothing. Finish the setup (finish_setup).'
+    missing: isUnderway ? null : describeMissing(missingParts(done)) || 'Nothing. Finish the setup (finish_setup).',
+    isWindowOpen
   });
 
   const onAnswered = useCallback(() => {
@@ -300,6 +307,13 @@ export function useGuidedSetup({
     if (isObsolete) void report({ phone_request: null });
   }, [isObsolete, report]);
 
+  // A sign-in that the page's reload broke off leaves its window over the screen, where nothing follows it any more.
+  // The kiosk's own word, as the server's isn't there yet: signed in, the window is needed for the key.
+  const [isSignInLeft] = useState(!person?.signedIn);
+  useEffect(() => {
+    if (isSignInLeft) void closeWindow();
+  }, [isSignInLeft]);
+
   // The sign-in left its window open for the key to be read in, which nothing closes when there is a key already.
   const isPastWindow = isSignedIn && hasKey;
   useEffect(() => {
@@ -309,7 +323,10 @@ export function useGuidedSetup({
   // With its key the kiosk's player starts, and signs in once they have picked the kiosk in Spotify.
   const isWaitingForPick = isOwned && isSignedIn && hasKey && !isPicked;
   useEffect(() => {
-    if (isWaitingForPick) void tellSoloistPerson();
+    if (!isWaitingForPick) return;
+    void tellSoloistPerson();
+    const timer = setInterval(() => void tellSoloistPerson(), PLAYER_AGAIN_MS);
+    return () => clearInterval(timer);
   }, [isWaitingForPick]);
 
   // The place they gave, for the tablet to open with.
@@ -317,7 +334,6 @@ export function useGuidedSetup({
     if (hasLocation) void loadDeviceConfig();
   }, [hasLocation]);
 
-  const canTellPhones = talk.phase === 'idle' && talk.chips.length === 0;
   const running = (
     <>
       {isSigningIn && <SignInRunner tell={tell} onCodeWanted={setIsCodeWanted} onSignedIn={reload} onEnded={close} />}
@@ -325,7 +341,8 @@ export function useGuidedSetup({
       {open === 'phones' && person && (
         <PhoneRunner
           spotifyId={person.spotifyId}
-          canTell={canTellPhones}
+          isHerTurnOver={talk.phase === 'idle'}
+          isAsking={talk.chips.length > 0}
           tell={tell}
           onChange={setPhoneSearch}
           onEnded={() => {
@@ -344,7 +361,7 @@ export function useGuidedSetup({
     say,
     retry,
     open,
-    isWindowOpen: isSigningIn || isKeyShown,
+    isWindowOpen,
     isCodeWanted,
     phoneSearch,
     missing: PARTS.filter(part => !done.includes(part)),

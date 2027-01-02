@@ -1,0 +1,48 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest';
+import { hideTyped } from './typed.ts';
+
+describe('hideTyped', () => {
+  it.each([
+    [
+      'an email',
+      ['max.power@example.com', 'max.power @ example.com', 'max at example dot com', 'max (at) example.com']
+    ],
+    [
+      'a code',
+      [
+        'it is 604318',
+        '604, 318',
+        '604 - 318',
+        '6043 18',
+        '604/318',
+        '604–318',
+        '6 0 4 3 1 8',
+        'six oh four, three one 8'
+      ]
+    ],
+    ['a postcode', ['se172pu', 'SE17 2PU', 'SE 17 2PU', 'SE17, 2PU', 'SE17 2 PU', 'SE17.2PU', 'n1c-4ag', 'GIR 0AA']],
+    ['a position', ['51.48471, -0.09192', '51,48471 -0,09192', '51°29′05″N', '9C3XFWM5+VF']],
+    ['a link', ['https://maps.app.goo.gl/x', 'maps.app.goo.gl/AbCd']],
+    ['an address', ['I live at 12 Westmoreland Road', 'Flat 4, 12b Old Kent Rd']],
+    ['a key', ['spak_Q7vZk2', 'spak_Q7vZk2 mR9xT4bN8', 'Q7vZk2mR9xT4bN8wLc3J']],
+    ['a password', ['my password is hunter', 'PIN: 1234']]
+  ])('hides all of what has %s in it, however it is written', (_, typed) => {
+    for (const words of typed) expect(hideTyped(words), words).toMatch(/^\[They typed something/);
+  });
+
+  it.each([
+    'Yes, same one',
+    'Tube, or the 12, 35 and 148',
+    'I get the 35 at Walworth Road',
+    'Elephant & Castle',
+    'it has been 10 minutes and nothing came',
+    'the code is wrong',
+    'I have no password for Spotify',
+    'Where do I look at?',
+    'Jeg bor i Oslo, 0154',
+    'To your earlier words, "Is Galaxy S31 your phone?": Yes'
+  ])('passes on “%s”', words => {
+    expect(hideTyped(words)).toBe(words);
+  });
+});

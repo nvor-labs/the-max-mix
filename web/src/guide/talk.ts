@@ -103,8 +103,12 @@ export function follow(talk: Talk, happened: Happened): Talk {
     }
     case 'answered': {
       const { say, chips, tools } = happened.reply;
+      // What they said as she was thinking was to the words that were up then, and is no answer to these.
+      const { said } = talk.news;
+      const isToOlder = say !== null && said !== null && talk.say !== null;
       return {
         ...talk,
+        ...(isToOlder && { news: { ...talk.news, said: `To your earlier words, "${talk.say ?? ''}": ${said}` } }),
         phase: tools.length > 0 ? 'working' : 'idle',
         // An answer without words leaves the last ones up, and what they can answer to them.
         say: say ?? talk.say,

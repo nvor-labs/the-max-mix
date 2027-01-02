@@ -2,7 +2,6 @@
 // where they stand. countdown-server knows them all; what the kiosk can see for itself has to be so here too.
 import type { SetupPart, SetupStatus } from 'countdown-api';
 import type { PersonOnKiosk } from '../spotify/auth';
-import type { Language } from '../i18n/language';
 
 export const PARTS = [
   'account',
@@ -55,38 +54,38 @@ export function firstName(person: PersonOnKiosk | undefined): string | null {
   return name && person?.name !== person?.spotifyId ? name : null;
 }
 
-const LANGUAGES: Record<Language, string> = { en: 'English', nb: 'Norwegian (Bokmål)' };
-
 /** How things stand, as it goes with every turn. */
 export function describeState({
   done,
   asked = 'nothing',
   isPhoneHere,
+  isFinished,
   open,
   underway,
-  person,
-  language
+  person
 }: {
   done: readonly SetupPart[];
   asked: string | undefined;
   isPhoneHere: boolean;
+  isFinished: boolean;
   open: string;
   underway: string[];
   person: PersonOnKiosk | undefined;
-  language: Language;
 }): string {
   const missing = describeMissing(missingParts(done));
+  const allDone = isFinished
+    ? 'Missing: nothing. The setup is finished.'
+    : 'Missing: nothing. The setup still has to be finished (finish_setup).';
   const isPhoneLost = done.includes('account') && !isPhoneHere;
   return [
     `Done: ${done.join(', ') || 'nothing yet'}`,
-    missing ? `Missing:\n${missing}` : 'Missing: nothing. The setup still has to be finished (finish_setup).',
+    missing ? `Missing:\n${missing}` : allDone,
     `Their phone is being asked for: ${asked}`,
     ...(isPhoneLost
       ? ['Their phone has not been heard from in this setup, so it may need the setup code to open the setup page']
       : []),
     `Open on the tablet: ${open}`,
     ...underway,
-    `Their first name: ${firstName(person) ?? 'not known'}`,
-    `Language: ${LANGUAGES[language]}`
+    `Their first name: ${firstName(person) ?? 'not known'}`
   ].join('\n');
 }

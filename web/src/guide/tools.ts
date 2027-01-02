@@ -29,6 +29,8 @@ export interface Desk {
   done: readonly SetupPart[];
   /** Read through a call, as the tool before may just have changed it. */
   open: () => Open;
+  /** What their phone is being asked for. */
+  asked: PhoneRequestKind | undefined;
   isCodeWanted: boolean;
   isReadingKey: boolean;
   /** Whether Spotify's window is open on its page for the key, over whatever else there is. */
@@ -83,12 +85,16 @@ function openSignIn({ isOwned, person, done, show }: Desk): Outcome {
 const newRequestId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(8)), byte => byte.toString(16).padStart(2, '0')).join('');
 
-async function askPhone({ isOwned, open, ask }: Desk, kind: PhoneRequestKind): Promise<Outcome> {
+async function askPhone({ isOwned, open, asked, ask }: Desk, kind: PhoneRequestKind): Promise<Outcome> {
   if (!isOwned) return refused(NOT_THEIRS);
   if (kind !== 'location' && !isSigningIn(open())) {
     return refused(
       'Spotify’s sign-in window is not open, so there is nowhere to put that. Open it first (open_spotify_sign_in).'
     );
+  }
+  // Asked for anew, it would take away what they have typed so far.
+  if (asked === kind) {
+    return { text: 'Their phone is being asked for it already. You are told when it has been given.' };
   }
   return (await ask({ id: newRequestId(), kind }))
     ? { text: 'Their phone is being asked for it now. You are told when it has been given.' }
@@ -124,7 +130,7 @@ function showPick({ done, show }: Desk): Outcome {
   if (done.includes('soloist_sign_in')) return news('They have picked the tablet in Spotify already.');
   show('pick');
   return {
-    text: `The drawing is on the tablet. In Spotify it is called ${BRAND_NAME}. You are told when they have picked it.`
+    text: `A drawing of the list they pick from is on the tablet. To get to it they open Spotify on their phone, play a song and tap the devices icon at the bottom, a screen with a speaker. The tablet is called ${BRAND_NAME} there. You are told when they have picked it.`
   };
 }
 
@@ -142,7 +148,11 @@ async function listStops({ done, stops }: Desk): Promise<Outcome> {
   const lines = found.map(
     ({ name, subtitle, distance }, index) => `${index + 1}: ${name}, ${subtitle}, ${roughly(distance)}`
   );
-  return news(lines.length > 0 ? [`Near ${place}:`, ...lines].join('\n') : `There are no stops near ${place}.`);
+  return news(
+    lines.length > 0
+      ? [`Near ${place}:`, ...lines].join('\n')
+      : `The setup has no list of stops for ${place}. They can look for theirs in Settings later. Leave it at that.`
+  );
 }
 
 async function keepStops({ done, stops }: Desk, ids: readonly string[]): Promise<Outcome> {
@@ -174,7 +184,7 @@ function pairPhone({ phoneSearch }: Desk, id: string): Outcome {
   if (!phone) return refused(`The tablet hears no phone ${id}. It hears: ${listPhones(phoneSearch.phones)}.`);
   phoneSearch.pair(phone);
   return {
-    text: 'The tablet is asking their phone, which shows a number to confirm. You are told once it is paired, or that it is not.'
+    text: `The tablet is asking ${phone.name}, which shows a number to confirm. You are told once it is paired, or that it is not.`
   };
 }
 

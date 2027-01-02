@@ -117,9 +117,17 @@ describe('Guide', () => {
     const { requests, send } = claude(text, speaks(null), speaks('There.'));
     const guide = new Guide({ send });
     expect(await guide.turn(turn())).toEqual({ say: 'Well?', chips: [], tools: [] });
-    expect(await guide.turn(turn({ said: 'Hm' }))).toEqual({ say: null, chips: [], tools: [] });
+    expect(await guide.turn(turn({ events: ['key_saved'] }))).toEqual({ say: null, chips: [], tools: [] });
     expect(await guide.turn(turn())).toMatchObject({ say: 'There.' });
     expect(requests[2]?.messages.map(({ role }) => role)).toEqual(['user', 'assistant', 'user', 'user']);
+  });
+
+  it('takes no silence for an answer to something they said', async () => {
+    const { requests, send } = claude(speaks(''), speaks('Yes, dear.'));
+    const guide = new Guide({ send });
+    await expect(guide.turn(turn({ said: 'Hello?' }))).rejects.toMatchObject({ reason: 'failed' });
+    expect(await guide.turn(turn({ said: 'Hello?' }))).toMatchObject({ say: 'Yes, dear.' });
+    expect(requests[1]?.messages).toHaveLength(1);
   });
 
   it('takes turns one at a time, and forgets the conversation at a new start', async () => {
@@ -211,7 +219,7 @@ describe('Guide', () => {
     await guide.turn(turn({ said: secret, events: [secret], check: secret, state: secret, results }));
     const told = JSON.stringify(requests[1]?.messages);
     // The tool's result, what they typed, the event, the check, the window's title and text in both turns, the state.
-    expect(told.match(/\[hidden\]/g)?.length).toBeGreaterThanOrEqual(9);
+    expect(told.match(/\[hidden\]|\[They typed something/g)?.length).toBeGreaterThanOrEqual(9);
     expect(told).not.toMatch(leak);
   });
 });
@@ -249,6 +257,13 @@ describe('claudeThroughServer', () => {
     ]);
     const sent = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
     expect(sent.has('x-api-key')).toBe(false);
+  });
+
+  it('says at once that the answers of the day are used up, rather than waiting for more', async () => {
+    const headers = { 'Retry-After': '86400' };
+    fetchMock.mockImplementation(() => Promise.resolve(Response.json({ error: 'too many' }, { status: 429, headers })));
+    await expect(claudeThroughServer()(REQUEST, DEVICE)).rejects.toThrow('429');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('says when countdown-server does not know the kiosk yet', async () => {

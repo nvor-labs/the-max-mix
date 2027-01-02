@@ -232,7 +232,7 @@ describe('the phone in a setup that Claude runs', () => {
     expect(lead()).toBe(LOOK);
   });
 
-  it('speaks Norwegian', async () => {
+  it('speaks English on a Norwegian phone too, as the guide does', async () => {
     says();
     render(
       <LanguageContext value="nb">
@@ -240,8 +240,8 @@ describe('the phone in a setup that Claude runs', () => {
       </LanguageContext>
     );
     await advance(0);
-    expect(lead()).toBe('Se på berøringsskjermen');
+    expect(lead()).toBe(LOOK);
     await ask('location');
-    expect(screen.getByRole('button', { name: 'Del posisjonen min' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Share my location' })).toBeInTheDocument();
   });
 });

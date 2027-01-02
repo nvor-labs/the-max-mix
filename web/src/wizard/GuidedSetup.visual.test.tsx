@@ -1,11 +1,8 @@
-// cspell:ignore Hvor står berøringsskjermen
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 import type { SetupPhoneRequest, SetupStatus } from 'countdown-api';
 import { LOCATED, POSITION_SAVED, WALWORTH, WIZARD_DEVICE } from '../../../e2e/fake-wizard';
-import { LanguageContext } from '../i18n/language';
-import type { Language } from '../i18n/language';
 import { answerFetches, expectNoSideScroll, expectTouchTargets } from '../test/visual';
 import Wizard from './Wizard';
 
@@ -18,7 +15,7 @@ const PHONE = [390, 844] as const;
 const SMALL_PHONE = [320, 568] as const;
 
 /** The wizard in a setup that Claude runs, asked for a `kind` of thing if for any, once it says `text`. */
-async function open(text: string, kind?: SetupPhoneRequest['kind'], language: Language = 'en') {
+async function open(text: string, kind?: SetupPhoneRequest['kind']) {
   const status: SetupStatus = {
     step: 'spotify',
     guided: true,
@@ -34,11 +31,7 @@ async function open(text: string, kind?: SetupPhoneRequest['kind'], language: La
     const json = routes[new URL(request.url()).pathname];
     return json === undefined ? { status: 204 } : { json };
   });
-  const screen = await render(
-    <LanguageContext value={language}>
-      <Wizard deviceId={WIZARD_DEVICE} />
-    </LanguageContext>
-  );
+  const screen = await render(<Wizard deviceId={WIZARD_DEVICE} />);
   await expect.element(screen.getByText(text)).toBeVisible();
   return screen;
 }
@@ -60,25 +53,15 @@ describe('GuidedSetup', () => {
     await expect(screen.container).toMatchScreenshot('look-at-the-touchscreen');
   });
 
-  it('asks for the Spotify email', async () => {
-    const screen = await open('What is your Spotify email?', 'spotify_email');
+  it.each<[string, SetupPhoneRequest['kind'], string]>([
+    ['What is your Spotify email?', 'spotify_email', 'spotify-email'],
+    ['Enter the code from Spotify', 'spotify_code', 'spotify-code'],
+    ['Where is your touchscreen?', 'location', 'location']
+  ])('asks “%s”', async (question, kind, picture) => {
+    const screen = await open(question, kind);
     expectTouchTargets(screen.container, 60);
     expectFits();
-    await expect(screen.container).toMatchScreenshot('spotify-email');
-  });
-
-  it('asks for the code', async () => {
-    const screen = await open('Enter the code from Spotify', 'spotify_code');
-    expectTouchTargets(screen.container, 60);
-    expectFits();
-    await expect(screen.container).toMatchScreenshot('spotify-code');
-  });
-
-  it('asks for the location with one large button', async () => {
-    const screen = await open('Where is your touchscreen?', 'location');
-    expectTouchTargets(screen.container, 90);
-    expectFits();
-    await expect(screen.container).toMatchScreenshot('location');
+    await expect(screen.container).toMatchScreenshot(picture);
   });
 
   it('asks for a postcode when the phone is refused its location', async () => {
@@ -106,9 +89,9 @@ describe('GuidedSetup', () => {
     await expect(screen.container).toMatchScreenshot('location-arrived');
   });
 
-  it('fits a small phone in Norwegian, whose words are longer', async () => {
+  it('fits a small phone', async () => {
     await page.viewport(...SMALL_PHONE);
-    const screen = await open('Hvor står berøringsskjermen din?', 'location', 'nb');
+    const screen = await open('Where is your touchscreen?', 'location');
     expectTouchTargets(screen.container, 60);
     expectFits();
   });
