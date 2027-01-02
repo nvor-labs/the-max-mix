@@ -1,7 +1,7 @@
 name: Build bundle
 
 # Builds THE MAX MIX's A/B update bundle (image/build.sh bundle, the-max-mix.raucb) for image.yml (check builds on main
-# and on pull requests) and release.yml (beta releases, which promote.yml makes stable). A signed build uploads it
+# and on pull requests) and release.yml (beta releases, from when they were made there). A signed build uploads it
 # straight from the runner's disk to the pre-release named by channel, which it makes if need be, with the app on its
 # own beside it (the-max-mix-<tag>.app.tar.gz, .app.json and .app.json.sig) for Pis that need nothing else. It leaves
 # bundle.txt, which names the bundle and which the Pis follow, to the caller. A check build publishes nothing.
@@ -93,8 +93,8 @@ jobs:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 40
     # No permissions of its own, so it has exactly what its caller grants: release.yml grants id-token: write (GitHub's
-    # OIDC token, to log in to OpenBao) and contents: write (for the upload step), image.yml only contents: read. As in
-    # promote.yml, the token goes only to the upload step (GH_TOKEN), never to the ones that run image/build.sh.
+    # OIDC token, to log in to OpenBao) and contents: write (for the upload step), image.yml only contents: read.
+    # The token goes only to the upload step (GH_TOKEN), never to the ones that run image/build.sh.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -181,14 +181,14 @@ jobs:
           # The action exported the key to the rest of the job, but the steps below have no use for it, so they do not
           # get it, even when this one fails.
           echo "RAUC_SIGNING_KEY_B64=" >> "$GITHUB_ENV"
-          # A check build also tries promote.yml's step on its bundle, which otherwise first runs on a stable release.
+          # A check build also tries a promotion's step on its bundle, which otherwise first runs on a stable release.
           scripts/ci/build-bundle.sh "$RUNNER_TEMP/base/base.tar.zst" "$RUNNER_TEMP/artefacts.tar.zst" "$CHANNEL" \
             "$RUNNER_TEMP"
       # What promote must change, and only that: the app's config.json and release.env, in the bundle and the app alone.
       - name: Check the promoted bundle
         if: ${{ !inputs.sign }}
         run: scripts/ci/check-promoted.sh "$RUNNER_TEMP"
-      # The cards promote.yml makes from that bundle, which otherwise are first built once a stable release is out. Each must
+      # The cards a promotion makes from that bundle, which otherwise are first built for a stable release. Each must
       # unpack to what Imager's list says, with root-a where its partition is, and a screen's own must have its lines.
       - name: Build and check the cards
         if: ${{ !inputs.sign }}

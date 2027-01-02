@@ -3,30 +3,30 @@ name: Promote
 # Shown on the GitHub dashboard among the running releases.
 # dashboard: release
 
-# Stable releases happen here and only here, from a beta release (release.yml) that beta Pis have run. Actions > Promote
-# > Run workflow with the beta tag (v1.2.3-beta, or v1.2.3-beta.2) makes v1.2.3 at the same commit:
-#   1. the beta's bundle, unchanged but for the app's config.json, which now names the production countdown-server
-#      (countdown.run), and the release's name (image/build.sh promote), signed again with the key from OpenBao;
-#   2. the GitHub release v1.2.3, the latest one, with notes since the previous stable release. It starts as a draft,
-#      which no Pi and no download link can see, and is published once it holds everything: the beta's wizard for the
-#      owner's phone (wizard-v1.2.3-beta.tar.gz, release.yml), byte for byte under the stable tag's name
-#      (wizard-v1.2.3.tar.gz), so the beta's attestation, which names it by its digest, still verifies it, as
-#      does the signature GitLab's pipeline made of it, which is enough where there is no attestation; the bundle
-#      and the app; and bundle.txt, which names the bundle. Stable Pis read releases/latest/download/bundle.txt
-#      (server/src/image-update.ts), so they see the release only once it is all there;
-#   3. the flash image for Raspberry Pi Imager, so a freshly flashed card starts from it: the stable bundle's slot images,
-#      unchanged, on a six-partition A/B card (image/build.sh card), one card for each image in image/screens.json (the
-#      plain one, and one for each screen that needs its own config.txt lines). They go on one rolling pre-release,
-#      flash-image, under the release's name (the-max-mix-v1.2.3.img.zst), beside the cards they replace until Imager's
-#      list names them; the list's link never changes:
+# Makes a stable release from a beta release that beta Pis have run. Actions > Promote > Run workflow with the beta tag
+# (v1.2.3-beta, or v1.2.3-beta.2), or the Promote button of the GitHub dashboard or Devi, which start this same
+# workflow, puts the stable tag v1.2.3 on the beta's commit, with a message that names the beta and the release the Pis
+# run now. That is all this does: the rest follows from the tag, as it does for a beta. GitLab, which mirrors this
+# repository, sees the tag within a few minutes, and its pipeline (.gitlab/ci/promote.yml):
+#   1. makes the stable bundle from the beta's: unchanged but for the app's config.json, which now names the production
+#      countdown-server (countdown.run), and the release's name (image/build.sh promote), signed again with the real
+#      key;
+#   2. publishes the GitHub release v1.2.3, the latest one, with notes since the previous stable release
+#      (scripts/ci/publish-promotion.sh). It starts as a draft, which no Pi and no download link can see, and is
+#      published once it holds everything: the bundle and the app; the beta's wizard for the owner's phone, byte for
+#      byte under the stable tag's name (wizard-v1.2.3.tar.gz), with the signature GitLab's pipeline made of it; and
+#      bundle.txt, which names the bundle. Stable Pis read releases/latest/download/bundle.txt
+#      (server/src/image-update.ts), so they see the release only once it is all there. It stays a draft if the Pis were
+#      rolled back in the meantime;
+#   3. replaces the flash image for Raspberry Pi Imager, so a freshly flashed card starts from it
+#      (scripts/ci/publish-cards.sh): the stable bundle's slot images, unchanged, on a six-partition A/B card
+#      (image/build.sh card), one card for each image in image/screens.json (the plain one, and one for each screen that
+#      needs its own config.txt lines). They go on one rolling pre-release, flash-image, and the link to Imager's list
+#      never changes:
 #        https://github.com/nvor-labs/the-max-mix/releases/download/flash-image/the-max-mix.rpi-imager-manifest
-#      It is a pre-release so that releases/latest, which stable Pis and the app follow, never points at it.
-# One job does all three, in that order, so that the 1.1 GB bundle and the 1.9 GB of cards go from the runner's disk
-# straight to their releases: passing them to other jobs as artifacts took up to four minutes of a run. The release is
-# out before the cards are built, so a failed card build leaves it out and the flash image as it was, and fails the run.
-# A run that failed before the release was out leaves the stable tag, and maybe a draft, and running it again finishes
-# them.
-# Once the release is out, the check refuses its tag.
+# So this run passing means that the promotion has started, not that the release is out. Its pipeline is at
+# https://gitlab.com/vorkinn-group/the-max-mix/-/pipelines, and Retry there finishes one that failed.
+# Pushing the stable tag by hand, on the beta's commit, does the same where that commit has one beta of the version.
 # Release > Run workflow with a stable tag rolls the stable Pis back to it.
 on:
   workflow_dispatch:
@@ -36,43 +36,35 @@ on:
         required: true
         type: string
 
-permissions:
-  contents: read
+permissions: {}
 
-# Shares release.yml's group: never alongside a release, and never cancelled once under way.
+# Shares release.yml's group: never alongside a rollback, and never cancelled once under way. GitLab's part is outside
+# it, and looks for a rollback itself before it publishes (scripts/ci/publish-promotion.sh).
 concurrency:
   group: release
   cancel-in-progress: false
 
-env:
-  BETA: ${{ inputs.beta }}
-  GH_REPO: ${{ github.repository }}
-
 jobs:
-  # This job runs image/build.sh from the repository as root, and holds both the bundle's signing key and a token that
-  # can write releases and tags, because it publishes what it builds (see the top). The token goes only to the steps
-  # that call gh (GH_TOKEN), never to the ones that run image/build.sh, and the key is gone once the bundle is signed.
-  # On an arm64 runner like bundle.yml's: the disks of the x86 ones are sometimes so slow that a promotion takes minutes
-  # longer.
   promote:
-    runs-on: ubuntu-26.04-arm
-    timeout-minutes: 45
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
-      contents: write # the stable tag and release, and the flash-image pre-release
-      attestations: read # the beta's wizard is checked against its attestation, where it has one
-      id-token: write # GitHub's OIDC token, to log in to OpenBao
+      contents: write # the stable tag
     steps:
-      # First, and before the checkout: it needs nothing from the repository. STABLE is for the steps below.
-      - name: Check the beta release
+      - name: Make the stable tag
         env:
+          BETA: ${{ inputs.beta }}
+          GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
+          PIPELINES: https://gitlab.com/vorkinn-group/the-max-mix/-/pipelines
         run: |
           if [[ ! $BETA =~ ^(v[0-9]+\.[0-9]+\.[0-9]+)-beta(\.[0-9]+)?$ ]]; then
             echo "::error::Give a beta release tag such as v1.2.3-beta or v1.2.3-beta.2, got: $BETA"
             exit 1
           fi
           stable=${BASH_REMATCH[1]}
-          if ! gh release view "$BETA" --json assets --jq '.assets[].name' 2> /dev/null | grep -qx bundle.txt; then
+          names=$(gh release view "$BETA" --json assets --jq '.assets[].name' 2> /dev/null) || names=
+          if ! grep -qx bundle.txt <<< "$names"; then
             echo "::error::$BETA is not a published beta release with a bundle."
             exit 1
           fi
@@ -83,168 +75,37 @@ jobs:
             echo "::error::$BETA ($sha) is not on main."
             exit 1
           fi
-          # The stable tag may exist only as a failed run of this left it: on the beta's commit, with no release or a
-          # draft one, which this run finishes.
-          if tagged=$(gh api "repos/$GH_REPO/git/ref/tags/$stable" --jq .object.sha 2> /dev/null); then
-            draft=$(gh release view "$stable" --json isDraft --jq .isDraft 2> /dev/null || echo none)
-            if [[ $tagged != "$sha" || $draft == false ]]; then
+          if tagged=$(gh api "repos/$GH_REPO/commits/$stable" --jq .sha 2> /dev/null); then
+            is_out='(.isDraft | not) and .assets != []'
+            out=$(gh release view "$stable" --json isDraft,assets --jq "$is_out" 2> /dev/null) || out=false
+            if [[ $tagged != "$sha" || $out == true ]]; then
               echo "::error::$stable exists already. Release a new beta version to promote."
-              exit 1
+            else
+              echo "::error::$stable is tagged already, so GitLab is promoting it, or has failed to." \
+                "See $PIPELINES?ref=$stable: Retry there finishes one that failed."
             fi
-            echo "Finishing $stable, which a failed run left on $sha"
-          else
-            # GitHub refuses (HTTP 403) to let this run's token make a tag on a commit whose workflows differ from
-            # main's, so say so here, with the way out. The tag is made right after, before a merge can change them.
-            workflows() {
-              gh api "repos/$GH_REPO/contents/.github?ref=$1" --jq '.[] | select(.name == "workflows").sha'
-            }
-            released=$(workflows "$sha")
-            current=$(workflows main)
-            if [[ $released != "$current" ]]; then
-              echo "::error::main's workflows changed since $BETA, so GitHub would refuse to make $stable on its commit." \
-                "Release a new beta from main and promote that."
-              exit 1
-            fi
-            gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$stable" -f sha="$sha" > /dev/null
+            exit 1
           fi
-          echo "Promoting $BETA ($sha) to $stable"
-          echo "STABLE=$stable" >> "$GITHUB_ENV"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # The runner's own package lists usually still have these, so `apt-get update` runs only when they do not. Nor
-      # does needrestart look for services to restart on a runner that is thrown away.
-      - name: Install the tools
-        run: |
-          install() {
-            sudo env NEEDRESTART_SUSPEND=1 apt-get install --yes --no-install-recommends rauc e2fsprogs dosfstools mtools fdisk zstd jq
+          # GitHub refuses (HTTP 403) to let this run's token make a tag on a commit whose workflows differ from main's,
+          # so say so here, with the way out. It also keeps out a beta from before GitLab could promote, whose own
+          # pipeline files would do nothing with the tag.
+          workflows() {
+            gh api "repos/$GH_REPO/contents/.github?ref=$1" --jq '.[] | select(.name == "workflows").sha'
           }
-          install || { sudo apt-get update -q && install; }
-      - name: Download the beta bundle
-        env:
-          GH_TOKEN: ${{ github.token }}
-        # bundle.txt names the release's bundle.
-        run: |
-          gh release download "$BETA" --pattern bundle.txt --output "$RUNNER_TEMP/bundle.txt"
-          gh release download "$BETA" --pattern "$(basename "$(< "$RUNNER_TEMP/bundle.txt")")" \
-            --output "$RUNNER_TEMP/beta.raucb"
-      # The phone's half of the setup wizard, which countdown-server serves for a kiosk on this release: the beta's
-      # archive under the stable tag's name, unchanged, and checked here as the server checks it (built by release.yml
-      # in this repository), before anything is published. A beta from before releases carried a wizard has none, and
-      # neither does its stable release: such a kiosk names no release the server would look for.
-      # For the signature of GitLab's pipeline, below.
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-      - name: Download the beta's wizard
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if ! gh release view "$BETA" --json assets --jq '.assets[].name' | grep -qx "wizard-$BETA.tar.gz"; then
-            echo "::warning::$BETA has no wizard-$BETA.tar.gz, so $STABLE gets none."
-            exit 0
-          fi
-          mkdir "$RUNNER_TEMP/wizard"
-          gh release download "$BETA" --pattern "wizard-$BETA.tar.gz" --output "$RUNNER_TEMP/wizard/wizard-$STABLE.tar.gz"
-          # cspell:ignore sigstore
-          # The signature GitLab's pipeline made of the same bytes (scripts/ci/publish-release.sh), where the beta
-          # has one: it names the archive by its digest too, so it goes along under the stable tag's name.
-          names=$(gh release view "$BETA" --json assets --jq '.assets[].name')
-          if grep -qx "wizard-$BETA.tar.gz.sigstore.json" <<< "$names"; then
-            gh release download "$BETA" --pattern "wizard-$BETA.tar.gz.sigstore.json" \
-              --output "$RUNNER_TEMP/wizard/wizard-$STABLE.tar.gz.sigstore.json"
-          fi
-          # One of the two has to hold up, as for countdown-server: GitHub's attestation, or GitLab's signature.
-          if gh attestation verify "$RUNNER_TEMP/wizard/wizard-$STABLE.tar.gz" --repo "$GH_REPO" \
-            --signer-workflow "$GH_REPO/.github/workflows/release.yml"; then
-            echo "The wizard has release.yml's attestation."
-          elif [[ -f $RUNNER_TEMP/wizard/wizard-$STABLE.tar.gz.sigstore.json ]]; then
-            scripts/ci/verify-wizard-signature.sh "$RUNNER_TEMP/wizard/wizard-$STABLE.tar.gz" \
-              "$RUNNER_TEMP/wizard/wizard-$STABLE.tar.gz.sigstore.json"
-            echo "The wizard has the signature of GitLab's pipeline."
-          else
-            echo "::error::$BETA's wizard has neither release.yml's attestation nor the signature of GitLab's pipeline."
+          released=$(workflows "$sha")
+          current=$(workflows main)
+          if [[ $released != "$current" ]]; then
+            echo "::error::main's workflows changed since $BETA, so GitHub would refuse to make $stable on its" \
+              "commit. Release a new beta from main and promote that."
             exit 1
           fi
-      # The same key and secrets map as bundle.yml's.
-      - name: Fetch the signing key from OpenBao
-        uses: nvorkinn/.github/actions/openbao-secrets@0f7e38983e43f7726c96bee7d04065eb5fa666d9 # v1.14.0
-        with:
-          map: image/secrets-map.json
-          target: bundle
-          role: the-max-mix
-          export-env: 'true'
-      - name: Make the stable bundle
-        run: |
-          # The steps below have no use for the key, so they do not get it, even when this one fails.
-          echo "RAUC_SIGNING_KEY_B64=" >> "$GITHUB_ENV"
-          if [[ -z ${RAUC_SIGNING_KEY_B64:-} ]]; then
-            echo "::error::OpenBao gave no RAUC_SIGNING_KEY_B64 (secret/the-max-mix/rauc#signing_key_base64)"
-            exit 1
-          fi
-          key=$RUNNER_TEMP/signing.key.pem
-          trap 'rm -f "$key"' EXIT
-          (umask 077 && base64 --decode <<< "$RAUC_SIGNING_KEY_B64" > "$key")
-          unset RAUC_SIGNING_KEY_B64
-          # RAUC, run as root, refuses a bundle another user could change while it is read ("unsafe bundle uid").
-          sudo chown root:root "$RUNNER_TEMP/beta.raucb"
-          sudo env RAUC_KEY="$key" image/build.sh promote "$RUNNER_TEMP/beta.raucb" "$STABLE" production "$RUNNER_TEMP/out"
-          rm -f "$key"
-          # Room on the runner's disk for the cards.
-          sudo rm -f "$RUNNER_TEMP/beta.raucb"
-          # Under the release's names here, as root, so that the bundle stays root's: the card build reads it as root
-          # too, and RAUC refuses it otherwise.
-          for kind in raucb app.tar.gz app.json app.json.sig; do
-            sudo mv "$RUNNER_TEMP/out/the-max-mix.$kind" "$RUNNER_TEMP/out/the-max-mix-$STABLE.$kind"
-          done
-      # Straight from the runner's disk, into a draft that becomes the latest release only once it holds everything:
-      # see the top. The draft is a failed run's, when it left one (see the check). bundle.txt has a
-      # folder of its own, since $RUNNER_TEMP/bundle.txt is the beta's.
-      - name: Publish the stable release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if ! gh release view "$STABLE" > /dev/null 2>&1; then
-            previous=$(gh release list --exclude-pre-releases --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // ""')
-            gh release create "$STABLE" --draft --verify-tag --title "$STABLE" --generate-notes \
-              ${previous:+--notes-start-tag "$previous"}
-          fi
-          if [[ -f $RUNNER_TEMP/wizard/wizard-$STABLE.tar.gz ]]; then
-            gh release upload "$STABLE" "$RUNNER_TEMP/wizard/wizard-$STABLE.tar.gz"* --clobber
-          fi
-          stem="the-max-mix-$STABLE"
-          scripts/upload-release-assets.sh "$STABLE" "$RUNNER_TEMP/out/$stem".*
-          mkdir "$RUNNER_TEMP/pointer"
-          echo "https://github.com/$GH_REPO/releases/download/$STABLE/$stem.raucb" > "$RUNNER_TEMP/pointer/bundle.txt"
-          gh release upload "$STABLE" "$RUNNER_TEMP/pointer/bundle.txt" --clobber
-          gh release edit "$STABLE" --draft=false --latest
-          echo "Promoted $BETA to $STABLE: https://github.com/$GH_REPO/releases/tag/$STABLE"
-      # After the release, so that no card holds a release that is not out, and so that a failure here leaves the
-      # release out: only the flash image stays as it was, and the run fails.
-      - name: Build the cards
-        run: |
-          sudo env IMAGE_URL="https://github.com/$GH_REPO/releases/download/flash-image/the-max-mix-$STABLE.img.zst" \
-            image/build.sh card "$RUNNER_TEMP/out/the-max-mix-$STABLE.raucb" "$RUNNER_TEMP/card"
-      # The cards go up under new names before the list that names them, so a list read in the meantime still finds the
-      # cards it names. Those it no longer names go once it is up. Never the latest release: see the top.
-      - name: Publish the flash-image pre-release
-        working-directory: ${{ runner.temp }}/card
-        env:
-          TAG: flash-image
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          description=$(jq -r '.os_list[0].description' the-max-mix.rpi-imager-manifest)
-          notes=$(printf '%s\n\n%s\n\n%s\n' \
-            "Ready-made A/B flash images for a Max Mix kiosk (Pi 4 and Pi 5, one for each screen that needs its own), promoted from $STABLE." \
-            "$description" \
-            "Imager list: https://github.com/$GH_REPO/releases/download/$TAG/the-max-mix.rpi-imager-manifest")
-          if ! gh release view "$TAG" > /dev/null 2>&1; then
-            gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --latest=false --title 'Flash image' --notes 'Building'
-          fi
-          ls -l the-max-mix*.img.zst
-          "$GITHUB_WORKSPACE/scripts/upload-release-assets.sh" "$TAG" the-max-mix*.img.zst
-          gh release upload "$TAG" the-max-mix.rpi-imager-manifest --clobber
-          gh release view "$TAG" --json assets --jq '.assets[].name | select(test("[.]img[.]zst$"))' \
-            | while IFS= read -r old; do
-              [[ -f $old ]] || gh release delete-asset "$TAG" "$old" --yes < /dev/null
-            done
-          gh release edit "$TAG" --prerelease --latest=false --notes "$notes"
-          echo "Published: https://github.com/$GH_REPO/releases/download/$TAG/the-max-mix.rpi-imager-manifest"
+          # The tag's message tells GitLab which beta this is, as the commit may have several, and which release the Pis
+          # run now, so that a rollback from here on is not undone (scripts/ci/read-promotion.sh).
+          latest=$(gh release list --exclude-pre-releases --exclude-drafts --limit 100 --json tagName,isLatest \
+            --jq 'map(select(.isLatest))[0].tagName // "none"')
+          message=$(printf '%s\n\nBeta: %s\nLatest: %s' "$stable, promoted from $BETA" "$BETA" "$latest")
+          tag=$(gh api "repos/$GH_REPO/git/tags" -f tag="$stable" -f message="$message" -f object="$sha" -f type=commit \
+            --jq .sha)
+          gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$stable" -f sha="$tag" > /dev/null
+          echo "::notice::$stable is tagged on $BETA's commit ($sha). GitLab releases it from here:" \
+            "$PIPELINES?ref=$stable"

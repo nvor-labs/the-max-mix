@@ -37,11 +37,15 @@ THE MAX MIX is a client-only app: static files that run in the browser. The kios
   `journalctl _SYSTEMD_USER_UNIT=kiosk-server.service | grep csp` comes back empty on a beta and a stable Pi.
 - **The kiosk's image.** Each Pi installs, as its whole OS, the RAUC bundle on its channel's GitHub release: the latest
   release, or the current beta release. RAUC installs only a bundle signed with the key whose certificate is in the
-  image (`image/rootfs/etc/rauc/keyring.pem`); the private key is in OpenBao, and only the Release and Promote workflows
-  read it, with their GitHub OIDC token. The bundle built on each merge to `main` and on pull requests is a check: it is
-  signed with a throwaway key and published nowhere. Whoever can push a `v*` tag or run the Promote workflow can have a
-  signed bundle built and so change what runs on the Pis that follow that channel, so protect the repository and its tag
-  rules. The release pipeline refuses a tag that is not on `main`, and its runner one that no trusted key signed. The `kiosk` user has no password, no `sudo` and no
+  image (`image/rootfs/etc/rauc/keyring.pem`); the private key is in OpenBao, and only GitLab's release and promotion
+  pipelines read it, with their GitLab id token on a protected tag (GitHub's Release workflow still may, with its OIDC
+  token, in the jobs that no longer run). The bundle built on each merge to `main` and on pull requests is a check: it
+  is signed with a throwaway key and published nowhere. Whoever can push a `v*` tag or run the Promote workflow can
+  have a signed bundle built and so change what runs on the Pis that follow that channel, so protect the repository and
+  its tag rules. GitLab starts a pipeline only for a protected tag that was pushed, never by hand, and the pipeline
+  refuses a tag that is not on GitHub and on `main` there. Its runner refuses a commit that no trusted key signed,
+  itself or with a tag on it. A stable tag needs no signature of its own: it is on the commit of the beta it promotes,
+  whose tag is signed, and releases nothing but that beta's bundle. The `kiosk` user has no password, no `sudo` and no
   SSH; Chromium keeps its sandbox enabled. The `nikolai` account has no password either: SSH lets it in by key only (the
   keys set in Raspberry Pi Imager when the card was flashed; the image has none of its own), and it has `sudo`. wayvnc
   is in the image, and its package's own service, which listens on every network, is masked. wayvnc shows the screen

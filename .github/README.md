@@ -38,30 +38,32 @@ checked against a SHA-256 before running. It is listed in `all-checks.yml` too.
 A beta tag (`v1.2.3-beta`, `v1.2.3-beta.2`) is released by GitLab's pipeline, not by a workflow here (see below): it
 checks the tag is on `main`, builds the Pis' signed update bundle from the tag, which carries the web app with the dev
 config, publishes it as a pre-release and points the rolling `beta` pre-release, which beta Pis follow, at it.
-`release.yml` is now only run by hand with an existing tag, to make that release current again. `promote.yml` (run by hand with a beta tag) is the only way a stable release reaches the
-Pis: it repacks the beta's bundle with the production config (`image/build.sh promote`), publishes it as the latest
-release under the stable tag and puts it on the Raspberry Pi Imager card images (the rolling `flash-image`
-pre-release). The bundles' signing key comes from OpenBao, which the jobs log
-in to with the runner's GitHub identity (`id-token: write`) as the role `the-max-mix` (`image/secrets-map.json` says
-where the key is). Neither runs on pull requests, so neither is in `all-checks.yml`.
+`release.yml` is now only run by hand with an existing tag, to make that release current again. `promote.yml` (run by
+hand with a beta tag, or by the Promote button of the GitHub dashboard or Devi) starts a stable release: it puts the
+stable tag on the beta's commit, and GitLab's pipeline does the rest. Neither runs on pull requests, so neither is in
+`all-checks.yml`.
 
 `image.yml` builds the Pis' A/B update bundle (`bundle.yml`, on arm64 runners with a cached base layer) as a check, on
 every merge to `main`, on pull requests that change `image/` and when run by hand on a branch. It signs the bundle with
-a throwaway key, tries `promote.yml`'s steps on it (the stable bundle and the cards) and publishes nothing: bundles
-reach the Pis only through `release.yml` and `promote.yml`. Only the build on `main` saves the base layer's cache, which
-pull requests and `release.yml` read: a pull request or tag that misses it builds the layer without saving.
+a throwaway key, tries a promotion's steps on it (the stable bundle and the cards) and publishes nothing: bundles
+reach the Pis only through GitLab's pipelines. Only the build on `main` saves the base layer's cache, which pull
+requests read: one that misses it builds the layer without saving.
 
 `bundle.yml` can also run on a Mac mini at home, by hand and from a private repository only: see
 [scripts/mac-runner](../scripts/mac-runner/README.md). No workflow in this repository may use that runner.
 
-A GitLab project that mirrors this repository makes the beta releases, on a second runner there
-([.gitlab-ci.yml](../.gitlab-ci.yml), [scripts/mac-runner](../scripts/mac-runner/README.md)): a beta tag's pipeline
-builds and signs the bundle and the phone's wizard and publishes them on this repository's release
-(`scripts/ci/publish-release.sh`). Its runner takes only a tag that a trusted key signed. Its jobs and `bundle.yml`
-build and check with the same scripts, in `scripts/ci/`.
+A GitLab project that mirrors this repository makes the beta releases, and stable ones from them, on a second runner
+there ([.gitlab-ci.yml](../.gitlab-ci.yml), [scripts/mac-runner](../scripts/mac-runner/README.md)): a beta tag's
+pipeline builds and signs the bundle and the phone's wizard and publishes them on this repository's release
+(`scripts/ci/publish-release.sh`). A stable tag's pipeline repacks the bundle of the beta that the tag names with the
+production config (`image/build.sh promote`), publishes it as the latest release (`scripts/ci/publish-promotion.sh`) and
+puts it on the Raspberry Pi Imager card images, on the rolling `flash-image` pre-release
+(`scripts/ci/publish-cards.sh`). The runner takes only a commit that a trusted key signed, or a tag on it: the beta's
+signed tag lets its stable one in too. Its jobs and `bundle.yml` build and check with the same scripts, in
+`scripts/ci/`.
 
-The wizard is taken on either of two proofs, by countdown-server and by `promote.yml`: the signature GitLab's pipeline
-puts on the release, or, for a wizard that `release.yml` built, the attestation it made of it.
+countdown-server takes the wizard on either of two proofs: the signature GitLab's pipeline puts on the release, which is
+the only one a promotion takes, or, for a wizard that `release.yml` built, the attestation it made of it.
 
 The Actions cache holds 10 GB per repository, and a pull request's caches can only be read by that pull request, so
 the large caches (the base layer and `node_modules`) are saved only on `main`, and pull requests read those.

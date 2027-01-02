@@ -2,17 +2,21 @@
 # GitHub, and its jobs go to the runner on the Mac mini (scripts/mac-runner/README.md), which takes only commits that a
 # trusted key signed, or a tag on them.
 #
-# A beta tag's pipeline is the beta release: it builds the Pis' bundle and the phone's wizard, signs them and publishes
-# them on GitHub, where the Pis and countdown-server read releases. Stable releases are still made on GitHub, by
-# promote.yml, from a beta release. Two jobs read a secret from OpenBao, both on a protected tag only: signed signs
-# the bundle with the real key and checks it against the Pis' keyring, and publish has the token that writes the
-# release. Every other bundle here is signed with a throwaway key, as image.yml's check build is, and never leaves
-# the runner.
+# A release starts with a tag on GitHub, which the mirror brings here, and its pipeline publishes the release on GitHub,
+# where the Pis and countdown-server read releases:
 #
-#   - A beta tag (v1.2.3-beta) pushed to GitHub, which the mirror brings here, is released (.gitlab/ci/release.yml).
-#   - Build > Pipelines > New pipeline on a branch or a tag builds it the same way, as a check, and publishes nothing.
-#   - New pipeline with the variable BETA set to a beta release (v1.2.3-beta) tries its promotion
-#     (.gitlab/ci/promote.yml): the stable bundle and the cards, from the released bundle, published nowhere.
+#   - A beta tag (v1.2.3-beta) is the beta release: its pipeline builds the Pis' bundle and the phone's wizard, signs
+#     them and publishes them (.gitlab/ci/release.yml).
+#   - A stable tag (v1.2.3) on a beta's commit promotes that beta: its pipeline releases the beta's bundle as the stable
+#     version, with its cards for Raspberry Pi Imager (.gitlab/ci/promote.yml). GitHub's Promote workflow makes the tag.
+#
+# Few jobs read a secret from OpenBao, and on a protected tag only: signed signs the bundle with the real key and checks
+# it against the Pis' keyring, and the publish jobs have the token that writes the release. Every other bundle here is
+# signed with a throwaway key, as image.yml's check build is, and never leaves the runner.
+#
+# Nothing else starts a pipeline: none can be started by hand, in GitLab or through its API, and a tag that is not on
+# GitHub is refused (scripts/ci/check-release-tag.sh, scripts/ci/read-promotion.sh). When a job fails, Retry on its
+# pipeline runs the failed ones again. Its folder stays on the runner for that, for a day at least.
 #
 # The runner keeps its disk, and the jobs are laid out for that:
 #   - the base layer, Node.js and the build tools stay on it between pipelines (/var/cache/the-max-mix);
@@ -21,23 +25,21 @@
 #     ($WORK), where every later job reads it. GitLab's artifacts carry only the small files.
 workflow:
   rules:
-    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+-beta(\.[0-9]+)?$/
-    - if: $CI_PIPELINE_SOURCE == "web"
+    - if: >-
+        $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_REF_PROTECTED == "true"
+        && $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+(-beta(\.[0-9]+)?)?$/
 
 include:
   - local: .gitlab/ci/release.yml
     rules:
-      - if: $BETA == null || $BETA == ""
+      - if: $CI_COMMIT_TAG =~ /-beta/
   - local: .gitlab/ci/promote.yml
     rules:
-      - if: $BETA
+      - if: $CI_COMMIT_TAG !~ /-beta/
 
 stages: [prepare, build, bundle, check, publish, cleanup]
 
 variables:
-  BETA:
-    value: ''
-    description: A beta release to try the promotion of (v1.2.3-beta). Leave it empty to build this ref.
   GIT_DEPTH: '1'
   # vendor/countdown-api, which the web app builds with.
   GIT_SUBMODULE_STRATEGY: normal
@@ -77,10 +79,48 @@ default:
   script:
     - scripts/ci/check-cards.sh "$WORK" "$WORK/card-check"
 
-# Last, whatever became of the jobs before it.
+# The bundle in the pipeline's folder $BUNDLE with the real key's signature in place of the throwaway one's
+# (scripts/ci/resign-bundle.sh), checked against the keyring the Pis have: the one that is published. The key comes from
+# OpenBao, which lets this job in on its GitLab id token and only for a protected tag v* on a self-hosted runner
+# (cloud-stack's openbao/roles.json), so no other job has the token and GitLab holds no secret.
+.signed:
+  stage: check
+  variables:
+    GIT_SUBMODULE_STRATEGY: none
+  id_tokens:
+    OPENBAO_ID_TOKEN:
+      aud: https://openbao.vorkinn.org
+  script:
+    - |
+      key=$(scripts/ci/openbao-key.sh gitlab-the-max-mix)
+      unset OPENBAO_ID_TOKEN
+      RAUC_SIGNING_KEY_B64=$key scripts/ci/resign-bundle.sh "$WORK/check.cert.pem" "$WORK/$BUNDLE" "$WORK/signed/$BUNDLE"
+    - scripts/ci/check-signed.sh "$WORK/signed/$BUNDLE"
+
+# A job that publishes on GitHub. The token that may write to the repository comes from OpenBao, as the signing key
+# does, and only these jobs have it, as $GH_TOKEN.
+.publish:
+  stage: publish
+  # The runner's line is a home's: the bundle went up at 4 to 5 MiB a second, which the upload's own idea of slow (for
+  # GitHub's runners) stopped twice before letting it finish. Two attempts of ten minutes and one with no limit fit.
+  timeout: 60 minutes
+  variables:
+    GIT_SUBMODULE_STRATEGY: none
+    GH_REPO: nvor-labs/the-max-mix
+    MIN_MIB_PER_SECOND: '2'
+  id_tokens:
+    OPENBAO_ID_TOKEN:
+      aud: https://openbao.vorkinn.org
+  before_script:
+    - |
+      GH_TOKEN=$(scripts/ci/openbao-key.sh gitlab-the-max-mix the-max-mix/github-release#token)
+      unset OPENBAO_ID_TOKEN
+      export GH_TOKEN
+
+# Once every job has passed. After a failure the folder stays, so that the failed jobs can be run again, until a
+# pipeline that starts more than a day later removes it.
 cleanup:
   stage: cleanup
-  when: always
   variables:
     GIT_SUBMODULE_STRATEGY: none
   script:
