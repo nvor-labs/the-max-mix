@@ -7,7 +7,8 @@ machine made with [Lima](https://lima-vm.io/), which stays up between jobs and k
 There are two kinds, each in a machine of its own: [GitHub's](#github), which builds by hand, and [GitLab's](#gitlab),
 which only takes commits signed with a key you chose. GitLab's jobs run on
 [an instance at Oracle Cloud](#gitlabs-jobs-at-oracle), which the same scripts set up. The Mac's machine for them can
-take them instead.
+take them instead. A third machine on the Mac runs [GitLab's checks](#gitlabs-checks), and has no part in a release. What
+follows here is about the two that build.
 
 Each machine has a kernel of its own: the image build needs loop devices, which a container that shares a kernel with
 others does not get. It has none of the Mac's folders, no forwarded ports and no SSH agent, and its firewall refuses the
@@ -235,3 +236,34 @@ and `OCI_FINGERPRINT`, and delete the old one. Oracle takes a minute to know a n
 
 `check`, `update` and `trust` work as they do for `gitlab`. A key you add or take away on one runner has to be changed on
 the other too.
+
+## GitLab's checks
+
+The checks of [checks.yml](../../.gitlab/ci/checks.yml) run on every push to `main`, beside GitHub's own, which still
+decide. Their runner is a machine of its own on the Mac, `mac-checks`, set up by
+[checks-machine.sh](checks-machine.sh).
+
+It takes any commit, signed or not: most commits on `main` are merges that GitHub signed, which the release runners
+refuse. What keeps it harmless is that it has nothing to give away and nowhere to go:
+
+- **No secrets.** GitLab holds none for this project, and OpenBao lets in only jobs for a protected tag `v*`. Keep it
+  that way: a CI/CD variable of the project, also a protected one, reaches the checks on `main`.
+- **A container for each job**, without rights over the machine, and the machine has a kernel of its own, apart from the
+  Mac's. The jobs do share the folder with the caches, so a job can change what the next one starts from.
+- **The same firewall** as the other machines, and a job can't take it away: the internet and DNS, and not the Mac, the
+  machine itself, the home network or the tailnet.
+- **Nothing shared with a release**: another machine, another disk and another tag.
+
+Like the others it restarts when it has been idle for a quarter of an hour, which gives its memory back to macOS.
+
+### Setting up the checks' runner
+
+1. Install Lima (`brew install lima`), then make the machine: `scripts/mac-runner/setup.sh create checks`. It ends with a
+   list of checks, which must all say `ok`.
+2. In the GitLab project's Settings > CI/CD > Runners, create a project runner with the tag `mac-checks`, and both
+   **Run untagged jobs** and **Protected** off. GitLab shows its token once.
+3. Run `scripts/mac-runner/setup.sh register checks`, paste the token when asked and press Enter for the rest.
+4. In Settings > CI/CD > Variables, add `CHECKS_RUNNER` with the value `mac-checks`, and **Protect variable** and **Mask
+   variable** off. The next push to `main` runs the checks, and without the variable none does.
+
+To start over, remove the runner in GitLab, then `limactl delete --force mac-checks` and go from step 1.
