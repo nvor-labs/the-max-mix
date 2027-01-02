@@ -7,6 +7,7 @@
 # fast again. So a file that is slower than MIN_MIB_PER_SECOND is stopped and sent again on a new connection. The last
 # attempt gets as long as it needs, so that a day when every upload is slow still ends in a release. It logs how long
 # each took. It fails if any file did not go up, once the others are done. gh needs GH_TOKEN and GH_REPO.
+# MIN_MIB_PER_SECOND in the environment says what slow is where the line itself is slower than GitHub's runners have.
 set -euo pipefail
 
 if [[ $# -lt 2 ]]; then
@@ -17,8 +18,12 @@ tag=$1
 shift
 
 ATTEMPTS=3
-# About half of what a slow but steady upload gets with another beside it.
-MIN_MIB_PER_SECOND=8
+# About half of what a slow but steady upload gets with another beside it, from one of GitHub's runners.
+MIN_MIB_PER_SECOND=${MIN_MIB_PER_SECOND:-8}
+if [[ ! $MIN_MIB_PER_SECOND =~ ^[1-9][0-9]*$ ]]; then
+  echo "MIN_MIB_PER_SECOND is a whole number above 0, got: $MIN_MIB_PER_SECOND" >&2
+  exit 1
+fi
 # On top of that, for small files and for GitHub to answer once it has everything.
 GRACE_SECONDS=60
 
