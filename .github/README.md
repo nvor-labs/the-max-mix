@@ -55,8 +55,13 @@ pull requests and `release.yml` read: a pull request or tag that misses it build
 [scripts/mac-runner](../scripts/mac-runner/README.md). No workflow in this repository may use that runner.
 
 A GitLab project that mirrors this repository rehearses `release.yml` and `promote.yml` on a second runner there
-([.gitlab-ci.yml](../.gitlab-ci.yml)), and publishes nothing. Its jobs and `bundle.yml` build and check with the same
-scripts, in `scripts/ci/`.
+([.gitlab-ci.yml](../.gitlab-ci.yml)). It publishes one file: its own signature of the phone's wizard, on the
+release that `release.yml` made. Its jobs and `bundle.yml` build and check with the same scripts, in `scripts/ci/`.
+
+The wizard is taken on either of two proofs, by countdown-server and by `promote.yml`: the attestation `release.yml`
+makes of it, or that signature from GitLab. Setting the repository's variable `ATTEST_WIZARD` to `false` makes
+`release.yml` leave the attestation out, so a release's wizard then rests on GitLab's signature alone, and is not
+served until GitLab has put it there. Deleting the variable brings the attestation back for the next release.
 
 The Actions cache holds 10 GB per repository, and a pull request's caches can only be read by that pull request, so
 the large caches (the base layer and `node_modules`) are saved only on `main`, and pull requests read those.
