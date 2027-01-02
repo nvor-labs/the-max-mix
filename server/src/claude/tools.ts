@@ -40,7 +40,8 @@ const APP_TOOLS: Record<keyof GuideTools, [description: string, properties?: Pro
         description:
           'spotify_email: they type the email they use for Spotify. spotify_email_known: they have told you that it is ' +
           'the one they signed in to the setup page with, so their phone gives it by itself. spotify_code: they type the ' +
-          'code Spotify has just sent them. location: they share where the tablet is, or type a postcode instead.'
+          'code Spotify has just sent them. location: they share where the tablet is. Their phone lets them type a ' +
+          'postcode instead once they have said no to sharing, or when it takes long.'
       }
     }
   ],
@@ -54,7 +55,7 @@ const APP_TOOLS: Record<keyof GuideTools, [description: string, properties?: Pro
       'something from them first, such as accepting its terms, a window opens on that page and you are told.'
   ],
   show_pick_in_spotify: [
-    'Shows a drawing of how to pick the tablet as the speaker in the Spotify app on their phone, with the tablet’s name. ' +
+    'Shows a drawing of the list in the Spotify app on their phone where they pick the tablet as the speaker. ' +
       'Picking it once is what signs the tablet’s player in. Needs the key (get_soloist_key).'
   ],
   list_stops: [

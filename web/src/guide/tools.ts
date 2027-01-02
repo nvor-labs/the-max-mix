@@ -93,8 +93,9 @@ async function askPhone({ isOwned, open, asked, ask }: Desk, kind: PhoneRequestK
     );
   }
   // Asked for anew, it would take away what they have typed so far.
-  if (asked === kind)
+  if (asked === kind) {
     return { text: 'Their phone is being asked for it already. You are told when it has been given.' };
+  }
   return (await ask({ id: newRequestId(), kind }))
     ? { text: 'Their phone is being asked for it now. You are told when it has been given.' }
     : refused('Their phone could not be asked: the server did not answer. Try again in a moment.');
@@ -129,7 +130,7 @@ function showPick({ done, show }: Desk): Outcome {
   if (done.includes('soloist_sign_in')) return news('They have picked the tablet in Spotify already.');
   show('pick');
   return {
-    text: `The drawing is on the tablet. In Spotify it is called ${BRAND_NAME}. You are told when they have picked it.`
+    text: `A drawing of the list they pick from is on the tablet. To get to it they open Spotify on their phone, play a song and tap the devices icon at the bottom, a screen with a speaker. The tablet is called ${BRAND_NAME} there. You are told when they have picked it.`
   };
 }
 

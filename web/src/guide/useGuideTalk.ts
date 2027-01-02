@@ -7,6 +7,8 @@ import type { Happened, Talk } from './talk';
 export const EVENTS_MS = 1000;
 /** How long she may leave it with something missing: time to read what she said, and for what is on its way to come. */
 export const STALLED_MS = 6000;
+/** The same once she has been told of it with Spotify's window open: they may be reading or typing there. */
+export const BUSY_MS = 60_000;
 
 /** What came of a tool she wanted. */
 export interface Outcome {
@@ -31,6 +33,8 @@ interface Setup {
   run: (call: ToolCall) => Promise<Outcome>;
   /** What is missing while nothing is going on that would bring it; null otherwise. */
   missing: string | null;
+  /** Whether Spotify's window is in front of them. */
+  isWindowOpen: boolean;
 }
 
 /** The conversation with Claude: what she says now, and how she is told things. */
@@ -105,14 +109,15 @@ export function useGuideTalk(setup: Setup): GuideTalk {
     return () => clearTimeout(timer);
   }, [isDue, canWait, events]);
 
-  const { missing } = setup;
+  const { missing, isWindowOpen } = setup;
   const isLeft = talk.chips.length === 0 && (missing !== null || hasNews(talk));
   const isStalled = setup.isReady && !isDue && !talk.isStuck && talk.phase === 'idle' && isLeft;
+  const patience = isWindowOpen && talk.checks > 0 ? BUSY_MS : STALLED_MS;
   useEffect(() => {
     if (!isStalled) return;
-    const timer = setTimeout(() => dispatch({ type: 'stalled', missing }), STALLED_MS);
+    const timer = setTimeout(() => dispatch({ type: 'stalled', missing }), patience);
     return () => clearTimeout(timer);
-  }, [isStalled, missing, dispatch]);
+  }, [isStalled, missing, patience, dispatch]);
 
   const say = useCallback((words: string) => dispatch({ type: 'said', words }), [dispatch]);
   const tell = useCallback(

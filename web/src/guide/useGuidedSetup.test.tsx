@@ -423,6 +423,8 @@ describe('a page that loads again half-way', () => {
     });
     // She isn't asked before the server has it: she would be told that nobody is signed in.
     expect(turns[2]?.state).toContain('Done: account, spotify\n');
+    // A page with nobody signed in closes a window left over from before; now the key is read in it.
+    expect(closeWindow).toHaveBeenCalledTimes(2);
     third.unmount();
     await open();
     expect(lastTurn()).toMatchObject({ start: false, events: [], said: null });

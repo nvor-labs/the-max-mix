@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GuideNews, GuideReply, ToolCall } from '../../../shared/src/guide';
 import { deferred } from '../test/deferred';
 import { MAX_TURNS_ALONE } from './talk';
-import { EVENTS_MS, STALLED_MS, useGuideTalk } from './useGuideTalk';
+import { BUSY_MS, EVENTS_MS, STALLED_MS, useGuideTalk } from './useGuideTalk';
 import type { Outcome } from './useGuideTalk';
 
 vi.mock('../countdown/registration', () => ({ deviceSecret: () => 'a-secret' }));
@@ -24,8 +24,8 @@ const fetchMock = vi.fn<(url: string, init: { body: string }) => Promise<Respons
 
 const run = vi.fn<(call: ToolCall) => Promise<Outcome>>();
 /** The conversation, in a setup where nothing is missing that she should be told of unless `missing` says so. */
-const start = ({ missing = null as string | null, isNew = false } = {}) =>
-  renderHook(() => useGuideTalk({ isReady: true, isNew, describe: () => 'the state', run, missing }));
+const start = ({ missing = null as string | null, isNew = false, isWindowOpen = false } = {}) =>
+  renderHook(() => useGuideTalk({ isReady: true, isNew, describe: () => 'the state', run, missing, isWindowOpen }));
 const STEP_MS = 50;
 const wait = async (ms: number) => {
   for (let elapsed = 0; elapsed < ms; elapsed += STEP_MS) {
@@ -164,5 +164,18 @@ describe('useGuideTalk', () => {
     start({ missing: '- location' });
     await wait(STALLED_MS * 3);
     expect(turns).toHaveLength(1);
+  });
+
+  it('looks once at Spotify’s window when nothing comes of it, and then leaves them time there', async () => {
+    replies.push(...Array.from({ length: 9 }, () => reply('Tap Agree, in the window.')));
+    const { result } = start({ missing: '- spotify', isWindowOpen: true });
+    await wait(STALLED_MS + 500);
+    expect(turns.map(({ check }) => check)).toEqual([null, '- spotify']);
+    await wait(BUSY_MS - 1000);
+    expect(turns).toHaveLength(2);
+    // There is a way on for someone who got nowhere, too.
+    await wait(BUSY_MS + 2000);
+    expect(turns).toHaveLength(3);
+    expect(result.current.talk.isStuck).toBe(true);
   });
 });

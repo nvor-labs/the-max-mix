@@ -237,6 +237,7 @@ export function useGuidedSetup({
   // would not have the email or the code, which it may say long after she heard that it was given.
   const isShownForThem = open !== 'nothing' && open !== 'sign_in';
   const isUnderway = isShownForThem || isGettingKey || isPhoneAsked;
+  const isWindowOpen = isSigningIn || isKeyShown;
   const { talk, say, tell, retry } = useGuideTalk({
     isReady: isKnown || hasWaited,
     isNew,
@@ -287,7 +288,8 @@ export function useGuidedSetup({
         },
         call
       ),
-    missing: isUnderway ? null : describeMissing(missingParts(done)) || 'Nothing. Finish the setup (finish_setup).'
+    missing: isUnderway ? null : describeMissing(missingParts(done)) || 'Nothing. Finish the setup (finish_setup).',
+    isWindowOpen
   });
 
   const onAnswered = useCallback(() => {
@@ -305,6 +307,13 @@ export function useGuidedSetup({
   useEffect(() => {
     if (isObsolete) void report({ phone_request: null });
   }, [isObsolete, report]);
+
+  // A sign-in that the page's reload broke off leaves its window over the screen, where nothing follows it any more.
+  // The kiosk's own word, as the server's isn't there yet: signed in, the window is needed for the key.
+  const [isSignInLeft] = useState(!person?.signedIn);
+  useEffect(() => {
+    if (isSignInLeft) void closeWindow();
+  }, [isSignInLeft]);
 
   // The sign-in left its window open for the key to be read in, which nothing closes when there is a key already.
   const isPastWindow = isSignedIn && hasKey;
@@ -350,7 +359,7 @@ export function useGuidedSetup({
     say,
     retry,
     open,
-    isWindowOpen: isSigningIn || isKeyShown,
+    isWindowOpen,
     isCodeWanted,
     phoneSearch,
     missing: PARTS.filter(part => !done.includes(part)),
