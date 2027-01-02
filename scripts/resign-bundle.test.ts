@@ -4,7 +4,7 @@
 // stand in for the certificates, which only rauc reads.
 // cspell:ignore pkey pubout
 import { spawnSync } from 'node:child_process';
-import { generateKeyPairSync, verify } from 'node:crypto';
+import { createHash, generateKeyPairSync, verify } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
@@ -31,7 +31,14 @@ const script = path.join(import.meta.dirname, 'ci/resign-bundle.sh');
 
 // The keyring the Pis have, where the repository has it: the script runs at its top.
 const KEYRING = 'image/rootfs/etc/rauc/keyring.pem';
-const MANIFEST = '{"version":"v1.2.3-beta+0123abc"}\n';
+const APP = 'the app';
+const manifest = (app: string) =>
+  `${JSON.stringify({
+    version: 'v1.2.3-beta+0123abc',
+    sha256: createHash('sha256').update(app).digest('hex'),
+    size: app.length
+  })}\n`;
+const MANIFEST = manifest(APP);
 
 const keyPair = () =>
   generateKeyPairSync('ec', {
@@ -41,8 +48,8 @@ const keyPair = () =>
   });
 const release = keyPair();
 
-function resign({ hasKey = true, accepts = true } = {}) {
-  const { status, stderr } = spawnSync('/bin/bash', [script, checkCert, built, signed], {
+function resign({ hasKey = true, accepts = true, isKilled = false } = {}) {
+  const { status, signal, stderr } = spawnSync('/bin/bash', [script, checkCert, built, signed], {
     cwd: folder,
     encoding: 'utf8',
     env: {
@@ -50,11 +57,15 @@ function resign({ hasKey = true, accepts = true } = {}) {
       TMPDIR: temporary,
       ASKED: asked,
       ACCEPTS: String(accepts),
+      KILLED: String(isKilled),
       ...(hasKey && { RAUC_SIGNING_KEY_B64: Buffer.from(release.privateKey).toString('base64') })
     }
   });
-  return { status, stderr };
+  return { status, signal, stderr };
 }
+
+/** What the script has in the checkout, the folder it runs in, for as long as it works. */
+const inCheckout = () => readdirSync(folder).filter(name => name.startsWith('.signing'));
 
 beforeAll(() => {
   for (const made of [bin, temporary, built, path.join(folder, path.dirname(KEYRING))]) {
@@ -63,8 +74,7 @@ beforeAll(() => {
   writeFileSync(checkCert, keyPair().publicKey);
   writeFileSync(path.join(folder, KEYRING), release.publicKey);
   writeFileSync(path.join(built, 'the-max-mix.raucb'), 'the bundle');
-  writeFileSync(path.join(built, 'the-max-mix.app.tar.gz'), 'the app');
-  writeFileSync(path.join(built, 'the-max-mix.app.json'), MANIFEST);
+  writeFileSync(path.join(built, 'the-max-mix.app.tar.gz'), APP);
   writeFileSync(path.join(built, 'the-max-mix.app.json.sig'), 'by the throwaway key');
   writeFileSync(path.join(bin, 'sudo'), '#!/usr/bin/env bash\nexec "$@"\n');
   writeFileSync(
@@ -78,6 +88,7 @@ while [[ $1 == --*=* ]]; do
   shift
 done
 echo "checked by $keyring, signed for $cert, secret in the environment: \${RAUC_SIGNING_KEY_B64:-none}" >> "$ASKED"
+[[ $KILLED == false ]] || kill -KILL "$PPID"
 [[ $ACCEPTS == true && ! -e $2 ]] || exit 1
 openssl pkey -in "$key" -pubout | cmp - "\${signing_keyring:-\${keyring}}" || exit 1
 { cat "$1"; echo ', signed again'; } > "$2"
@@ -89,6 +100,7 @@ openssl pkey -in "$key" -pubout | cmp - "\${signing_keyring:-\${keyring}}" || ex
 beforeEach(() => {
   rmSync(asked, { force: true });
   rmSync(signed, { recursive: true, force: true });
+  writeFileSync(path.join(built, 'the-max-mix.app.json'), MANIFEST);
 });
 
 afterAll(() => rm(folder, { recursive: true, force: true }));
@@ -105,18 +117,35 @@ describe('resign-bundle', () => {
       `checked by ${checkCert}, signed for ${KEYRING}, secret in the environment: none\n`
     );
     expect(readFileSync(path.join(signed, 'the-max-mix.raucb'), 'utf8')).toBe('the bundle, signed again\n');
-    expect(readFileSync(path.join(signed, 'the-max-mix.app.tar.gz'), 'utf8')).toBe('the app');
+    expect(readFileSync(path.join(signed, 'the-max-mix.app.tar.gz'), 'utf8')).toBe(APP);
     expect(readFileSync(path.join(signed, 'the-max-mix.app.json'), 'utf8')).toBe(MANIFEST);
 
     const signature = readFileSync(path.join(signed, 'the-max-mix.app.json.sig'));
     expect(verify('sha256', Buffer.from(MANIFEST), release.publicKey, signature)).toBe(true);
+    expect([...readdirSync(temporary), ...inCheckout()]).toEqual([]);
+  });
+
+  it('has the key in the checkout alone, which the runner deletes even after a job it had to kill', () => {
+    expect(resign({ isKilled: true }).signal).toBe('SIGKILL');
     expect(readdirSync(temporary)).toEqual([]);
+    const left = inCheckout();
+    expect(left).toHaveLength(1);
+    for (const name of left) rmSync(path.join(folder, name), { recursive: true });
+  });
+
+  it('does not sign an app whose archive is not the one its manifest names', () => {
+    writeFileSync(path.join(built, 'the-max-mix.app.json'), manifest('another app'));
+    const { status, stderr } = resign();
+    expect(status).toBe(1);
+    expect(stderr).toContain('the-max-mix.app.json names another archive');
+    expect(existsSync(path.join(signed, 'the-max-mix.app.json.sig'))).toBe(false);
+    expect([...readdirSync(temporary), ...inCheckout()]).toEqual([]);
   });
 
   it('fails, and leaves no key and no signed app, when rauc refuses the bundle', () => {
     expect(resign({ accepts: false }).status).not.toBe(0);
     expect(readdirSync(signed)).toEqual([]);
-    expect(readdirSync(temporary)).toEqual([]);
+    expect([...readdirSync(temporary), ...inCheckout()]).toEqual([]);
   });
 
   it('signs nothing without the key', () => {
