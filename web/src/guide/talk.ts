@@ -17,7 +17,7 @@ const MAX_CHECKS = 2;
 /** What she is told in a turn, but for how things stand, which is read as it is taken. */
 type News = Omit<GuideNews, 'state'>;
 
-const NOTHING: News = { said: null, events: [], check: null, results: [] };
+const NOTHING: News = { said: null, saidTo: null, events: [], check: null, results: [] };
 
 export interface Talk {
   /** `working` while the tools of her last answer run; `lost` when she could not be reached. */
@@ -66,6 +66,7 @@ export type Happened =
 /** Two lots of news as one, the earlier first. */
 const both = (earlier: News, later: News): News => ({
   said: [earlier.said, later.said].filter(said => said !== null).join('\n') || null,
+  saidTo: earlier.saidTo ?? later.saidTo,
   events: [...earlier.events, ...later.events],
   check: later.check ?? earlier.check,
   results: [...earlier.results, ...later.results]
@@ -104,11 +105,10 @@ export function follow(talk: Talk, happened: Happened): Talk {
     case 'answered': {
       const { say, chips, tools } = happened.reply;
       // What they said as she was thinking was to the words that were up then, and is no answer to these.
-      const { said } = talk.news;
-      const isToOlder = say !== null && said !== null && talk.say !== null;
+      const isToOlder = say !== null && talk.news.said !== null;
       return {
         ...talk,
-        ...(isToOlder && { news: { ...talk.news, said: `To your earlier words, "${talk.say ?? ''}": ${said}` } }),
+        ...(isToOlder && { news: { ...talk.news, saidTo: talk.news.saidTo ?? talk.say } }),
         phase: tools.length > 0 ? 'working' : 'idle',
         // An answer without words leaves the last ones up, and what they can answer to them.
         say: say ?? talk.say,

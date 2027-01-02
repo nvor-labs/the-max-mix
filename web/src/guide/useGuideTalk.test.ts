@@ -169,7 +169,7 @@ describe('useGuideTalk', () => {
     act(() => result.current.say('Yes'));
     thought.resolve(reply('Is Galaxy your phone?', [], ['Yes', 'No']));
     await wait(100);
-    expect(turns[2]?.said).toBe('To your earlier words, "Music off at night?": Yes');
+    expect(turns[2]).toMatchObject({ said: 'Yes', saidTo: 'Music off at night?' });
   });
 
   it('is not told that something is missing while there is something to tap', async () => {

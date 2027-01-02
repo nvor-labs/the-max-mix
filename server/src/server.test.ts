@@ -723,14 +723,30 @@ describe('POST /claude/turn', () => {
     const { deps, claudeTurns } = fakes();
     const base = await start(deps);
     const results = [{ id: 'call_1', text: 'It is open.', isRefused: false }];
-    const news = { said: ' Hi ', events: ['key_saved'], check: 'location', results, state: 'done: account' };
+    const news = {
+      said: ' Hi ',
+      saidTo: 'Well?',
+      events: ['key_saved'],
+      check: 'location',
+      results,
+      state: 'done: account'
+    };
     const response = await post(base, '/claude/turn', { body: { ...device, start: true, ...news } });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ say: 'Scan the code.', chips: ['Done'], tools: [] });
     expect((await post(base, '/claude/turn', { body: { ...device, state: 'x'.repeat(10_000) } })).status).toBe(200);
     expect(claudeTurns).toEqual([
       { device, start: true, ...news, said: 'Hi' },
-      { device, start: false, said: null, events: [], check: null, results: [], state: 'x'.repeat(10_000) }
+      {
+        device,
+        start: false,
+        said: null,
+        saidTo: null,
+        events: [],
+        check: null,
+        results: [],
+        state: 'x'.repeat(10_000)
+      }
     ]);
   });
 

@@ -16,6 +16,7 @@ const turn = (news: Partial<GuideNews> & { start?: boolean } = {}): Turn => ({
   device: DEVICE,
   start: false,
   said: null,
+  saidTo: null,
   events: [],
   check: null,
   results: [],
@@ -120,6 +121,17 @@ describe('Guide', () => {
     expect(await guide.turn(turn({ events: ['key_saved'] }))).toEqual({ say: null, chips: [], tools: [] });
     expect(await guide.turn(turn())).toMatchObject({ say: 'There.' });
     expect(requests[2]?.messages.map(({ role }) => role)).toEqual(['user', 'assistant', 'user', 'user']);
+  });
+
+  it('tells her which words an answer was to, and hides what they typed but not an answer of her own', async () => {
+    const { requests, send } = claude(speaks('Which one?', ['35, Westmoreland Road']));
+    const guide = new Guide({ send });
+    await guide.turn(turn());
+    await guide.turn(turn({ said: '35, Westmoreland Road', saidTo: 'Which one?' }));
+    await guide.turn(turn({ said: '12 Westmoreland Road' }));
+    const told = requests.map(request => textOf(last(request)));
+    expect(told[1]).toContain('<person>\nTo your earlier words, "Which one?": 35, Westmoreland Road\n</person>');
+    expect(told[2]).toContain('<person>\n[They typed something');
   });
 
   it('takes no silence for an answer to something they said', async () => {

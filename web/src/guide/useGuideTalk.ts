@@ -8,7 +8,7 @@ export const EVENTS_MS = 1000;
 /** How long she may leave it with something missing: time to read what she said, and for what is on its way to come. */
 export const STALLED_MS = 6000;
 /** The same once she has been told of it with Spotify's window open: they may be reading or typing there. */
-export const BUSY_MS = 60_000;
+export const BUSY_MS = 30_000;
 
 /** What came of a tool she wanted. */
 export interface Outcome {
