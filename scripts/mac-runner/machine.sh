@@ -142,8 +142,9 @@ install_gitlab() {
 }
 
 # How many jobs run at once: a release's web app, wizard and base layer build side by side (.gitlab-ci.yml), each in its
-# own scope (gitlab-job.sh). Until the runner is registered there is no config.toml to set it in.
-JOBS_AT_ONCE=3
+# own scope (gitlab-job.sh), and one more, for the job that only waits for GitHub's release (publish-signature): with
+# three, it kept a job that builds waiting. Until the runner is registered there is no config.toml to set it in.
+JOBS_AT_ONCE=4
 jobs_at_once() {
   local config=/etc/gitlab-runner/config.toml
   [[ -f $config ]] || return 0
