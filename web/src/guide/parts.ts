@@ -2,7 +2,6 @@
 // where they stand. countdown-server knows them all; what the kiosk can see for itself has to be so here too.
 import type { SetupPart, SetupStatus } from 'countdown-api';
 import type { PersonOnKiosk } from '../spotify/auth';
-import type { Language } from '../i18n/language';
 
 export const PARTS = [
   'account',
@@ -55,8 +54,6 @@ export function firstName(person: PersonOnKiosk | undefined): string | null {
   return name && person?.name !== person?.spotifyId ? name : null;
 }
 
-const LANGUAGES: Record<Language, string> = { en: 'English', nb: 'Norwegian (Bokmål)' };
-
 /** How things stand, as it goes with every turn. */
 export function describeState({
   done,
@@ -65,8 +62,7 @@ export function describeState({
   isFinished,
   open,
   underway,
-  person,
-  language
+  person
 }: {
   done: readonly SetupPart[];
   asked: string | undefined;
@@ -75,7 +71,6 @@ export function describeState({
   open: string;
   underway: string[];
   person: PersonOnKiosk | undefined;
-  language: Language;
 }): string {
   const missing = describeMissing(missingParts(done));
   const allDone = isFinished
@@ -91,7 +86,6 @@ export function describeState({
       : []),
     `Open on the tablet: ${open}`,
     ...underway,
-    `Their first name: ${firstName(person) ?? 'not known'}`,
-    `Language: ${LANGUAGES[language]}`
+    `Their first name: ${firstName(person) ?? 'not known'}`
   ].join('\n');
 }

@@ -5,7 +5,6 @@ import { BRAND_NAME } from '../brand';
 import { loadDeviceConfig } from '../countdown/config';
 import { tellSoloistPerson } from '../countdown/soloist';
 import type { SetupFollowing } from '../hooks/useSetupStatus';
-import { useLanguage } from '../i18n/language';
 import { peopleOnKiosk } from '../spotify/auth';
 import type { PersonOnKiosk } from '../spotify/auth';
 import { closeWindow } from '../utils/kioskWindow';
@@ -183,7 +182,6 @@ export function useGuidedSetup({
   setup: SetupFollowing;
   reload: () => void;
 }): GuidedSetupState {
-  const language = useLanguage();
   const { status, report } = setup;
   const [active, setActive] = useState(activePerson);
   // Spotify can refuse an account that it still gives a token for.
@@ -249,8 +247,7 @@ export function useGuidedSetup({
         isFinished: open === 'complete',
         open: describeOpen(open, isCodeWanted, isKeyShown),
         underway: describeUnderway(isGettingKey ? keySearch : null, phoneSearch, isPairingUnfinished),
-        person,
-        language
+        person
       }),
     run: call =>
       runTool(

@@ -1,11 +1,8 @@
-// cspell:ignore Hvor står berøringsskjermen
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 import type { SetupPhoneRequest, SetupStatus } from 'countdown-api';
 import { LOCATED, POSITION_SAVED, WALWORTH, WIZARD_DEVICE } from '../../../e2e/fake-wizard';
-import { LanguageContext } from '../i18n/language';
-import type { Language } from '../i18n/language';
 import { answerFetches, expectNoSideScroll, expectTouchTargets } from '../test/visual';
 import Wizard from './Wizard';
 
@@ -18,7 +15,7 @@ const PHONE = [390, 844] as const;
 const SMALL_PHONE = [320, 568] as const;
 
 /** The wizard in a setup that Claude runs, asked for a `kind` of thing if for any, once it says `text`. */
-async function open(text: string, kind?: SetupPhoneRequest['kind'], language: Language = 'en') {
+async function open(text: string, kind?: SetupPhoneRequest['kind']) {
   const status: SetupStatus = {
     step: 'spotify',
     guided: true,
@@ -34,11 +31,7 @@ async function open(text: string, kind?: SetupPhoneRequest['kind'], language: La
     const json = routes[new URL(request.url()).pathname];
     return json === undefined ? { status: 204 } : { json };
   });
-  const screen = await render(
-    <LanguageContext value={language}>
-      <Wizard deviceId={WIZARD_DEVICE} />
-    </LanguageContext>
-  );
+  const screen = await render(<Wizard deviceId={WIZARD_DEVICE} />);
   await expect.element(screen.getByText(text)).toBeVisible();
   return screen;
 }
@@ -106,9 +99,9 @@ describe('GuidedSetup', () => {
     await expect(screen.container).toMatchScreenshot('location-arrived');
   });
 
-  it('fits a small phone in Norwegian, whose words are longer', async () => {
+  it('fits a small phone', async () => {
     await page.viewport(...SMALL_PHONE);
-    const screen = await open('Hvor står berøringsskjermen din?', 'location', 'nb');
+    const screen = await open('Where is your touchscreen?', 'location');
     expectTouchTargets(screen.container, 60);
     expectFits();
   });

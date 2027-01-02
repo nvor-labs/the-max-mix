@@ -1,23 +1,14 @@
-// cspell:ignore alltid digre fikk gjør hjelpe ikke innlogget kameraet koden kontoen logg skannes står telefonen tilsendt vennen
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
-import { LanguageContext } from '../../i18n/language';
-import type { Language } from '../../i18n/language';
 import { boxOf, expectNoSideScroll, expectTouchTargets, Tablet } from '../../test/visual';
 import GuidedScreen from './GuidedScreen';
 import type { GuidedScreenProps, Stage } from './GuidedScreen';
 
-// About as much as the guide ever says: brief.md allows 25 words and three answers of four words.
-const REPLIES: Record<Language, Pick<GuidedScreenProps, 'say' | 'chips'>> = {
-  en: {
-    say: 'Point your phone’s camera at that enormous code and sign in with the account you were sent. I’ll stand here and wait, as I always do, darling.',
-    chips: ['I’m all signed in', 'It really won’t scan', 'Help me, please now']
-  },
-  nb: {
-    say: 'Pek kameraet på telefonen mot den digre koden og logg inn med kontoen du fikk tilsendt. Jeg står her og venter, som jeg alltid gjør, vennen.',
-    chips: ['Nå er jeg innlogget', 'Den vil ikke skannes', 'Kan du hjelpe meg']
-  }
+// About as much as the guide ever says: job.md allows 25 words and three answers of four words.
+const REPLY: Pick<GuidedScreenProps, 'say' | 'chips'> = {
+  say: 'Point your phone’s camera at that enormous code and sign in with the account you were sent. I’ll stand here and wait, as I always do, darling.',
+  chips: ['I’m all signed in', 'It really won’t scan', 'Help me, please now']
 };
 
 /** Everything that can be open beside the guide. */
@@ -32,23 +23,21 @@ const STAGES: readonly Stage[] = [
 ];
 const stage = (kind: Stage['kind']) => STAGES.find(one => one.kind === kind) ?? { kind: 'none' };
 
-const show = (props: Partial<GuidedScreenProps> = {}, language: Language = 'en') => (
-  <LanguageContext value={language}>
-    <Tablet>
-      <main>
-        <GuidedScreen
-          {...REPLIES[language]}
-          mood="talking"
-          stage={{ kind: 'none' }}
-          isUnreachable={false}
-          onAnswer={() => {}}
-          onRetry={() => {}}
-          onDone={() => {}}
-          {...props}
-        />
-      </main>
-    </Tablet>
-  </LanguageContext>
+const show = (props: Partial<GuidedScreenProps> = {}) => (
+  <Tablet>
+    <main>
+      <GuidedScreen
+        {...REPLY}
+        mood="talking"
+        stage={{ kind: 'none' }}
+        isUnreachable={false}
+        onAnswer={() => {}}
+        onRetry={() => {}}
+        onDone={() => {}}
+        {...props}
+      />
+    </main>
+  </Tablet>
 );
 
 /** The parts of the screen that show, by their class. */
@@ -120,19 +109,16 @@ describe('GuidedScreen', () => {
   });
 
   // The 10.1 inch screen, the 7 inch one, and the Touch Display 2 on its side.
-  it.each<[number, number, Language]>([
-    [1280, 800, 'en'],
-    [1280, 800, 'nb'],
-    [1024, 600, 'en'],
-    [1024, 600, 'nb'],
-    [800, 1280, 'en'],
-    [800, 1280, 'nb']
-  ])('has all of every stage in sight at %i x %i in %s, big enough to tap', async (width, height, language) => {
+  it.each([
+    [1280, 800],
+    [1024, 600],
+    [800, 1280]
+  ])('has all of every stage in sight at %i x %i, big enough to tap', async (width, height) => {
     await page.viewport(width, height);
-    const screen = await render(show({}, language));
+    const screen = await render(show());
     /* eslint-disable no-await-in-loop -- one page, a stage at a time */
     for (const one of STAGES) {
-      await screen.rerender(show({ stage: one }, language));
+      await screen.rerender(show({ stage: one }));
       await settle();
       expectAllInSight(one.kind);
       expectTouchTargets(screen.container, 60);

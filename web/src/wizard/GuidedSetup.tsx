@@ -143,7 +143,7 @@ export default function GuidedSetup({
     content = request === undefined ? <Waiting /> : <LookAtTouchscreen />;
   }
   return (
-    <main className="page">
+    <main className="page" lang="en">
       <h1 className="page-title">{t(heading)}</h1>
       <div className="step">
         {content}
