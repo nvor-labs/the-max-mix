@@ -17,12 +17,11 @@
 //                                            they changed; they count from the next boot
 import path from 'node:path';
 import { writeAtomic } from './atomic-file.ts';
-import { readText, runProgram, updateIO, withMounted } from './image-update-io.ts';
+import { BOOTED_FIRMWARE, didWriteOwnConfig, readText, runProgram, updateIO, withMounted } from './image-update-io.ts';
 import {
   apply,
   check,
   cmdlineWithRoot,
-  configWithOwn,
   exitStatus,
   installedBootDevice,
   installedRootLabel,
@@ -39,22 +38,6 @@ import { raucOverDbus } from './rauc.ts';
 
 const USAGE =
   'Usage: kiosk-update.ts run [--nightly] | check | apply | restart | rollback | post-install | boot-config';
-/** The boot partition of the slot the Pi runs from. */
-const BOOTED_FIRMWARE = '/boot/firmware';
-
-/**
- * Writes the Pi's own config.txt lines into the boot partition mounted at `folder`. Says whether it changed the file.
- * A Pi whose screen needs them shows nothing without them, and then fails the new slot's health check.
- */
-async function didWriteOwnConfig(folder: string): Promise<boolean> {
-  const file = path.join(folder, 'config.txt');
-  const config = await readText(file);
-  if (config === null) throw new Error(`${file} is missing.`);
-  const next = configWithOwn(config, (await readText(OWN_CONFIG)) ?? '');
-  if (next === config) return false;
-  await writeAtomic(file, next, { mode: 0o644 });
-  return true;
-}
 
 /**
  * Points the boot slot RAUC just installed at its own root partition, and writes the screen's video= mode and the Pi's

@@ -20,6 +20,9 @@ wayvnc
 fonts-dejavu-core
 fonts-noto-color-emoji
 
+# i2cget looks for a screen the boot firmware does not find (server/src/kiosk-detect-screen.ts)
+i2c-tools
+
 # Browser, with Raspberry Pi's changes (from the Raspberry Pi archive)
 chromium
 rpi-chromium-mods

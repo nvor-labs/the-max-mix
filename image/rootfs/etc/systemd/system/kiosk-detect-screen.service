@@ -1,0 +1,16 @@
+# Finds a screen that the boot firmware does not, the Waveshare RPI-HMI-101D on a Pi 5's CAM/DISP 0 connector, and
+# reboots once to start with it (server/src/kiosk-detect-screen.ts). It ends at once when a screen is connected or the
+# Pi has config.txt lines of its own. Nothing waits for it, as there is nothing to see when it has something to do.
+[Unit]
+Description=Find a screen the boot firmware does not
+# The booted slot's config.txt, which it writes to.
+Requires=kiosk-boot-firmware.service
+After=kiosk-boot-firmware.service kiosk-app.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/the-max-mix/app-node kiosk-detect-screen.ts
+TimeoutStartSec=2min
+
+[Install]
+WantedBy=multi-user.target
