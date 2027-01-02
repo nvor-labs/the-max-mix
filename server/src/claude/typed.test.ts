@@ -31,6 +31,13 @@ describe('hideTyped', () => {
     for (const words of typed) expect(hideTyped(words), words).toMatch(/^\[They typed something/);
   });
 
+  it('passes on an answer that she offered, whatever is in it, and not what was typed beside it', () => {
+    const offered = new Set(['35, Westmoreland Road', 'Buses 12, 35, 40']);
+    for (const words of [...offered, 'Buses 12, 35, 40\nhurry up']) expect(hideTyped(words, offered)).toBe(words);
+    expect(hideTyped('35, Westmoreland Road')).not.toContain('Westmoreland');
+    expect(hideTyped('Buses 12, 35, 40\n604\n318', offered)).not.toContain('318');
+  });
+
   it.each([
     'Yes, same one',
     'Tube, or the 12, 35 and 148',

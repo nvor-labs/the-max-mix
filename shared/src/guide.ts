@@ -43,6 +43,8 @@ export interface ToolResult {
 export interface GuideNews {
   /** What the person tapped or typed, or null when only something happened. */
   said: string | null;
+  /** The words of hers that it was said to, when she had said something else by then; otherwise null. */
+  saidTo: string | null;
   /** What happened since the last turn, a line each. */
   events: string[];
   /** What is still missing, when she left it at that with nothing under way; otherwise null. */

@@ -1,10 +1,11 @@
 // The requests to Claude, who guides the person through the setup (claude/guide.ts):
-//   POST /claude/turn       {"server", "secret", "state", "said"?, "events"?, "check"?, "results"?, "start"?: true}   tells Claude
-//                           how the setup stands, and what the person said, what happened, what is missing and what came
-//                           of the tools she wanted, if anything; "start" begins a new conversation: 200 {"say",
-//                           "chips", "tools"}, what she says to them (or null), up to three answers to tap, and the
-//                           tools the app is to run. 409 while countdown-server does not know the kiosk, 502 when
-//                           Claude could not be reached
+//   POST /claude/turn       {"server", "secret", "state", "said"?, "saidTo"?, "events"?, "check"?, "results"?,
+//                           "start"?: true}   tells Claude how the setup stands, and what the person said (and to which
+//                           of her words, when not the last), what happened, what is missing and what came of the tools
+//                           she wanted, if anything; "start" begins a new conversation: 200 {"say", "chips", "tools"},
+//                           what she says to them (or null), up to three answers to tap, and the tools the app is to
+//                           run. 409 while countdown-server does not know the kiosk, 502 when Claude could not be
+//                           reached
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { ToolResult } from '../../../shared/src/guide.ts';
 import { GuideError } from '../claude/guide.ts';
@@ -38,11 +39,22 @@ function isResult(value: unknown): value is ToolResult {
 function parseTurn(body: unknown): Turn | null {
   if (typeof body !== 'object' || body === null) return null;
   const fields = body as Record<string, unknown>;
-  const { server: api, secret, state, said = null, events = [], check = null, results = [], start = false } = fields;
+  const {
+    server: api,
+    secret,
+    state,
+    said = null,
+    saidTo = null,
+    events = [],
+    check = null,
+    results = [],
+    start = false
+  } = fields;
   if (
     typeof start !== 'boolean' ||
     !isText(state) ||
     !isTextOrNull(said) ||
+    !isTextOrNull(saidTo) ||
     !isTextOrNull(check) ||
     !isListOf(events, isText) ||
     !isListOf(results, isResult)
@@ -50,7 +62,7 @@ function parseTurn(body: unknown): Turn | null {
     return null;
   }
   const device = parseDevice(api, secret);
-  return device && { device, start, state, said: said?.trim() || null, events, check, results };
+  return device && { device, start, state, said: said?.trim() || null, saidTo, events, check, results };
 }
 
 export async function postClaudeTurn(request: IncomingMessage, response: ServerResponse, deps: Deps): Promise<void> {

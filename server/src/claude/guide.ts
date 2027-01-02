@@ -121,11 +121,19 @@ export function claudeThroughServer(sendAsDevice: SendAsDevice = deviceAuth()): 
 /** Text from outside the brief: without what is secret, and unable to end the tags it is put in. */
 const safe = (text: string) => hideSecrets(text).replaceAll('<', '&lt;');
 
+/** What they said, and to which of her words when those aren't her last. */
+function describeSaid({ said, saidTo }: GuideNews, offered: ReadonlySet<string>): string | null {
+  if (said === null) return null;
+  const words = hideTyped(said, offered);
+  return saidTo === null ? words : `To your earlier words, "${saidTo}": ${words}`;
+}
+
 /** What the app says of this turn, and the window over its page, as Claude reads them. */
-function describeNews({ said, events, check, state }: GuideNews, popup: PageView | null): string {
+function describeNews(news: GuideNews, offered: ReadonlySet<string>, popup: PageView | null): string {
+  const { events, check, state } = news;
   const parts: [tag: string, text: string | null][] = [
     ...events.map((event): [string, string] => ['event', event]),
-    ['person', said === null ? null : hideTyped(said)],
+    ['person', describeSaid(news, offered)],
     ['check', check],
     ['window', popup && `${popup.title} (${popup.url})\n${popup.text}`],
     ['state', state]
@@ -197,7 +205,10 @@ export class Guide {
 
   async #take(turn: Turn): Promise<GuideReply> {
     if (turn.start || isTooLong(this.#messages)) this.#messages = [];
-    const news = describeNews(turn, await this.#popup());
+    const offered = this.#messages.flatMap(({ role, content }) =>
+      role === 'assistant' ? readAnswer(content as ContentBlock[]).chips : []
+    );
+    const news = describeNews(turn, new Set(offered), await this.#popup());
     const messages: MessageParam[] = [
       ...this.#messages,
       { role: 'user', content: [...answerCalls(this.#messages.at(-1), turn.results), { type: 'text', text: news }] }

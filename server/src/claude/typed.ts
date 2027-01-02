@@ -61,5 +61,11 @@ function isPrivate(typed: string): boolean {
 const HIDDEN =
   '[They typed something that may be private, so it is hidden from you: it looked like a code, an email, a key, a password or an address.]';
 
-/** Their words as she gets them: whole, or hidden whole. */
-export const hideTyped = (typed: string): string => (isPrivate(typed) ? HIDDEN : typed);
+/**
+ * What they said, a line for each time, as she gets it: whole, or hidden whole. Of the answers she `offered` they only
+ * tapped one, so what is in those is her own.
+ */
+export function hideTyped(said: string, offered: ReadonlySet<string> = new Set()): string {
+  const typed = said.split('\n').filter(line => !offered.has(line));
+  return isPrivate(typed.join('\n')) ? HIDDEN : said;
+}
