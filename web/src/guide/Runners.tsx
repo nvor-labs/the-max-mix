@@ -116,16 +116,19 @@ export interface PhoneSearch {
 export const listPhones = (phones: readonly HeardPhone[]): string =>
   phones.map(({ id, name }) => `${id}: ${name}`).join(', ') || 'none';
 
-/** Listens for phones and pairs the one she says. `canTell` is whether she may hear of new ones now. */
+/** Listens for phones and pairs the one she says. */
 export function PhoneRunner({
   spotifyId,
-  canTell,
+  isHerTurnOver,
+  isAsking,
   tell,
   onChange,
   onEnded
 }: Readonly<{
   spotifyId: string;
-  canTell: boolean;
+  isHerTurnOver: boolean;
+  /** Whether they have a question of hers to answer, which may be whether one of these phones is theirs. */
+  isAsking: boolean;
   tell: Tell;
   onChange: (search: PhoneSearch | null) => void;
   onEnded: () => void;
@@ -145,6 +148,8 @@ export function PhoneRunner({
   useEffect(() => () => say(null), []);
 
   const [told, setTold] = useState(0);
+  // The first ones can't wait for an answer: it may never come, and the kiosk listens for two minutes only.
+  const canTell = isHerTurnOver && (told === 0 || !isAsking);
   // Once one is being paired, the others no longer matter.
   const isUntold = phones.length > told && pairing.state === 'scanning';
   const tellPhones = useEffectEvent(() => {

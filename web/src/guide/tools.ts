@@ -29,6 +29,8 @@ export interface Desk {
   done: readonly SetupPart[];
   /** Read through a call, as the tool before may just have changed it. */
   open: () => Open;
+  /** What their phone is being asked for. */
+  asked: PhoneRequestKind | undefined;
   isCodeWanted: boolean;
   isReadingKey: boolean;
   /** Whether Spotify's window is open on its page for the key, over whatever else there is. */
@@ -83,13 +85,16 @@ function openSignIn({ isOwned, person, done, show }: Desk): Outcome {
 const newRequestId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(8)), byte => byte.toString(16).padStart(2, '0')).join('');
 
-async function askPhone({ isOwned, open, ask }: Desk, kind: PhoneRequestKind): Promise<Outcome> {
+async function askPhone({ isOwned, open, asked, ask }: Desk, kind: PhoneRequestKind): Promise<Outcome> {
   if (!isOwned) return refused(NOT_THEIRS);
   if (kind !== 'location' && !isSigningIn(open())) {
     return refused(
       'Spotify’s sign-in window is not open, so there is nowhere to put that. Open it first (open_spotify_sign_in).'
     );
   }
+  // Asked for anew, it would take away what they have typed so far.
+  if (asked === kind)
+    return { text: 'Their phone is being asked for it already. You are told when it has been given.' };
   return (await ask({ id: newRequestId(), kind }))
     ? { text: 'Their phone is being asked for it now. You are told when it has been given.' }
     : refused('Their phone could not be asked: the server did not answer. Try again in a moment.');
@@ -142,7 +147,11 @@ async function listStops({ done, stops }: Desk): Promise<Outcome> {
   const lines = found.map(
     ({ name, subtitle, distance }, index) => `${index + 1}: ${name}, ${subtitle}, ${roughly(distance)}`
   );
-  return news(lines.length > 0 ? [`Near ${place}:`, ...lines].join('\n') : `There are no stops near ${place}.`);
+  return news(
+    lines.length > 0
+      ? [`Near ${place}:`, ...lines].join('\n')
+      : `The setup has no list of stops for ${place}. They can look for theirs in Settings later. Leave it at that.`
+  );
 }
 
 async function keepStops({ done, stops }: Desk, ids: readonly string[]): Promise<Outcome> {

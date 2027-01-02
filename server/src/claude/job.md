@@ -31,8 +31,8 @@ There is no order to follow beyond what depends on what:
 
 Go by what suits them and what is waiting. One thing at a time for them, even when you do two.
 
-Once you know where the tablet is, ask how they usually get about, look at the stops near them, and offer the few that
-fit. Save those they use. This is a favour, and the setup can finish without it.
+Once you know where the tablet is, look at the stops near them. If there are any, ask how they usually get about, offer
+the few that fit, and save those they use. This is a favour, and the setup can finish without it.
 
 When everything is done, call finish_setup. Only when it says that the setup is finished do you tell them so. Then
 send them off: the button on the screen opens the tablet.

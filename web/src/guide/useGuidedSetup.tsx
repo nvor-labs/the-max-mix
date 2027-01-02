@@ -232,7 +232,11 @@ export function useGuidedSetup({
     return () => clearTimeout(timer);
   }, []);
 
-  const isUnderway = open !== 'nothing' || isGettingKey || (waiting !== undefined && !isObsolete);
+  const isPhoneAsked = waiting !== undefined && !isObsolete;
+  // Spotify's sign-in goes on by what their phone is asked for. With nothing asked it waits for her, as it does when it
+  // would not have the email or the code, which it may say long after she heard that it was given.
+  const isShownForThem = open !== 'nothing' && open !== 'sign_in';
+  const isUnderway = isShownForThem || isGettingKey || isPhoneAsked;
   const { talk, say, tell, retry } = useGuideTalk({
     isReady: isKnown || hasWaited,
     isNew,
@@ -241,6 +245,7 @@ export function useGuidedSetup({
         done,
         asked: isObsolete ? undefined : waiting?.kind,
         isPhoneHere: recall()?.isPhoneHere ?? false,
+        isFinished: open === 'complete',
         open: describeOpen(open, isCodeWanted, isKeyShown),
         underway: describeUnderway(isGettingKey ? keySearch : null, phoneSearch, isPairingUnfinished),
         person,
@@ -253,6 +258,7 @@ export function useGuidedSetup({
           person,
           done,
           open: () => shownRef.current,
+          asked: isObsolete ? undefined : waiting?.kind,
           isCodeWanted,
           isReadingKey: isGettingKey,
           isKeyShown,
@@ -317,7 +323,6 @@ export function useGuidedSetup({
     if (hasLocation) void loadDeviceConfig();
   }, [hasLocation]);
 
-  const canTellPhones = talk.phase === 'idle' && talk.chips.length === 0;
   const running = (
     <>
       {isSigningIn && <SignInRunner tell={tell} onCodeWanted={setIsCodeWanted} onSignedIn={reload} onEnded={close} />}
@@ -325,7 +330,8 @@ export function useGuidedSetup({
       {open === 'phones' && person && (
         <PhoneRunner
           spotifyId={person.spotifyId}
-          canTell={canTellPhones}
+          isHerTurnOver={talk.phase === 'idle'}
+          isAsking={talk.chips.length > 0}
           tell={tell}
           onChange={setPhoneSearch}
           onEnded={() => {

@@ -62,6 +62,7 @@ export function describeState({
   done,
   asked = 'nothing',
   isPhoneHere,
+  isFinished,
   open,
   underway,
   person,
@@ -70,16 +71,20 @@ export function describeState({
   done: readonly SetupPart[];
   asked: string | undefined;
   isPhoneHere: boolean;
+  isFinished: boolean;
   open: string;
   underway: string[];
   person: PersonOnKiosk | undefined;
   language: Language;
 }): string {
   const missing = describeMissing(missingParts(done));
+  const allDone = isFinished
+    ? 'Missing: nothing. The setup is finished.'
+    : 'Missing: nothing. The setup still has to be finished (finish_setup).';
   const isPhoneLost = done.includes('account') && !isPhoneHere;
   return [
     `Done: ${done.join(', ') || 'nothing yet'}`,
-    missing ? `Missing:\n${missing}` : 'Missing: nothing. The setup still has to be finished (finish_setup).',
+    missing ? `Missing:\n${missing}` : allDone,
     `Their phone is being asked for: ${asked}`,
     ...(isPhoneLost
       ? ['Their phone has not been heard from in this setup, so it may need the setup code to open the setup page']

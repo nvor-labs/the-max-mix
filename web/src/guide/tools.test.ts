@@ -37,6 +37,7 @@ const desk = (
   person: done.includes('spotify') ? MAX : undefined,
   done,
   open: () => open,
+  asked: undefined,
   isCodeWanted: false,
   isReadingKey: false,
   isKeyShown: false,
@@ -129,6 +130,14 @@ describe('a tool that can', () => {
     expect(await wants(window, 'ask_phone', { kind: 'location' })).toMatchObject({ isRefused: true });
   });
 
+  it('leaves what the phone is asked for already as it is, as they may be typing it', async () => {
+    const window = desk(OWNED, { open: 'sign_in', asked: 'spotify_code' });
+    expect(await told(window, 'ask_phone', { kind: 'spotify_code' })).toContain('already');
+    expect(ask).not.toHaveBeenCalled();
+    await wants(window, 'ask_phone', { kind: 'location' });
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
   it('never says that something worked before it has', async () => {
     const wanted = desk(OWNED, { open: 'sign_in', isCodeWanted: true });
     const answers = await Promise.all([
@@ -161,6 +170,9 @@ describe('a tool that can', () => {
   it('says when the stops can’t be had, which the setup can finish without', async () => {
     vi.mocked(stopsNearby).mockResolvedValue(null);
     expect(await told(desk([...OWNED, 'location']), 'list_stops', {})).toContain('could not be looked up');
+    // Only some cities' stops are in the list the setup has, so none there is not none at all.
+    vi.mocked(stopsNearby).mockResolvedValue({ area: 'Oslo', postcode_area: '0154', stations: [], bus_stops: [] });
+    expect(await told(desk([...OWNED, 'location']), 'list_stops', {})).toMatch(/no list of stops for Oslo.*Settings/);
   });
 
   it('does nothing more once the setup is finished', async () => {
