@@ -123,13 +123,18 @@ firmware does not find by itself:
 dtoverlay=vc4-kms-dsi-waveshare-panel,10_1_inch,dsi0
 ```
 
-A screen listed in [screens.json](screens.json) needs none of this by hand. Each entry is a screen, the Pis it goes
-with (`pis`, Imager's device tags) and, for a screen the firmware does not find, its `config` lines and the name of a
-flash `image` of its own. The Flash image workflow builds that image beside the plain one
-(`the-max-mix-v1.2.3-<image>.img.zst` beside `the-max-mix-v1.2.3.img.zst`, named for the release): the same card with the lines already in slot A's `config.txt`, and in
-`the-max-mix-config.txt` on the first partition, which the first boot moves to `/data/the-max-mix/config.txt`. Imager's
-list then has a device for each Pi and screen ("Raspberry Pi 5 with Waveshare RPI-HMI-101D"), and choosing it leads to
-that image, so a card flashed again still gets its screen's lines. Add a screen there once it has been tried on a Pi.
+A screen listed in [screens.json](screens.json) needs none of this by hand, and nor does that Waveshare: on a Pi 5,
+`kiosk-detect-screen.service` finds it on the first boot, writes those lines and reboots once
+([server/README.md](../server/README.md#screen)). Each entry in the list is a screen and the Pis it goes with (`pis`,
+Imager's device tags), and Imager's list then has a device for each Pi and screen ("Raspberry Pi 5 with Waveshare
+RPI-HMI-101D"). They all lead to the same flash image.
+
+A screen that neither the firmware nor the kiosk finds can have a flash image of its own: its entry gets its `config`
+lines and the image's name (`image`). The Promote workflow then builds that image beside the plain one
+(`the-max-mix-v1.2.3-<image>.img.zst` beside `the-max-mix-v1.2.3.img.zst`, named for the release): the same card with
+the lines already in slot A's `config.txt`, and in `the-max-mix-config.txt` on the first partition, which the first boot
+moves to `/data/the-max-mix/config.txt`. Choosing the screen in Imager leads to that image, so a card flashed again still
+gets its screen's lines. Add a screen there once it has been tried on a Pi.
 
 Every slot's `config.txt` comes from the image, so the updater writes these lines into the end of it, under `[all]`:
 into each new slot as it is installed (RAUC's post-install handler), and into the slot the Pi runs from with

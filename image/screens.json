@@ -7,9 +7,7 @@
   {
     "name": "Waveshare RPI-HMI-101D",
     "description": "Waveshare's 10.1 inch touch screen with a camera, on the CAM/DISP 0 connector",
-    "pis": ["pi5-64bit"],
-    "image": "waveshare-101d",
-    "config": ["# Waveshare RPI-HMI-101D on DSI0", "dtoverlay=vc4-kms-dsi-waveshare-panel,10_1_inch,dsi0"]
+    "pis": ["pi5-64bit"]
   },
   {
     "name": "HDMI screen",
