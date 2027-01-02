@@ -17,8 +17,8 @@ permissions:
 
 jobs:
   # The pre-commit hook's checks (lint-staged.config.ts) over every file, apart from ESLint, plus the whole-project checks
-  # a hook on staged files can't do (knip, unused CSS, the image lists, actionlint). Each check is its own step and runs
-  # even when an earlier one failed, so one run shows every failure.
+  # a hook on staged files can't do (stale spelling words, knip, unused CSS, the image lists, actionlint). Each check is
+  # its own step and runs even when an earlier one failed, so one run shows every failure.
   lint:
     name: Lint
     runs-on: ubuntu-latest
@@ -83,6 +83,9 @@ jobs:
       - run: npm run format:check
         if: ${{ !cancelled() }}
       - run: npm run lint:spelling
+        if: ${{ !cancelled() }}
+      # Words in cspell.json which nothing uses any more.
+      - run: npm run lint:stale-words
         if: ${{ !cancelled() }}
       - run: npm run lint:editorconfig
         if: ${{ !cancelled() }}
