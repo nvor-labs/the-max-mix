@@ -35,10 +35,10 @@ even after an earlier one failed, so one run shows every failure. **Type-aware l
 TypeScript's types: ESLint (with its cache, saved by pushes to `main`) and `tsc -b`. The system tools are pinned and
 checked against a SHA-256 before running. It is listed in `all-checks.yml` too.
 
-`release.yml` runs on a beta tag (`v1.2.3-beta`, `v1.2.3-beta.2`) or by hand with an existing tag: it checks the tag
-is on `main`, builds the Pis' signed update bundle from the tag (`bundle.yml`), which carries the web app with the dev
-config, publishes it as a pre-release and points the rolling `beta` pre-release, which beta Pis follow, at it. It
-refuses a plain `v1.2.3` tag. `promote.yml` (run by hand with a beta tag) is the only way a stable release reaches the
+A beta tag (`v1.2.3-beta`, `v1.2.3-beta.2`) is released by GitLab's pipeline, not by a workflow here (see below): it
+checks the tag is on `main`, builds the Pis' signed update bundle from the tag, which carries the web app with the dev
+config, publishes it as a pre-release and points the rolling `beta` pre-release, which beta Pis follow, at it.
+`release.yml` is now only run by hand with an existing tag, to make that release current again. `promote.yml` (run by hand with a beta tag) is the only way a stable release reaches the
 Pis: it repacks the beta's bundle with the production config (`image/build.sh promote`), publishes it as the latest
 release under the stable tag and puts it on the Raspberry Pi Imager card images (the rolling `flash-image`
 pre-release). The bundles' signing key comes from OpenBao, which the jobs log
@@ -54,14 +54,14 @@ pull requests and `release.yml` read: a pull request or tag that misses it build
 `bundle.yml` can also run on a Mac mini at home, by hand and from a private repository only: see
 [scripts/mac-runner](../scripts/mac-runner/README.md). No workflow in this repository may use that runner.
 
-A GitLab project that mirrors this repository rehearses `release.yml` and `promote.yml` on a second runner there
-([.gitlab-ci.yml](../.gitlab-ci.yml)). It publishes one file: its own signature of the phone's wizard, on the
-release that `release.yml` made. Its jobs and `bundle.yml` build and check with the same scripts, in `scripts/ci/`.
+A GitLab project that mirrors this repository makes the beta releases, on a second runner there
+([.gitlab-ci.yml](../.gitlab-ci.yml), [scripts/mac-runner](../scripts/mac-runner/README.md)): a beta tag's pipeline
+builds and signs the bundle and the phone's wizard and publishes them on this repository's release
+(`scripts/ci/publish-release.sh`). Its runner takes only a tag that a trusted key signed. Its jobs and `bundle.yml`
+build and check with the same scripts, in `scripts/ci/`.
 
-The wizard is taken on either of two proofs, by countdown-server and by `promote.yml`: the attestation `release.yml`
-makes of it, or that signature from GitLab. Setting the repository's variable `ATTEST_WIZARD` to `false` makes
-`release.yml` leave the attestation out, so a release's wizard then rests on GitLab's signature alone, and is not
-served until GitLab has put it there. Deleting the variable brings the attestation back for the next release.
+The wizard is taken on either of two proofs, by countdown-server and by `promote.yml`: the signature GitLab's pipeline
+puts on the release, or, for a wizard that `release.yml` built, the attestation it made of it.
 
 The Actions cache holds 10 GB per repository, and a pull request's caches can only be read by that pull request, so
 the large caches (the base layer and `node_modules`) are saved only on `main`, and pull requests read those.

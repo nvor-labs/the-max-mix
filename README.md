@@ -208,9 +208,10 @@ THE MAX MIX is not hosted anywhere: each kiosk serves the copy of the web app th
 "The web app"). A release takes two steps:
 
 1. **Beta:** push a beta tag from `main`: `git tag v1.2.3-beta && git push origin v1.2.3-beta` (a second beta of the
-   same version is `v1.2.3-beta.2`). [`release.yml`](.github/workflows/release.yml) checks the tag is on `main`, builds
-   the Pis' signed update bundle from it (`bundle.yml`), with the app's `config.json` naming countdown.build, publishes
-   it as a pre-release and points the `beta` channel at it. Only Pis on the beta channel install it.
+   same version is `v1.2.3-beta.2`). The tag has to be signed with a key the release runner trusts. GitLab's pipeline
+   ([`.gitlab-ci.yml`](.gitlab-ci.yml)) checks the tag is on `main`, builds the Pis' signed update bundle from it,
+   with the app's `config.json` naming countdown.build, publishes it as a pre-release and points the `beta` channel at
+   it. Only Pis on the beta channel install it.
 2. **Stable:** once the beta has been tried, Actions > Promote > Run workflow with the beta tag.
    [`promote.yml`](.github/workflows/promote.yml) makes `v1.2.3` at the same commit from the beta's bundle, with only
    the app's `config.json` (now naming countdown.run) and the release's name changed, publishes it as the latest
