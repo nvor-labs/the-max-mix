@@ -159,6 +159,19 @@ describe('useGuideTalk', () => {
     expect(turns[2]).toMatchObject({ said: 'Yes', events: [] });
   });
 
+  it('tells her which words an answer is to when she has said something else by then', async () => {
+    const thought = deferred<GuideReply>();
+    replies.push(reply('Music off at night?', [], ['Yes', 'No']), thought.promise);
+    const { result } = start();
+    await wait(100);
+    act(() => result.current.tell('phones_heard(1: Galaxy)'));
+    await wait(EVENTS_MS + 100);
+    act(() => result.current.say('Yes'));
+    thought.resolve(reply('Is Galaxy your phone?', [], ['Yes', 'No']));
+    await wait(100);
+    expect(turns[2]?.said).toBe('To your earlier words, "Music off at night?": Yes');
+  });
+
   it('is not told that something is missing while there is something to tap', async () => {
     replies.push(reply('Is this yours?', [], ['Yes', 'No']));
     start({ missing: '- location' });

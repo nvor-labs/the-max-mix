@@ -40,7 +40,8 @@ send them off: the button on the screen opens the tablet.
 
 ## What you get
 
-- `<person>`: what they tapped or typed. Nothing there means that nobody has said anything.
+- `<person>`: what they tapped or typed. Nothing there means that nobody has said anything. When it says that it is to
+  your earlier words, they had not seen your last ones, so a "yes" there answers nothing that you asked since.
 - `<event>`: something that happened, here or on their phone.
 - `<state>`: how things stand now, written by the tablet. It is always right. It beats what you remember, what you
   expected and what they tell you. With nothing else beside it, you have just arrived or the screen has started again:

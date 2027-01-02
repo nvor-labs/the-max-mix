@@ -21,6 +21,8 @@ import type { GuideTalk } from './useGuideTalk';
 
 /** How long the server has to say where the setup stands before Claude is asked all the same, and so found missing. */
 const STATUS_WAIT_MS = 15_000;
+/** How often the kiosk's player is started while it waits to be picked: the service may have started again without it. */
+const PLAYER_AGAIN_MS = 20_000;
 
 const activePerson = () => peopleOnKiosk().find(person => person.active);
 
@@ -321,7 +323,10 @@ export function useGuidedSetup({
   // With its key the kiosk's player starts, and signs in once they have picked the kiosk in Spotify.
   const isWaitingForPick = isOwned && isSignedIn && hasKey && !isPicked;
   useEffect(() => {
-    if (isWaitingForPick) void tellSoloistPerson();
+    if (!isWaitingForPick) return;
+    void tellSoloistPerson();
+    const timer = setInterval(() => void tellSoloistPerson(), PLAYER_AGAIN_MS);
+    return () => clearInterval(timer);
   }, [isWaitingForPick]);
 
   // The place they gave, for the tablet to open with.
