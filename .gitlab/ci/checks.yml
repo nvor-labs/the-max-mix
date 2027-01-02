@@ -1,6 +1,6 @@
-# The checks that GitHub's Lint and Tests workflows make (.github/workflows/lint.yml and tests.yml), for every push to
-# main that the mirror brings. GitHub's still decide whether a pull request may merge: these run beside them until the
-# repository itself is at GitLab. The visual tests stay on GitHub, whose Chrome drew their baselines.
+# The checks that GitHub's Lint and Tests workflows make (.github/workflows/lint.yml, tests.yml and e2e.yml), for every
+# push to main that the mirror brings. GitHub's still decide whether a pull request may merge: these run beside them
+# until the repository itself is at GitLab. The visual tests stay on GitHub, whose Chrome drew their baselines.
 #
 # They read no secret, and each job is in a container of its own, on the runner whose tag the project's CI/CD variable
 # CHECKS_RUNNER names (scripts/mac-runner/README.md, "GitLab's checks"). That is never the releases' runner
@@ -87,3 +87,17 @@ wizard-check:
     - scripts/pack-wizard.sh web/dist-wizard wizard-check.tar.gz
     - scripts/pack-wizard.sh web/dist-wizard wizard-again.tar.gz > /dev/null
     - cmp wizard-check.tar.gz wizard-again.tar.gz
+
+# GitHub's E2E workflow. Playwright's image has the Chromium of its version, so it has to be on the version of
+# @playwright/test: with another one there is no browser to start. The image has a newer Node.js than .nvmrc, which only
+# builds and serves the app here. On GitHub the tests use the Chrome of its runners (e2e/playwright.config.ts).
+e2e:
+  extends: .checks
+  image: mcr.microsoft.com/playwright:v1.66.1-noble
+  script:
+    - npm run build
+    - E2E_BROWSER_PATH=$(node -p "require('@playwright/test').chromium.executablePath()") npm run test:e2e
+  artifacts:
+    when: always
+    paths: [e2e/playwright-report, e2e/test-results]
+    expire_in: 1 week
